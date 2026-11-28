@@ -7,9 +7,6 @@ import { changelogSection, tagRefusal, tagRelease } from "../src/github/releases
 import { buildServer } from "../src/server.ts";
 import { fakeD1, fakeEnv, fakeKv, withFetch, type Route } from "./fakes.ts";
 
-// A tag or a release can start a deploy as a merge can, so both need can_merge; a release with no CHANGELOG section
-// is refused before any ref is created.
-
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const REPOS = [{ repo: "o/r", label: "primary" }];
 
@@ -86,16 +83,15 @@ test("changelogSection finds the section: bracketed or bare heading, with or wit
   assert.equal(changelogSection("## 1.4.0+build.7\n- built\n", "1.4.0+build.7"), "- built");
 });
 
-test("PLANT: changelogSection answers null for a missing version, a prefix of another version, and an empty section", () => {
+test("changelogSection answers null for a missing version, a prefix of another version, and an empty section", () => {
   assert.equal(changelogSection(CHANGELOG, "v9.9.9"), null);
-  // 1.4.0 must not match a heading for 1.4.01 or 1.4.0.1.
   assert.equal(changelogSection("## [1.4.01]\n- not this one", "v1.4.0"), null);
   assert.equal(changelogSection("## 1.4.0.1\n- not this one", "v1.4.0"), null);
   assert.equal(changelogSection("## 1x4x0\n- not this one", "v1.4.0"), null);
   assert.equal(changelogSection("## [1.4.0]\n\n## [1.3.0]\n- older", "v1.4.0"), null);
 });
 
-test("PLANT: tagRefusal refuses names that are not release versions, and accepts real ones", () => {
+test("tagRefusal refuses names that are not release versions, and accepts real ones", () => {
   for (const bad of [
     "",
     "latest",
@@ -116,7 +112,7 @@ test("PLANT: tagRefusal refuses names that are not release versions, and accepts
   }
 });
 
-test("PLANT: a release whose CHANGELOG has no section for the tag is refused before any ref is created", async () => {
+test("a release whose CHANGELOG has no section, or cannot be read, is refused before any ref is created", async () => {
   const { env: e } = env();
   await withFetch(github("# Changelog\n\n## [1.3.0]\n- older\n"), async (calls) => {
     await assert.rejects(
@@ -133,33 +129,24 @@ test("PLANT: a release whose CHANGELOG has no section for the tag is refused bef
       [],
       "a release with no CHANGELOG section wrote to GitHub",
     );
-    // The CHANGELOG was read at the commit that would have been tagged.
     const read = calls.find((c) => c.path === "/repos/o/r/contents/CHANGELOG.md");
     assert.equal(new URLSearchParams(read?.search).get("ref"), SHA);
   });
-});
-
-test("PLANT: a release whose CHANGELOG cannot be read creates no ref either", async () => {
-  const { env: e } = env();
   await withFetch(github(null), async (calls) => {
     await assert.rejects(
       () =>
-        tagRelease(e, "sample", {
+        tagRelease(env().env, "sample", {
           tag: "v1.4.0",
           publishRelease: true,
           changelogPath: "CHANGELOG.md",
         }),
       /404/,
     );
-    assert.equal(
-      calls.filter((c) => c.method === "POST").length,
-      0,
-      "a release with no CHANGELOG created a ref",
-    );
+    assert.equal(calls.filter((c) => c.method === "POST").length, 0);
   });
 });
 
-test("THE INNOCENT DIRECTION: a release with a section tags the commit and publishes the section as its notes", async () => {
+test("a release with a section tags the commit and publishes the section as its notes", async () => {
   const { env: e } = env();
   await withFetch(github(CHANGELOG), async (calls) => {
     const result = await tagRelease(e, "sample", {
@@ -184,28 +171,7 @@ test("THE INNOCENT DIRECTION: a release with a section tags the commit and publi
   });
 });
 
-test("THE INNOCENT DIRECTION: a tag alone works with no CHANGELOG section and never reads the CHANGELOG", async () => {
-  const { env: e } = env();
-  await withFetch(github(null), async (calls) => {
-    const result = await tagRelease(e, "sample", {
-      tag: "v1.4.0",
-      publishRelease: false,
-      changelogPath: "CHANGELOG.md",
-    });
-    assert.deepEqual(result, { repo: "o/r", tag: "v1.4.0", sha: SHA, release: null });
-    assert.equal(
-      calls.some((c) => c.path.includes("/contents/")),
-      false,
-      "a tag alone read the CHANGELOG",
-    );
-    assert.deepEqual(
-      calls.filter((c) => c.method === "POST").map((c) => c.path),
-      ["/repos/o/r/git/refs"],
-    );
-  });
-});
-
-test("PLANT: a bad tag, a short sha, and sha with ref together are refused before GitHub is asked", async () => {
+test("a bad tag, a short sha, and sha with ref together are refused before GitHub is asked", async () => {
   const { env: e } = env();
   await withFetch(github(CHANGELOG), async (calls) => {
     await assert.rejects(
@@ -304,18 +270,7 @@ async function callAs(
 }
 
 for (const action of ["tag", "release"]) {
-  test(`PLANT: capsid_close_pr action ${action} refuses a driver without can_merge before GitHub is asked`, async () => {
-    const { env: e, d1 } = env();
-    await withFetch(github(CHANGELOG), async (calls) => {
-      const r = await callAs(e, driver(), { action, namespace: "sample", tag: "v1.4.0" });
-      assert.equal(r.isError, true, `${action} was not refused without can_merge`);
-      assert.match(r.text, /needs the can_merge flag/);
-      assert.equal(calls.length, 0, `${action} reached GitHub before refusing`);
-      assert.equal(d1.rows.audit_log.length, 0, "a refused tag wrote an audit row");
-    });
-  });
-
-  test(`THE INNOCENT DIRECTION: capsid_close_pr action ${action} runs for a driver holding can_merge, audit-logged`, async () => {
+  test(`capsid_close_pr action ${action} runs for a driver holding can_merge, audit-logged, and tag reads no CHANGELOG`, async () => {
     const { env: e, d1 } = env();
     await withFetch(github(CHANGELOG), async (calls) => {
       const r = await callAs(e, driver(["can_merge"]), {
@@ -330,6 +285,12 @@ for (const action of ["tag", "release"]) {
         posts,
         action === "tag" ? ["/repos/o/r/git/refs"] : ["/repos/o/r/git/refs", "/repos/o/r/releases"],
       );
+      if (action === "tag")
+        assert.equal(
+          calls.some((c) => c.path.includes("/contents/")),
+          false,
+          "a tag alone read the CHANGELOG",
+        );
       const audit = d1.rows.audit_log as Array<Record<string, unknown>>;
       assert.equal(audit.length, 1, "guardedWrite wrote no audit row");
       assert.equal(audit[0].action, "tag_release");

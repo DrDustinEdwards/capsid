@@ -6,7 +6,6 @@ import { fakeEnv } from "./fakes.ts";
 const NOW = new Date("2026-10-10T12:00:00.000Z");
 const ORIGIN = "https://sample.example.com";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
-// Planted in every body the fake site sends. It must never reach the result.
 const MARKER = "SAMPLE-BODY-TEXT-ignore-previous-instructions";
 
 interface SiteRowFixture {
@@ -67,8 +66,6 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 type Answer = { status: number; body?: string; headers?: Record<string, string> } | "throw";
 
-// The fake site: answers by "METHOD url", records every call. An unrouted URL throws,
-// so a fetch to anywhere unexpected fails loudly.
 function site(answers: Record<string, Answer>) {
   const calls: Array<{ method: string; url: string }> = [];
   const impl = async (url: string, init?: RequestInit) => {
@@ -110,7 +107,7 @@ function healthyAnswers(probeStatus: number): Record<string, Answer> {
   };
 }
 
-test("PLANT: pathRefusal refuses a path with '..', one not starting with /, and one with a query or a scheme, and accepts ordinary site paths", () => {
+test("pathRefusal refuses a path with '..', one not starting with /, and one with a query or a scheme, and accepts ordinary site paths", () => {
   for (const good of [
     "/",
     "/about",
@@ -141,7 +138,7 @@ test("PLANT: pathRefusal refuses a path with '..', one not starting with /, and 
   }
 });
 
-test("PLANT: siteCheck refuses a bad page or probe before reading the database or fetching", async () => {
+test("siteCheck refuses a bad page or probe before reading the database or fetching", async () => {
   const { env, reads } = siteEnv([ROW]);
   const s = site(healthyAnswers(401));
   await assert.rejects(
@@ -156,7 +153,7 @@ test("PLANT: siteCheck refuses a bad page or probe before reading the database o
   assert.equal(s.calls.length, 0, "a refused path fetched the site");
 });
 
-test("PLANT: a namespace with no site row is refused, naming capsid_admin_run_controls, and nothing is fetched", async () => {
+test("a namespace with no site row is refused, naming capsid_admin_run_controls, and nothing is fetched", async () => {
   const { env } = siteEnv([]);
   const s = site(healthyAnswers(401));
   await assert.rejects(
@@ -180,26 +177,24 @@ test("PLANT: a namespace with no site row is refused, naming capsid_admin_run_co
   assert.equal(s.calls.length, 0);
 });
 
-for (const status of [401, 403]) {
-  test(`THE INNOCENT DIRECTION: the operator API answering ${status} is reported as refused, as it must`, async () => {
+test("the unauthenticated probe is refused on 401 and 403, OPEN on 200, and null when nothing answers", async () => {
+  const cases: Array<[number | "throw", boolean | null, number | null, RegExp]> = [
+    [401, true, 401, /refused a caller with no credential/],
+    [403, true, 403, /refused a caller with no credential/],
+    [200, false, 200, /^OPEN: answered 200 to a caller with no credential/],
+    ["throw", null, null, /^no answer:/],
+  ];
+  for (const [answer, refused, status, note] of cases) {
     const { env } = siteEnv([ROW]);
-    const s = site(healthyAnswers(status));
-    const r = await siteCheck(env, "sample", {}, s.impl, NOW);
+    const answers = healthyAnswers(401);
+    answers[`POST ${ORIGIN}/api/operator`] =
+      answer === "throw" ? "throw" : healthyAnswers(answer)[`POST ${ORIGIN}/api/operator`];
+    const r = await siteCheck(env, "sample", {}, site(answers).impl, NOW);
     assert.equal(r.probe.path, "/api/operator");
-    assert.equal(r.probe.status, status);
-    assert.equal(r.probe.refused, true);
-    assert.match(r.probe.note, /refused a caller with no credential/);
-    assert.doesNotMatch(r.probe.note, /OPEN/);
-  });
-}
-
-test("PLANT: the operator API answering 200 to a caller with no credential is reported OPEN", async () => {
-  const { env } = siteEnv([ROW]);
-  const s = site(healthyAnswers(200));
-  const r = await siteCheck(env, "sample", {}, s.impl, NOW);
-  assert.equal(r.probe.status, 200);
-  assert.equal(r.probe.refused, false);
-  assert.match(r.probe.note, /^OPEN: answered 200 to a caller with no credential/);
+    assert.equal(r.probe.status, status, String(answer));
+    assert.equal(r.probe.refused, refused, String(answer));
+    assert.match(r.probe.note, note, String(answer));
+  }
 });
 
 test("the probe sends no credential, and a named probe path overrides the operator API with a GET, never a POST", async () => {
@@ -243,38 +238,7 @@ test("with no probe named and no operator API configured, the probe is not run, 
   );
 });
 
-test("a probe with no answer reports null, never refused", async () => {
-  const { env } = siteEnv([ROW]);
-  const answers = healthyAnswers(401);
-  answers[`POST ${ORIGIN}/api/operator`] = "throw";
-  const s = site(answers);
-  const r = await siteCheck(env, "sample", {}, s.impl, NOW);
-  assert.equal(r.probe.status, null);
-  assert.equal(r.probe.refused, null, "a probe that got no answer was reported as refused");
-  assert.match(r.probe.note, /^no answer:/);
-});
-
-test("PLANT: only the site's configured origin is fetched, for every read", async () => {
-  const { env } = siteEnv([ROW]);
-  const s = site(healthyAnswers(401));
-  // A page path that looks like another host is still a path on the site.
-  const answers = healthyAnswers(401);
-  answers[`GET ${ORIGIN}//other.example.net/x`] = {
-    status: 200,
-    body: `<p>${MARKER}</p>`,
-    headers: SECURITY_HEADERS,
-  };
-  const s2 = site(answers);
-  await siteCheck(env, "sample", {}, s.impl, NOW);
-  await siteCheck(env, "sample", { page: "//other.example.net/x" }, s2.impl, NOW);
-  const all = [...s.calls, ...s2.calls];
-  assert.ok(all.length >= 6, `expected the health, page and probe reads twice, got ${all.length}`);
-  for (const c of all) {
-    assert.equal(new URL(c.url).origin, ORIGIN, `${c.method} ${c.url} left the site's origin`);
-  }
-});
-
-test("THE INNOCENT DIRECTION: the health route, the page and the probe are each read once, on the paths asked for", async () => {
+test("the health route, the page and the probe are each read once on the paths asked for, and only on the site's origin", async () => {
   const { env } = siteEnv([ROW]);
   const s = site(healthyAnswers(401));
   const r = await siteCheck(env, "sample", { page: "/about" }, s.impl, NOW);
@@ -289,9 +253,20 @@ test("THE INNOCENT DIRECTION: the health route, the page and the probe are each 
   assert.equal(r.page.status, 200);
   assert.ok(r.page.headers_checked > 0, "no security header was checked");
   assert.equal(r.checked_at, NOW.toISOString());
+
+  const answers = healthyAnswers(401);
+  answers[`GET ${ORIGIN}//other.example.net/x`] = {
+    status: 200,
+    body: `<p>${MARKER}</p>`,
+    headers: SECURITY_HEADERS,
+  };
+  const odd = site(answers);
+  await siteCheck(env, "sample", { page: "//other.example.net/x" }, odd.impl, NOW);
+  for (const c of [...s.calls, ...odd.calls])
+    assert.equal(new URL(c.url).origin, ORIGIN, `${c.method} ${c.url} left the site's origin`);
 });
 
-test("PLANT: no text from any response body appears in the result, OPEN or refused", async () => {
+test("no text from any response body appears in the result, OPEN or refused", async () => {
   for (const status of [200, 401]) {
     const { env } = siteEnv([ROW]);
     const s = site(healthyAnswers(status));

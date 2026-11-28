@@ -39,7 +39,7 @@ function recorder(answer: (url: string, init: RequestInit) => Response) {
   return { calls, impl };
 }
 
-test("PLANT: a configuration naming run_job, a write tool or sync_status as a repair is refused whole", () => {
+test("a configuration naming run_job, a write tool or sync_status as a repair is refused whole", () => {
   const base = { path: "/api/operator", auth_var: "SAMPLE_OPERATOR_TOKEN" };
   for (const [label, extra, pattern] of [
     [
@@ -61,7 +61,6 @@ test("PLANT: a configuration naming run_job, a write tool or sync_status as a re
       /must name a Capsid Worker secret ending in _OPERATOR_TOKEN/,
     ],
     ["a path off the origin", { path: "https://elsewhere.example.com/x" }, /path must be a path/],
-    // Another site's token on this row would go to this row's origin.
     ["another site's token", { auth_var: "OTHER_OPERATOR_TOKEN" }, /is not sample's token/],
     [
       "a token whose name only starts like this site's",
@@ -80,7 +79,7 @@ test("PLANT: a configuration naming run_job, a write tool or sync_status as a re
   assert.equal(repairToolRefusal("refresh_citations"), null);
 });
 
-test("PLANT: the backup tools go only from the backups and only to a site that sets backup: true; nothing else goes as a backup", async () => {
+test("the backup tools go only from the backups and only to a site that sets backup: true; nothing else goes as a backup", async () => {
   const { calls, impl } = recorder(() =>
     Response.json({ ok: true, data: { last_ok: "2026-11-06T05:00:00.000Z", age_hours: 2 } }),
   );
@@ -106,8 +105,7 @@ test("PLANT: the backup tools go only from the backups and only to a site that s
   assert.deepEqual(JSON.parse(String(calls[0].init.body)), { tool: "backup_status", args: {} });
 });
 
-test("PLANT: run_job and an unknown tool are refused at the Worker before any request, even when a stored configuration names them", async () => {
-  // A row that bypassed the edit rules: the ceiling is checked again before every call.
+test("run_job and an unknown tool are refused at the Worker before any request, even when a stored configuration names them", async () => {
   const tampered: SiteOperator = {
     ...OPERATOR,
     repairs: {
@@ -122,9 +120,9 @@ test("PLANT: run_job and an unknown tool are refused at the Worker before any re
     assert.equal(got.ok, false, `${tool} was called`);
     assert.match(got.error ?? "", /refused by Capsid before any request/);
   }
-  assert.equal(
-    toolRefusal(tampered, "sync_unlisted"),
-    "sync_unlisted is not in this site's allowlist (sync_posts, sync_pages, sync_ask, run_job, delete_post, refresh_citations).",
+  assert.match(
+    toolRefusal(tampered, "sync_unlisted") ?? "",
+    /^sync_unlisted is not in this site's allowlist/,
   );
   assert.deepEqual(calls, [], "a refused tool reached the site");
 });

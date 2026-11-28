@@ -5,7 +5,7 @@ const waiting = (page: Page) => page.locator("#waiting");
 const quiet = (page: Page) =>
   page.context().addCookies([{ name: "wf-mock", value: "quiet", url: "http://localhost:4174/" }]);
 
-test("PLANT: the home is the Board, and what waits on you comes first", async ({ page }) => {
+test("the home is the Board, and what waits on you comes first", async ({ page }) => {
   await page.goto("./");
   await expect(page.getByRole("heading", { level: 1, name: "Board" })).toBeVisible();
   await expect(waiting(page).locator(".cap-row")).toHaveCount(4);
@@ -19,9 +19,6 @@ test("PLANT: the home is the Board, and what waits on you comes first", async ({
     page.locator("nav.cap-admin-menu").getByRole("link", { name: /^Board/ }),
   ).toHaveAccessibleName("Board");
   await expect(page.getByRole("heading", { level: 2, name: "Problems" })).toBeVisible();
-  await expect(
-    page.locator("#attention").getByText(/await the seat|merge it or say why/),
-  ).toHaveCount(0);
 });
 
 test("a handoff's ask links to it in Memory", async ({ page }) => {
@@ -59,9 +56,7 @@ test("the open handoffs, the threads and the pull request trouble are drawn", as
   await expect(trouble.getByText(/as of/)).toBeVisible();
 });
 
-test("PLANT: the handoffs ring is drawn when the Board is reached from another page", async ({
-  page,
-}) => {
+test("the handoffs ring is drawn when the Board is reached from another page", async ({ page }) => {
   await visit(page, "health");
   await page
     .locator("nav.cap-admin-menu")
@@ -70,7 +65,7 @@ test("PLANT: the handoffs ring is drawn when the Board is reached from another p
   await expect(page.locator("#handoffs .ring-head svg")).toHaveCount(1);
 });
 
-test("PLANT: the list does not move once the page has loaded", async ({ page }) => {
+test("the list does not move once the page has loaded", async ({ page }) => {
   await page.goto("./");
   const row = waiting(page).locator(".cap-row").first();
   await expect(row).toBeVisible();

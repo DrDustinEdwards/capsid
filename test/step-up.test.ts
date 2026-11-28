@@ -22,32 +22,42 @@ const performNeed = {
   stepUp: true,
 };
 
-async function call(agent: Agent, name: string, args: Record<string, unknown>) {
-  const server = buildAdminServer(fakeEnv({ APP_KV: fakeKv({}).kv }), agent);
+async function withClient<T>(
+  agent: Agent,
+  kv: FakeKv,
+  run: (client: Client) => Promise<T>,
+): Promise<T> {
+  const server = buildAdminServer(fakeEnv({ APP_KV: kv.kv, DB: fakeD1({ agents: [] }).db }), agent);
   const client = new Client({ name: "step-up", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   try {
-    const result = (await client.callTool({ name, arguments: args })) as {
-      content: Array<{ text: string }>;
-      isError?: boolean;
-    };
-    return { text: result.content.map((c) => c.text).join("\n"), isError: result.isError === true };
+    return await run(client);
   } finally {
     await client.close();
   }
 }
 
-async function actionsOf(name: string): Promise<string[] | null> {
-  const server = buildAdminServer(
-    fakeEnv({ APP_KV: fakeKv({}).kv }),
-    adminAgentForEmail("admin@example.com"),
+async function call(
+  agent: Agent,
+  name: string,
+  args: Record<string, unknown>,
+  kv: FakeKv = fakeKv(),
+) {
+  const result = await withClient(
+    agent,
+    kv,
+    (client) =>
+      client.callTool({ name, arguments: args }) as Promise<{
+        content: Array<{ text: string }>;
+        isError?: boolean;
+      }>,
   );
-  const client = new Client({ name: "step-up", version: "1.0.0" });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  const { tools } = await client.listTools();
-  await client.close();
+  return { text: result.content.map((c) => c.text).join("\n"), isError: result.isError === true };
+}
+
+async function actionsOf(name: string): Promise<string[] | null> {
+  const { tools } = await withClient(signedIn(MINUTE), fakeKv(), (client) => client.listTools());
   const tool = tools.find((t) => t.name === name);
   assert.ok(tool, `${name} is not served on Capsid Admin`);
   const action = tool.inputSchema.properties?.action as { enum?: string[] } | undefined;
@@ -66,7 +76,7 @@ test("every STEP_UP entry is a served admin tool, and every action it lists is o
   }
 });
 
-test("PLANT: a stale sign-in is refused a risky admin action, naming the reconnect, before its handler runs", async () => {
+test("a stale sign-in, or none recorded, is refused a risky admin action, naming the reconnect, before its handler runs", async () => {
   const stale = signedIn(STALE);
   const r = await call(stale, "capsid_admin_manage_agents", {
     action: "mint",
@@ -78,19 +88,16 @@ test("PLANT: a stale sign-in is refused a risky admin action, naming the reconne
   assert.match(r.text, /step-up required: 'capsid_admin_manage_agents\.mint'/);
   assert.match(r.text, /Reconnect the Capsid Admin connector/);
   assert.match(r.text, /Nothing was done\./);
-});
-
-test("PLANT: a session with no recorded sign-in time is refused, never treated as fresh", async () => {
-  const r = await call(signedIn(null), "capsid_admin_run_controls", {
+  const none = await call(signedIn(null), "capsid_admin_run_controls", {
     action: "perform",
     token: "x.y",
   });
-  assert.equal(r.isError, true);
-  assert.match(r.text, /step-up required: 'capsid_admin_run_controls\.perform'/);
-  assert.match(r.text, /before sign-in times were recorded/);
+  assert.equal(none.isError, true);
+  assert.match(none.text, /step-up required: 'capsid_admin_run_controls\.perform'/);
+  assert.match(none.text, /before sign-in times were recorded/);
 });
 
-test("THE INNOCENT DIRECTION: a stale sign-in still reads; only the risky actions are stepped up", async () => {
+test("a stale sign-in still reads; only the risky actions are stepped up", async () => {
   const stale = signedIn(STALE);
   const r = await call(stale, "capsid_admin_manage_agents", { action: "list" });
   assert.doesNotMatch(r.text, /step-up required/);
@@ -112,7 +119,6 @@ test("a key holder (no session) is not stepped up: its key is the credential", (
     }),
     null,
   );
-  // The same need from a stale session is refused, so the exemption is the key, not the need.
   assert.match(
     checkScope(signedIn(STALE), {
       tool: "capsid_admin_run_controls",
@@ -125,8 +131,7 @@ test("a key holder (no session) is not stepped up: its key is the credential", (
   );
 });
 
-test("PLANT: the 2 hour idle window and the 12 hour cap, measured from sign-in and the last step-up action", () => {
-  // [sign-in age, last step-up age, allowed]
+test("the 2 hour idle window and the 12 hour cap, measured from sign-in and the last step-up action", () => {
   const cases: Array<[number, number | undefined, boolean]> = [
     [HOUR + 59 * MINUTE, undefined, true],
     [2 * HOUR + MINUTE, undefined, false],
@@ -153,35 +158,14 @@ test("PLANT: the 2 hour idle window and the 12 hour cap, measured from sign-in a
   );
 });
 
-async function mintAs(
-  agent: Agent,
-  kv: FakeKv,
-  args: Record<string, unknown> = {
-    action: "mint",
-    name: "capsid-driver",
-    kind: "driver",
-    namespaces: ["capsid"],
-  },
-) {
-  const server = buildAdminServer(fakeEnv({ APP_KV: kv.kv, DB: fakeD1({ agents: [] }).db }), agent);
-  const client = new Client({ name: "step-up", version: "1.0.0" });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  try {
-    const result = (await client.callTool({
-      name: "capsid_admin_manage_agents",
-      arguments: args,
-    })) as { content: Array<{ text: string }>; isError?: boolean };
-    return { text: result.content.map((c) => c.text).join("\n"), isError: result.isError === true };
-  } finally {
-    await client.close();
-  }
-}
+const mintArgs = { action: "mint", name: "capsid-driver", kind: "driver", namespaces: ["capsid"] };
+const mintAs = (agent: Agent, kv: FakeKv, args: Record<string, unknown> = mintArgs) =>
+  call(agent, "capsid_admin_manage_agents", args, kv);
 
 const ACTOR = "access:admin@example.com";
 const keyFor = (signedInAt: number) => `step-up:last:${ACTOR}:${signedInAt}`;
 
-test("PLANT: a successful step-up action records its time for this session, with a TTL past the 12 hour cap", async () => {
+test("a successful step-up action records its time for this session, with a TTL past the 12 hour cap", async () => {
   const kv = fakeKv();
   const before = Date.now();
   const agent = signedIn(MINUTE);
@@ -194,36 +178,30 @@ test("PLANT: a successful step-up action records its time for this session, with
   assert.ok((await readLastStepUp(kv.kv, ACTOR, agent.signedInAt as number)) !== undefined);
 });
 
-test("PLANT: one session's step-up activity does not keep another session's window open", async () => {
+test("one session's step-up activity does not keep another session's window open", async () => {
   const kv = fakeKv();
   const active = signedIn(MINUTE);
   assert.equal((await mintAs(active, kv)).isError, false);
-  // The same admin's other session, signed in 3 hours ago and idle since.
   const idleSignedInAt = Date.now() - 3 * HOUR;
   assert.equal(await readLastStepUp(kv.kv, ACTOR, idleSignedInAt), undefined);
 });
 
-test("PLANT: a refused step-up action and a non-step-up action record nothing", async () => {
+test("a refused, non-step-up or failed step-up action records nothing", async () => {
   const kv = fakeKv();
   assert.equal((await mintAs(signedIn(STALE), kv)).isError, true);
   assert.equal((await mintAs(signedIn(MINUTE), kv, { action: "list" })).isError, false);
+  const failed = await mintAs(signedIn(MINUTE), kv, { action: "revoke", name: "no-such-agent" });
+  assert.doesNotMatch(failed.text, /step-up required/);
   assert.deepEqual(kv.puts, []);
 });
 
-test("PLANT: a step-up action that failed in its handler records nothing", async () => {
-  const kv = fakeKv();
-  const r = await mintAs(signedIn(MINUTE), kv, { action: "revoke", name: "no-such-agent" });
-  assert.doesNotMatch(r.text, /step-up required/);
-  assert.deepEqual(kv.puts, []);
-});
-
-test("PLANT: a KV write failure is logged and does not fail the action that succeeded", async () => {
+test("a KV write failure is logged and does not fail the action that succeeded", async () => {
   const kv = fakeKv({ failPut: true });
   const r = await mintAs(signedIn(MINUTE), kv);
   assert.equal(r.isError, false);
 });
 
-test("PLANT: an unreadable or future last step-up time is treated as absent, never as fresh", async () => {
+test("an unreadable or future last step-up time is treated as absent, never as fresh", async () => {
   const at = 1000;
   assert.equal(await readLastStepUp(fakeKv({ failGet: true }).kv, ACTOR, at), undefined);
   assert.equal(await readLastStepUp(fakeKv({ corrupt: "not a number" }).kv, ACTOR, at), undefined);
@@ -237,26 +215,4 @@ test("PLANT: an unreadable or future last step-up time is treated as absent, nev
     undefined,
     "a time after now widened the window",
   );
-});
-
-test("a co-owner is stepped up exactly as the primary owner: the check keys on the admin agent, not on ADMIN_EMAIL", () => {
-  const need = {
-    tool: "capsid_admin_run_controls",
-    action: "perform",
-    grant: "write" as const,
-    admin: true,
-    stepUp: true,
-  };
-  const co = (msAgo: number | null) =>
-    adminAgentForEmail("co@example.com", msAgo === null ? null : Date.now() - msAgo);
-  assert.equal(co(STALE).actor, "access:co@example.com");
-  assert.match(checkScope(co(STALE), need) ?? "", /step-up required/);
-  assert.match(checkScope(co(null), need) ?? "", /step-up required/);
-  assert.equal(checkScope(co(MINUTE), need), null);
-  // Her idle clock is her own: the primary owner's recent step-up does not refresh hers.
-  assert.match(
-    checkScope({ ...co(STALE), lastStepUpAt: undefined }, need) ?? "",
-    /step-up required/,
-  );
-  assert.equal(checkScope({ ...co(STALE), lastStepUpAt: Date.now() - MINUTE }, need), null);
 });

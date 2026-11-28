@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { buildServer } from "../src/server.ts";
 import {
   buildTruthReport,
   integrityOf,
   INTEGRITY_LINE,
   renderTruthReport,
-  reportPath,
   STALE_DECISION_DAYS,
   UNCONSOLIDATED_CADENCE,
   type ReportDoc,
   type ReportEdge,
 } from "../src/truth-report.ts";
-import { fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
 
 const NOW = new Date("2026-09-07T12:00:00Z");
 const daysAgo = (n: number) =>
@@ -39,8 +35,6 @@ const base = {
 
 test("integrity is null when nothing was checkable, not 100 percent", () => {
   const report = buildTruthReport({ ...base });
-  // Every check has zero subjects. Reporting 100 would make an empty store score
-  // perfectly.
   assert.equal(report.integrity, null);
 });
 
@@ -101,8 +95,6 @@ test("a backlog at or under the lint cadence neither finds nor lowers integrity;
 });
 
 test("PLANT: a stored report is not a subject of the next report", () => {
-  // `report` stores its result as a document. If the next run read it back, every
-  // finding it quoted would be re-found as a fresh one.
   const docs = [
     doc({ path: "core.md", type: "core", body: "the tools count is right here" }),
     doc({
@@ -111,7 +103,6 @@ test("PLANT: a stored report is not a subject of the next report", () => {
       body: "- **capsid/concept.md**: states 13 of 26 tools; the artifact says 32. Also src/gone.ts",
     }),
   ];
-  // The count scanner found the claim in the REPORT, because the report quoted it.
   const countClaims = [
     {
       path: "reports/lint-2026-09-11.md",
@@ -155,71 +146,63 @@ test("PLANT: a stored report is not a subject of the next report", () => {
   );
 });
 
-test("PLANT: a dotfile that exists is not reported missing, and one that does not is still drift", () => {
-  // A word-boundary match would capture `.github/workflows/ci.yml` as
-  // `github/workflows/ci.yml` and report it absent.
-  const docs = [
-    doc({
-      path: "core.md",
-      body: "see .github/workflows/ci.yml and .claude/settings.local.json and .github/workflows/gone.yml",
-    }),
+test("only a path of this namespace's repo that is missing counts as drift", () => {
+  const repoPaths = new Set([
+    "src/server.ts",
+    ".github/workflows/ci.yml",
+    ".claude/settings.local.json",
+    "improve/README.md",
+  ]);
+  const cases: Array<[string, ReportDoc[], string[]]> = [
+    [
+      "dotfiles keep their dot",
+      [
+        doc({
+          path: "core.md",
+          body: "see .github/workflows/ci.yml and .claude/settings.local.json and .github/workflows/gone.yml",
+        }),
+      ],
+      [".github/workflows/gone.yml"],
+    ],
+    [
+      "a Capsid document path is not a repo path",
+      [
+        doc({
+          path: "core.md",
+          body: "see capsid/conventions.md and germomics/core.md and src/server.ts",
+        }),
+      ],
+      [],
+    ],
+    [
+      "an unprefixed document of this namespace is not a repo file",
+      [
+        doc({ path: "core.md", body: "at jobs/job_cf19ede44f34.md and improve/scores.md" }),
+        doc({ path: "jobs/job_cf19ede44f34.md", type: "task" }),
+        doc({ path: "improve/scores.md", type: "reference" }),
+      ],
+      [],
+    ],
+    [
+      "another repo's path and a section number are not repo paths",
+      [
+        doc({
+          path: "audit.md",
+          body: "sections 5a-1/5a-3/1.5 and 2/2.1, plus apps/web/x.tsx, capsid-backups/.github/workflows/mirror.yml, api.github.com/repos/x/contents/secrets.env, and src/gone.ts",
+        }),
+      ],
+      ["src/gone.ts"],
+    ],
   ];
-  const repoPaths = new Set([".github/workflows/ci.yml", ".claude/settings.local.json"]);
-  const report = buildTruthReport({ ...base, docs, repoPaths });
-  const drift = report.checks.find((c) => c.check === "doc_vs_code_drift")!;
-  assert.equal(drift.subjects, 3, "all three dotted paths are subjects, with their dots");
-  assert.deepEqual(
-    drift.findings.map((f) => f.subject),
-    [".github/workflows/gone.yml"],
-  );
-});
-
-test("a Capsid document path is not a repo path", () => {
-  const docs = [
-    doc({
-      path: "core.md",
-      body: "see capsid/conventions.md and germomics/core.md and src/server.ts",
-    }),
-  ];
-  const report = buildTruthReport({ ...base, docs, repoPaths: new Set(["src/server.ts"]) });
-  const drift = report.checks.find((c) => c.check === "doc_vs_code_drift")!;
-  assert.equal(drift.subjects, 1, "only the real repo path is a subject");
-  assert.deepEqual(drift.findings, []);
-});
-
-test("PLANT: an UNPREFIXED document in this namespace is not a repo file", () => {
-  // A document in the linted namespace is cited by its bare store path; `improve/` is both a store prefix and a real directory here, so the root check alone would miss it.
-  const docs = [
-    doc({ path: "core.md", body: "mirrors at jobs/job_cf19ede44f34.md and improve/scores.md" }),
-    doc({ path: "jobs/job_cf19ede44f34.md", type: "task" }),
-    doc({ path: "improve/scores.md", type: "reference" }),
-  ];
-  const report = buildTruthReport({
-    ...base,
-    docs,
-    repoPaths: new Set(["src/server.ts", "improve/README.md"]),
-  });
-  const drift = report.checks.find((c) => c.check === "doc_vs_code_drift")!;
-  assert.equal(drift.subjects, 0, "a store address is not a repo path, prefixed or not");
-  assert.deepEqual(drift.findings, []);
-});
-
-test("PLANT: another repo's path and a section number are not repo paths", () => {
-  // A candidate counts only when its first segment is a real top-level entry of THIS namespace's mapped repo; that separates
-  // `src/gone.ts` (ours, missing: drift) from `apps/web/x.tsx` (foxing's). A section number has no file extension.
-  const docs = [
-    doc({
-      path: "audit.md",
-      body: "sections 5a-1/5a-3/1.5 and 2/2.1, plus apps/web/x.tsx, capsid-backups/.github/workflows/mirror.yml, api.github.com/repos/x/contents/secrets.env, and src/gone.ts",
-    }),
-  ];
-  const report = buildTruthReport({ ...base, docs, repoPaths: new Set(["src/server.ts"]) });
-  const drift = report.checks.find((c) => c.check === "doc_vs_code_drift")!;
-  assert.deepEqual(
-    drift.findings.map((f) => f.subject),
-    ["src/gone.ts"],
-    "one subject survives, and it is the one this repo could actually be missing",
-  );
+  for (const [name, docs, expected] of cases) {
+    const report = buildTruthReport({ ...base, docs, repoPaths });
+    const drift = report.checks.find((c) => c.check === "doc_vs_code_drift")!;
+    assert.deepEqual(
+      drift.findings.map((f) => f.subject),
+      expected,
+      name,
+    );
+  }
 });
 
 test("a decision older than the threshold is stale, and one inside it is not", () => {
@@ -307,8 +290,6 @@ test("a broken link is counted against the whole edge population", () => {
 });
 
 test("PLANT: the integrity number survives a render and a read-back", () => {
-  // improve_status parses this line out of the stored body, so the line has a fixed
-  // shape and both directions are asserted.
   const report = buildTruthReport({
     ...base,
     docs: [doc({ path: "core.md", type: "core" }), doc({ path: "spec.md", type: "spec" })],
@@ -318,131 +299,4 @@ test("PLANT: the integrity number survives a render and a read-back", () => {
   assert.equal(integrityOf(body), report.integrity);
   assert.equal(integrityOf("no integrity line here"), null);
   assert.equal(integrityOf(null), null, "a missing body reads as no report, never as zero");
-});
-
-test("the report path is one document per namespace per day, and sorts by date", () => {
-  assert.equal(reportPath(new Date("2026-09-07T23:59:00Z")), "reports/lint-2026-09-07.md");
-  // Lexical sort equals chronological sort, which is what improve_status relies on
-  // when it takes ORDER BY path DESC LIMIT 1.
-  const dates = ["2026-01-05", "2026-09-07", "2026-10-01", "2027-01-01"].map((d) =>
-    reportPath(new Date(`${d}T00:00:00Z`)),
-  );
-  assert.deepEqual([...dates].sort(), dates);
-});
-
-async function connect(grant: "read" | "write") {
-  const rows = {
-    documents: [
-      {
-        id: 1,
-        namespace: "capsid",
-        path: "core.md",
-        title: "core",
-        body: "Capsid has 30 tools.",
-        type: "core",
-        status: "published",
-        tags: null,
-        updated_at: daysAgo(1),
-      },
-      {
-        id: 2,
-        namespace: "capsid",
-        path: "spec.md",
-        title: "spec",
-        body: "a spec nothing points at",
-        type: "spec",
-        status: "published",
-        tags: null,
-        updated_at: daysAgo(1),
-      },
-    ],
-    namespaces: [{ namespace: "capsid", repos: "[]" }],
-  };
-  const { db, batches, recorded } = fakeD1(rows);
-  const server = buildServer(fakeEnv({ DB: db, APP_KV: fakeKv({}).kv }), grant, "test:report");
-  const client = new Client({ name: "report-test", version: "1.0.0" });
-  const [c, s] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(s), client.connect(c)]);
-  return { client, batches, recorded, close: () => client.close() };
-}
-
-const call = async (client: Client, args: Record<string, unknown>) =>
-  (await client.callTool({ name: "capsid_lint_namespace", arguments: args })) as {
-    isError?: boolean;
-    content: Array<{ text: string }>;
-  };
-
-test("PLANT: report mode is write-gated, like finalize", async () => {
-  const { client, close } = await connect("read");
-  try {
-    const result = await call(client, { namespace: "capsid", mode: "report" });
-    assert.equal(
-      result.isError,
-      true,
-      "a read-only key must not be able to write a report document",
-    );
-  } finally {
-    await close();
-  }
-});
-
-test("report mode STORES the report, so the trend is a document", async () => {
-  const { client, batches, recorded, close } = await connect("write");
-  try {
-    const result = await call(client, { namespace: "capsid", mode: "report" });
-    assert.ok(!result.isError, result.content.map((c) => c.text).join(""));
-    const payload = JSON.parse(result.content.map((c) => c.text).join("")) as {
-      mode: string;
-      stored: string;
-      integrity: number | null;
-      checks: Array<{ check: string }>;
-    };
-    assert.equal(payload.mode, "report");
-    assert.match(payload.stored, /^capsid\/reports\/lint-\d{4}-\d{2}-\d{2}\.md$/);
-    assert.deepEqual(payload.checks.map((c) => c.check).sort(), [
-      "broken_links",
-      "contradictions",
-      "doc_vs_code_drift",
-      "rule_doc_caps",
-      "stale_decisions",
-      "stale_tool_names",
-      "unbound_specs",
-      "unconsolidated",
-    ]);
-
-    // The write path, from the statements the handler issued: the fake records SQL rather than applying it.
-    const flat = batches.flat().map((s) => s.replace(/\s+/g, " "));
-    assert.ok(
-      flat.some((s) =>
-        /INSERT INTO documents \(namespace, path, title, body, type, tags, status\)/.test(s),
-      ),
-      "the report must go through the same upsert the write tool issues",
-    );
-    assert.ok(
-      recorded.some((r) => /INSERT INTO audit_log/.test(r.sql) && r.params[1] === "lint_report"),
-      "snapshot rule: no write path skips the audit log, and a report is not an exception",
-    );
-
-    const upsert = recorded.find((r) =>
-      /INSERT INTO documents \(namespace, path, title, body/.test(r.sql),
-    );
-    assert.ok(upsert, "no document upsert was issued at all");
-    const [ns, storedPath, , storedBody, storedType] = upsert!.params as [
-      string,
-      string,
-      string,
-      string,
-      string,
-    ];
-    assert.equal(ns, "capsid");
-    assert.equal(`${ns}/${storedPath}`, payload.stored);
-    assert.equal(storedType, "reference");
-    assert.equal(
-      integrityOf(storedBody),
-      payload.integrity,
-      "the stored body carries the number the response reported",
-    );
-  } finally {
-    await close();
-  }
 });

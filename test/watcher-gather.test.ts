@@ -5,9 +5,6 @@ import { gatherFindings } from "../src/watcher-gather.ts";
 import { type WatcherCheck } from "../src/watcher-checks.ts";
 import { type Finding } from "../src/watcher-detect.ts";
 
-// healthFindings is pure elsewhere; here a gathering error swallowed by attempt() would hand it null and report
-// nothing. The property: the finding is returned.
-
 const OWNER = "DrDustinEdwards";
 const REPO = "capsid";
 const MASTER = "a".repeat(40);
@@ -15,7 +12,6 @@ const DEPLOYED = "b".repeat(40);
 const LIVE_SCHEMA = "0015_sample_table.sql";
 const NEWER = "0016_sample_index.sql";
 
-// Answers exactly the queries /health and resolveRepo make and throws on anything else; capsidStatus and the rest fail into attempt() as in a real outage, so those checks are absent, not faked.
 function healthDb(schema: string, repos = [{ repo: `${OWNER}/${REPO}`, label: "primary" }]) {
   const stmt = (sql: string) => {
     const first = async () => {
@@ -45,7 +41,6 @@ function env(schema: string, repos?: Array<{ repo: string; label: string }>) {
   });
 }
 
-// GitHub as the real readers ask for it; the commits route is served too so a watcher reading master head through repo_history with a ref is not failed by the harness.
 const commit = (sha: string) => ({
   sha,
   commit: { message: "m", author: { name: "a", date: "2026-09-16T00:00:00Z" } },
@@ -96,19 +91,6 @@ async function gather(
 
 const fingerprints = (found: Finding[]) => found.map((f) => f.fingerprint);
 
-test("A DEPLOYED SHA THAT IS NOT MASTER HEAD REACHES THE QUEUE through gatherFindings", async () => {
-  const { found, failures } = await gather(NEWER);
-  assert.ok(
-    fingerprints(found).includes(`deploy-drift-${MASTER.slice(0, 7)}`),
-    `no deploy-drift finding; read failures: ${failures.filter((f) => f.includes("master head")).join(" | ") || "none"}`,
-  );
-  assert.deepEqual(
-    failures.filter((f) => f.includes("master head")),
-    [],
-    "the master head read must not fail",
-  );
-});
-
 const headRuns = (status: string, conclusion: string | null): Record<string, Route> => ({
   [`GET /repos/${OWNER}/${REPO}/actions/runs`]: (_body, params) => ({
     body: {
@@ -146,35 +128,29 @@ test("a deploy-drift finding waits while master head's CI run is in progress, an
 });
 
 test("a deploy-drift finding is found when master head's CI run failed", async () => {
-  const { found, ran } = await gather(NEWER, undefined, headRuns("completed", "failure"));
+  const { found, ran, failures } = await gather(NEWER, undefined, headRuns("completed", "failure"));
+  assert.deepEqual(
+    failures.filter((f) => f.includes("master head")),
+    [],
+  );
   const drift = found.find((f) => f.fingerprint === `deploy-drift-${MASTER.slice(0, 7)}`);
   assert.ok(drift, JSON.stringify(fingerprints(found)));
   assert.match((drift.evidence ?? []).join("\n"), /CI run ended failure/);
   assert.ok(ran.has("master head"));
 });
 
-test("A LIVE SCHEMA BEHIND THE NEWEST MIGRATION IS FOUND through gatherFindings", async () => {
-  const { found, failures } = await gather(LIVE_SCHEMA);
+test("a live schema behind the newest migration is found, and one at the newest is not", async () => {
+  const behind = await gather(LIVE_SCHEMA);
   assert.ok(
-    fingerprints(found).includes(`schema-behind-${NEWER}`),
-    `no schema-behind finding; got ${JSON.stringify(fingerprints(found))}`,
+    fingerprints(behind.found).includes(`schema-behind-${NEWER}`),
+    JSON.stringify(fingerprints(behind.found)),
   );
   assert.deepEqual(
-    failures.filter((f) => f.includes("migrations")),
+    behind.failures.filter((f) => f.includes("migrations")),
     [],
-    "the migrations read must not fail",
   );
-});
-
-// The field contract. The watcher reads repo-reader results with no cast, so the
-// field names it uses are checked by `npm run check` against what the readers return.
-
-test("a live schema AT the newest migration is not a finding, so the check is not just always firing", async () => {
-  const { found } = await gather(NEWER);
-  assert.ok(
-    !fingerprints(found).some((f) => f.startsWith("schema-behind-")),
-    JSON.stringify(fingerprints(found)),
-  );
+  const current = await gather(NEWER);
+  assert.ok(!fingerprints(current.found).some((f) => f.startsWith("schema-behind-")));
 });
 
 // A check whose read failed is not reported as run, so runPass does not clear the findings it owns; here every roster CI read fails while the rest succeed.

@@ -1,9 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 
-// The source walk shared by every scanner: one definition of "the source" and one vacuity guard, so a guard's scope is
-// not an assumption about where the next offender is written.
-
 const SRC_DIR = join(import.meta.dirname, "..", "src");
 
 export interface SourceFile {
@@ -11,10 +8,9 @@ export interface SourceFile {
   text: string;
 }
 
-// A floor, not a count: an empty walk fails loudly instead of making every downstream assertion vacuously true.
+// Fails loudly on an empty walk instead of letting every scanner pass vacuously.
 const MIN_SOURCE_FILES = 10;
 
-// Recursive, so a tool moved into a subdirectory cannot hide; names are root-relative with forward slashes (tools/documents.ts).
 function collectSourceFiles(root: string): SourceFile[] {
   const out: SourceFile[] = [];
   const walk = (dir: string) => {
@@ -61,7 +57,6 @@ export interface ToolBlock {
   file: string;
 }
 
-// Each registerTool call, scanned per FILE so a block cannot run into the next module's text and a failure names its file.
 export function toolBlocks(): ToolBlock[] {
   const marker = "server.registerTool(";
   const blocks: ToolBlock[] = [];
@@ -87,8 +82,6 @@ export function toolBlocks(): ToolBlock[] {
   return blocks;
 }
 
-// Each operation's definition (src/tools/operations.ts). The served tools dispatch to these, so what a handler DOES is
-// read here and attributed to its tools and actions with servedAs().
 export function operationBlocks(): ToolBlock[] {
   const marker = "ctx.ops.define(";
   const blocks: ToolBlock[] = [];

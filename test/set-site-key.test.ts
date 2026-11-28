@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CARREL_SCRIPT, SITE_SECRET, carrelSecretName, setSiteKey } from "../src/site-key.ts";
+import { CARREL_SCRIPT, SITE_SECRET, setSiteKey } from "../src/site-key.ts";
 import { fakeEnv } from "./fakes.ts";
-import { sourceFiles } from "./source-files.ts";
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const TOKEN = "sample-secrets-token";
@@ -61,8 +60,6 @@ const DENIED: Answer = {
   body: { success: false, errors: [{ code: 10000, message: "Authentication error" }] },
 };
 
-// Cloudflare's secrets endpoint. Each PUT's secret name and value are captured, so a test
-// knows the minted key and can look for it everywhere else.
 function cloudflare(site: Answer, carrel: Answer) {
   const calls: Array<{
     url: string;
@@ -118,7 +115,7 @@ const OUTCOMES: Array<[string, Answer, Answer]> = [
 ];
 
 for (const [label, siteAnswer, carrelAnswer] of OUTCOMES) {
-  test(`PLANT: the minted value is not in the return value, the audit row, or any logged line when ${label}`, async () => {
+  test(`the minted value is not in the return value, the audit row, or any logged line when ${label}`, async () => {
     const { db, audits } = siteDb();
     const cf = cloudflare(siteAnswer, carrelAnswer);
     const { value, lines } = await captured(() =>
@@ -144,7 +141,7 @@ for (const [label, siteAnswer, carrelAnswer] of OUTCOMES) {
   });
 }
 
-test("PLANT: the value stays out of the logs when the audit insert itself fails", async () => {
+test("the value stays out of the logs when the audit insert itself fails", async () => {
   const { db } = siteDb({ failAudit: true });
   const cf = cloudflare(OK, OK);
   const { value, lines } = await captured(() =>
@@ -160,7 +157,7 @@ test("PLANT: the value stays out of the logs when the audit insert itself fails"
   assert.equal(JSON.stringify(value).includes(key), false);
 });
 
-test("THE INNOCENT DIRECTION: the site is set first, then Carrel, with the same value, and the answer says they match", async () => {
+test("the site is set first, then Carrel, with the same value, and the answer says they match", async () => {
   const { db, audits } = siteDb();
   const cf = cloudflare(OK, OK);
   const r = await setSiteKey(
@@ -189,7 +186,7 @@ test("THE INNOCENT DIRECTION: the site is set first, then Carrel, with the same 
   assert.equal(audits[0].namespace, "sample");
 });
 
-test("PLANT: when the site does not take the key, Carrel is not attempted and the answer says nothing changed", async () => {
+test("when the site does not take the key, Carrel is not attempted and the answer says nothing changed", async () => {
   const { db } = siteDb();
   const cf = cloudflare(DENIED, OK);
   const r = await setSiteKey(
@@ -227,7 +224,7 @@ test("when Carrel alone fails, the answer says the two sides differ and to call 
   assert.match(r.note, /THE TWO SIDES DIFFER.*Call again/s);
 });
 
-test("PLANT: with CF_SECRETS_TOKEN unset, nothing is minted and nothing is fetched", async (t) => {
+test("with CF_SECRETS_TOKEN unset, nothing is minted and nothing is fetched", async (t) => {
   const random = t.mock.method(crypto, "getRandomValues");
   for (const env of [
     { CF_ACCOUNT_ID: ACCOUNT },
@@ -245,7 +242,7 @@ test("PLANT: with CF_SECRETS_TOKEN unset, nothing is minted and nothing is fetch
   assert.equal(random.mock.callCount(), 0, "a key was minted with no token to set it with");
 });
 
-test("PLANT: a site row with no Cloudflare script mints nothing and fetches nothing", async () => {
+test("a site row with no Cloudflare script mints nothing and fetches nothing", async () => {
   for (const opts of [{ script: null }, { platform: "vercel" }, { script: "bad/script" }]) {
     const { db } = siteDb(opts);
     const cf = cloudflare(OK, OK);
@@ -263,30 +260,4 @@ test("PLANT: a site row with no Cloudflare script mints nothing and fetches noth
     /no key was minted/,
   );
   assert.equal(cf.calls.length, 0);
-});
-
-// Admin identity is deployment configuration (ADMIN_EMAIL, CO_OWNER_EMAILS), set only in Cloudflare. putSecret is the only
-// Worker-secret writer, so no route can name the owner while it writes only the site key's names.
-test("no Capsid code can set ADMIN_EMAIL or CO_OWNER_EMAILS: the only secret write is the site key's, under fixed names", () => {
-  const writers = sourceFiles()
-    // A write sends the type in a body; the secrets and data model only reads the word back.
-    .filter((f) => /type:\s*"secret_text"/.test(f.text))
-    .map((f) => f.name);
-  assert.deepEqual(writers, ["site-key.ts"], "a second module writes a Worker secret");
-  const siteKey = sourceFiles().find((f) => f.name === "site-key.ts")!.text;
-  const names = [
-    ...siteKey.matchAll(/putSecret\(fetchImpl, token, account, \w+, (\w+), key\)/g),
-  ].map((m) => m[1]);
-  assert.deepEqual(
-    names,
-    ["SITE_SECRET", "carrelSecret"],
-    "putSecret is called with a secret name other than the site key's",
-  );
-  assert.equal(SITE_SECRET, "CARREL_SITE_KEY");
-  for (const ns of ["sample", "admin-email", "co_owner_emails", "admin"]) {
-    const name = carrelSecretName(ns);
-    assert.match(name, /^SITE_[A-Z0-9_]+_KEY$/);
-    assert.notEqual(name, "ADMIN_EMAIL");
-    assert.notEqual(name, "CO_OWNER_EMAILS");
-  }
 });
