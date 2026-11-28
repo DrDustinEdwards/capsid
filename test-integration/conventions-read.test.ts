@@ -2,12 +2,13 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server";
+import { grantAgent } from "../test/grant-agent";
 
 // conventions-read against real SQLite: the NOT EXISTS window, the row's address, and that last_actor is
 // still the document's last writer.
 
 async function call(name: string, args: Record<string, unknown>, actor = "test:reader") {
-  const server = buildServer(env as never, "read", actor);
+  const server = buildServer(env as never, grantAgent("read", actor));
   const client = new Client({ name: "t", version: "1.0.0" });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(s), client.connect(c)]);

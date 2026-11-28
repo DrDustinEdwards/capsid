@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { grantAgent } from "./grant-agent.ts";
 import { buildServer } from "../src/server.ts";
 import { fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
 
@@ -27,7 +28,10 @@ async function connect() {
     ],
     namespaces: [{ namespace: "capsid", repos: "[]" }],
   });
-  const server = buildServer(fakeEnv({ DB: db, APP_KV: fakeKv({}).kv }), "write", "test:prompts");
+  const server = buildServer(
+    fakeEnv({ DB: db, APP_KV: fakeKv({}).kv }),
+    grantAgent("write", "test:prompts"),
+  );
   const client = new Client({ name: "hostile-prompts", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

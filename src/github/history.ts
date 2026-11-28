@@ -3,7 +3,7 @@ import { assertRepoArg, cachedGet, resolveRepo } from "./client";
 
 export const REPO_HISTORY_DEFAULT_LIMIT = 20;
 export const REPO_HISTORY_MAX_LIMIT = 100;
-export const REPO_PATCH_BUDGET = 200 * 1024;
+const REPO_PATCH_BUDGET = 200 * 1024;
 
 function summarizeCommit(c: {
   sha: string;

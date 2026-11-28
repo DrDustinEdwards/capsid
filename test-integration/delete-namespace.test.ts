@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { adminAgentForEmail, grantAgent, type Agent } from "../src/agents";
+import { adminAgentForEmail, type Agent } from "../src/agents";
 import { defaultScopes } from "../src/agents-schema";
 import type { Env } from "../src/env";
 import {
@@ -12,6 +12,7 @@ import {
 import { mintConfirm } from "@dustinedwards/site-runtime/confirm-token";
 import { confirmKeys } from "../src/auth";
 import { buildAdminServer, buildServer } from "../src/server";
+import { grantAgent } from "../test/grant-agent";
 
 // capsid_admin_manage_namespaces delete_preview and delete_perform against real D1 and KV: refusals, token checks, the one batch and its in-batch guard.
 // The file shares one store, so every test works in its own fresh namespace.

@@ -1,18 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hintsFor, TOOL_HINTS } from "../src/tool-annotations.ts";
-import { servedOperations } from "./served.ts";
+import { requiredGrant } from "../src/scope.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildAdminServer, buildServer } from "../src/server.ts";
-import { adminAgentForEmail, grantAgent, type Agent } from "../src/agents.ts";
+import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { toolListProblems } from "@dustinedwards/site-runtime/mcp-server";
 import { fakeEnv, fakeKv } from "./fakes.ts";
+import { grantAgent } from "./grant-agent.ts";
 
 // A tool is write-gated iff some action needs more than the read grant.
-const SERVED = servedOperations();
-const READ_ONLY = ["read", "admin_read"];
-const isWriteGated = (tool: string) =>
-  SERVED.some((s) => s.tool === tool && !READ_ONLY.includes(s.requirement));
+const isWriteGated = (tool: string) => !["read", "admin_read"].includes(requiredGrant(tool));
 
 type ServedTool = { name: string; annotations?: Record<string, unknown>; [field: string]: unknown };
 async function servedTools(

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hostRefusal, MCP_HOST, servedOnMcpHost } from "../src/mcp-host.ts";
-import { ROUTE_GRANTS, UNGATED_ROUTES } from "../src/scope-routes.ts";
+import { UNGATED_ROUTES } from "../src/scope-routes.ts";
 
 const at = (host: string, path: string) => hostRefusal(new Request(`https://${host}${path}`));
 
@@ -17,7 +17,7 @@ test("PLANT: the MCP host serves every declared route outside the Portal, and 40
     "/.well-known/oauth-authorization-server",
     "/.well-known/oauth-protected-resource/mcp",
   ];
-  for (const path of [...provider, ...Object.keys(UNGATED_ROUTES), ...Object.keys(ROUTE_GRANTS)]) {
+  for (const path of [...provider, ...UNGATED_ROUTES]) {
     if (path === "/portal" || path.startsWith("/portal/")) continue;
     assert.equal(servedOnMcpHost(path), true, path);
     assert.equal(at(MCP_HOST, path), null, path);

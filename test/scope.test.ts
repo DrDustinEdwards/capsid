@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SCOPE_FLAGS, defaultScopes, type ScopeFlag } from "../src/agents-schema.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { adminAgentForEmail, grantAgent, type Agent } from "../src/agents.ts";
+import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { AUTHORITATIVE } from "../src/counts.ts";
 import { buildAdminServer, buildServer } from "../src/server.ts";
 import { CAPSID_ADMIN_TOOLS, CAPSID_TOOLS } from "../src/tools/surface.ts";
@@ -16,6 +16,7 @@ import {
 } from "../src/scope.ts";
 import { actionArgFor, toolListed } from "../src/scope-guard.ts";
 import { fakeD1, fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { grantAgent } from "./grant-agent.ts";
 
 // checkScope called directly, then two sweeps calling every served tool over a real MCP connection;
 // test/blast-radius.test.ts proves each flag at every path that needs it.

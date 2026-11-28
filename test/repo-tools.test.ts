@@ -5,6 +5,7 @@ import { readRepoFile } from "../src/github/contents.ts";
 import { managePr } from "../src/github/refs.ts";
 import { ciStatus } from "../src/github/actions.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { grantAgent } from "./grant-agent.ts";
 import { buildServer } from "../src/server.ts";
 import { fakeD1, fakeEnv, fakeKv, fileBody, repoEnv, withFetch } from "./fakes.ts";
 import { testPem } from "./test-pem.ts";
@@ -74,9 +75,14 @@ test("a repo named from another namespace is scope-checked against the namespace
     },
   } as never);
   let ran = false;
-  const result = (await guardedRead("read_repo_file", "a", "owner/tools", async () => {
-    ran = true;
-  })) as { isError?: boolean };
+  const result = (await guardedRead(
+    { tool: "capsid_read_repo", action: "files" },
+    "a",
+    "owner/tools",
+    async () => {
+      ran = true;
+    },
+  )) as { isError?: boolean };
   assert.equal(result.isError, true);
   assert.equal(ran, false);
   assert.deepEqual(asked, ["b"]);
@@ -423,7 +429,7 @@ test("capsid_inspect_repo action ci withholds the log tail from a read grant, wi
         "GET /repos/o/r/actions/jobs/9/logs": { text: "the last line" },
       },
       async (calls) => {
-        const server = buildServer(repoEnv({ ns: ONE_REPO }), grant, `test:${grant}`);
+        const server = buildServer(repoEnv({ ns: ONE_REPO }), grantAgent(grant, `test:${grant}`));
         const client = new Client({ name: "grant-test", version: "1.0.0" });
         const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
         await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

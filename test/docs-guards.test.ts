@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { grantAgent } from "./grant-agent.ts";
 import { buildServer } from "../src/server.ts";
 import { defaultScopes } from "../src/agents-schema.ts";
 import type { Agent } from "../src/agents.ts";
@@ -47,8 +48,7 @@ async function call(
 ) {
   const server = buildServer(
     fakeEnv({ DB: d1(raw) }),
-    caller,
-    caller === "write" ? "test:docs-guards" : "",
+    caller === "write" ? grantAgent("write", "test:docs-guards") : caller,
   );
   const client = new Client({ name: "docs-guards", version: "1.0.0" });
   const [c, s] = InMemoryTransport.createLinkedPair();

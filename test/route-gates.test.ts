@@ -41,7 +41,7 @@ import {
   PUBLIC_VERSIONS_PATH,
 } from "../src/public-data.ts";
 import { SIGNED_IN_REPORT_PATH } from "@dustinedwards/site-runtime/signed-in-crawl";
-import { ROUTE_GRANTS, UNGATED_ROUTES } from "../src/scope-routes.ts";
+import { UNGATED_ROUTES } from "../src/scope-routes.ts";
 
 // A route that checks only the write grant lets a driver minted for one namespace act across all of them. Routes
 // run through the Worker in test-integration/; node cannot load src/routes.ts, so this checks every path is in a table.
@@ -129,18 +129,6 @@ test("every route in defaultHandler is either gated through checkScope or listed
     "parsed no dispatch lines out of defaultHandler, so this guard is vacuous",
   );
 
-  for (const path of paths) {
-    const gated = Object.hasOwn(ROUTE_GRANTS, path);
-    const ungated = Object.hasOwn(UNGATED_ROUTES, path);
-    assert.ok(
-      gated || ungated,
-      `route ${path} is in neither ROUTE_GRANTS nor UNGATED_ROUTES in src/scope-routes.ts. Decide which.`,
-    );
-    assert.ok(!(gated && ungated), `route ${path} is in both ROUTE_GRANTS and UNGATED_ROUTES`);
-    if (ungated)
-      assert.ok(
-        UNGATED_ROUTES[path].trim().length > 20,
-        `route ${path} is listed as ungated with no real reason`,
-      );
-  }
+  for (const path of paths)
+    assert.ok(UNGATED_ROUTES.has(path), `route ${path} is not in src/scope-routes.ts. Decide.`);
 });

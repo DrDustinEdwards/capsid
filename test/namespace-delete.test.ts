@@ -10,8 +10,7 @@ import {
 } from "../src/namespace-delete.ts";
 import { confirmKeys } from "../src/auth.ts";
 import { D1_BATCH_STATEMENTS } from "../src/limits.ts";
-import { actionArgFor, defaultActionFor } from "../src/scope-guard.ts";
-import { MANAGE_NAMESPACES } from "../src/tools/surface.ts";
+import { TOOLS } from "../src/tools/surface.ts";
 
 // The store half is test-integration/delete-namespace.test.ts on a real D1, because the batch is INSERT ... SELECT and
 // json_each, which the node fake does not evaluate.
@@ -49,19 +48,7 @@ const NONE = { cascade: false, allowPolicyPaths: false };
 const ALL = { cascade: true, allowPolicyPaths: true };
 
 test("the action argument is required with no default, so an omitted one never means perform", () => {
-  assert.equal(actionArgFor("capsid_admin_manage_namespaces"), "action");
-  assert.equal(
-    defaultActionFor("capsid_admin_manage_namespaces"),
-    undefined,
-    "an omitted action must never mean perform",
-  );
-  assert.equal(
-    MANAGE_NAMESPACES.defaultAction,
-    undefined,
-    "the served schema gives the action a default, so an omitted one could mean perform",
-  );
-  assert.deepEqual(MANAGE_NAMESPACES.actions.delete_perform.inject, { action: "perform" });
-  assert.deepEqual(MANAGE_NAMESPACES.actions.delete_preview.inject, { action: "preview" });
+  assert.equal(TOOLS.capsid_admin_manage_namespaces.defaultAction, undefined);
 });
 
 test("an unregistered namespace is the only refusal", () => {

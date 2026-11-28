@@ -2,12 +2,13 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server";
+import { grantAgent } from "../test/grant-agent";
 
 // Brief's grouped provenance against real SQLite: test/brief.test.ts's fake answers by pattern, so it cannot
 // tell whether SQLite accepts json_each over a bound parameter or returns the NEWEST actor per document.
 
 async function brief(namespace: string) {
-  const server = buildServer(env as never, "read", "test:integration");
+  const server = buildServer(env as never, grantAgent("read", "test:integration"));
   const client = new Client({ name: "brief", version: "1.0.0" });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(s), client.connect(c)]);

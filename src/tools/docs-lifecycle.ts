@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { action } from "./tool";
 import { z } from "zod";
 
 import {
@@ -20,24 +20,19 @@ import { sha256Hex } from "@dustinedwards/site-runtime/encoding";
 import { readDocument } from "../doc-reads";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 
-export function defineRestoreOperation(server: McpServer, ctx: ToolCtx): void {
+export function restoreDoc(ctx: ToolCtx) {
   const { db, actor, client } = ctx;
 
-  ctx.ops.define(
-    "restore",
+  return action(
     {
-      description:
-        "Restore a document's title and body from one of its retained versions (see capsid_read_doc action versions). The current body is snapshotted first and the restore is audit-logged, so a restore can itself be undone. The stored bytes go back exactly, with no dash normalization; type, status, tags and links are not restored. Restoring a deleted document recreates it. Refused on a canon document or a ruling for an agent key (see capsid_write_doc action write). Optional if_match: the sha256 of the body you believe is live; the restore is refused if it changed. Needs the write grant and confirm: true.",
-      inputSchema: {
-        namespace: nsName,
-        path: docPath,
-        version_id: z.number().int().positive(),
-        confirm: z.boolean().optional(),
-        if_match: bounded(MAX_SHA).optional(),
-        allow_policy_paths: z.boolean().optional(),
-      },
+      namespace: nsName,
+      path: docPath,
+      version_id: z.number().int().positive(),
+      confirm: z.boolean().optional(),
+      if_match: bounded(MAX_SHA).optional(),
+      allow_policy_paths: z.boolean().optional(),
     },
-    async ({ namespace, path, version_id, confirm, if_match, allow_policy_paths }) => {
+    async ({ namespace, path, version_id, confirm, if_match, allow_policy_paths }, at) => {
       const nsError = await requireRegisteredNamespace(db, namespace);
       if (nsError) return fail(nsError);
       if (canonGuarded(ctx.agent, namespace, path))
@@ -50,13 +45,9 @@ export function defineRestoreOperation(server: McpServer, ctx: ToolCtx): void {
         .first<{ id: number; title: string | null; body: string | null; snapshot_at: string }>();
       if (!version) return fail(`no version ${version_id} for ${namespace}/${path}`);
       const prior = await readDocument(db, namespace, path);
-      const restorePolicyRefusal = policyPathsRefusal(
-        ctx,
-        "restore",
-        namespace,
-        allow_policy_paths,
-        [path],
-      );
+      const restorePolicyRefusal = policyPathsRefusal(ctx, at, namespace, allow_policy_paths, [
+        path,
+      ]);
       if (restorePolicyRefusal) return fail(restorePolicyRefusal);
       // A rule document is held to the write checks (src/rule-docs.ts); restore judges a recreated
       // document against the version itself, so it passes.
@@ -90,7 +81,7 @@ export function defineRestoreOperation(server: McpServer, ctx: ToolCtx): void {
       });
       const staleIfMatch = await commit.precheckIfMatch();
       if (staleIfMatch) return fail(staleIfMatch);
-      const restoreRefusal = await requireConfirmation(server, confirm, {
+      const restoreRefusal = await requireConfirmation(ctx.server, confirm, {
         prompt: `Restore ${namespace}/${path} to the version snapshotted at ${version.snapshot_at}? The current body will be snapshotted first.`,
         declined: `restore of ${namespace}/${path} declined`,
         unsupported: `confirmation required: re-run capsid_write_doc action restore with confirm: true to overwrite ${namespace}/${path} with version ${version_id} (snapshotted ${version.snapshot_at}). The current body will be snapshotted first.`,
@@ -155,33 +146,28 @@ export function defineRestoreOperation(server: McpServer, ctx: ToolCtx): void {
   );
 }
 
-export function defineDeleteOperation(server: McpServer, ctx: ToolCtx): void {
+export function deleteDoc(ctx: ToolCtx) {
   const { db, actor, client } = ctx;
 
-  ctx.ops.define(
-    "delete",
+  return action(
     {
-      description:
-        "Delete a document. Snapshots it first and writes an audit log entry. Refused on a canon document or a ruling for an agent key (see capsid_write_doc). Needs confirmation: the server elicits it when the client supports elicitation, otherwise pass confirm: true. Needs the write grant.",
-      inputSchema: {
-        namespace: nsName,
-        path: docPath,
-        confirm: z.boolean().optional(),
-        allow_policy_paths: z.boolean().optional(),
-      },
+      namespace: nsName,
+      path: docPath,
+      confirm: z.boolean().optional(),
+      allow_policy_paths: z.boolean().optional(),
     },
-    async ({ namespace, path, confirm, allow_policy_paths }) => {
+    async ({ namespace, path, confirm, allow_policy_paths }, at) => {
       const nsError = await requireRegisteredNamespace(db, namespace);
       if (nsError) return fail(nsError);
       if (canonGuarded(ctx.agent, namespace, path))
         return fail(canonRefusal("delete", namespace, path));
       const prior = await readDocument(db, namespace, path);
       if (!prior) return fail(`not found: ${namespace}/${path}`);
-      const deletePolicyRefusal = policyPathsRefusal(ctx, "delete", namespace, allow_policy_paths, [
+      const deletePolicyRefusal = policyPathsRefusal(ctx, at, namespace, allow_policy_paths, [
         path,
       ]);
       if (deletePolicyRefusal) return fail(deletePolicyRefusal);
-      const deleteRefusal = await requireConfirmation(server, confirm, {
+      const deleteRefusal = await requireConfirmation(ctx.server, confirm, {
         prompt: `Delete ${namespace}/${path}? It will be snapshotted to document_versions first, so it can be recovered.`,
         declined: `delete of ${namespace}/${path} declined`,
         unsupported: `confirmation required: re-run capsid_delete_doc with confirm: true to remove ${namespace}/${path}. It will be snapshotted to document_versions first.`,
@@ -237,23 +223,18 @@ export function defineDeleteOperation(server: McpServer, ctx: ToolCtx): void {
   );
 }
 
-export function defineMoveOperation(server: McpServer, ctx: ToolCtx): void {
+export function moveDoc(ctx: ToolCtx) {
   const { db, actor, client } = ctx;
 
-  ctx.ops.define(
-    "move",
+  return action(
     {
-      description:
-        "Rename a document path within its namespace, repointing every typed edge that touches it. Audit logged. Refused when either path is a canon document or a ruling, for an agent key (see capsid_write_doc action write). Needs confirmation: the server elicits it when the client supports elicitation, otherwise pass confirm: true. Needs the write grant.",
-      inputSchema: {
-        namespace: nsName,
-        path: docPath,
-        new_path: docPath,
-        confirm: z.boolean().optional(),
-        allow_policy_paths: z.boolean().optional(),
-      },
+      namespace: nsName,
+      path: docPath,
+      new_path: docPath,
+      confirm: z.boolean().optional(),
+      allow_policy_paths: z.boolean().optional(),
     },
-    async ({ namespace, path, new_path, confirm, allow_policy_paths }) => {
+    async ({ namespace, path, new_path, confirm, allow_policy_paths }, at) => {
       const nsError = await requireRegisteredNamespace(db, namespace);
       if (nsError) return fail(nsError);
       // Both ends: moving canon away empties it, and moving a document onto a canon path
@@ -269,7 +250,7 @@ export function defineMoveOperation(server: McpServer, ctx: ToolCtx): void {
         .bind(namespace, path)
         .first<{ ok: number }>();
       if (!exists) return fail(`not found: ${namespace}/${path}`);
-      const movePolicyRefusal = policyPathsRefusal(ctx, "move", namespace, allow_policy_paths, [
+      const movePolicyRefusal = policyPathsRefusal(ctx, at, namespace, allow_policy_paths, [
         path,
         new_path,
       ]);
@@ -287,7 +268,7 @@ export function defineMoveOperation(server: McpServer, ctx: ToolCtx): void {
       if (moveRuleRefusal) return fail(moveRuleRefusal);
       // move needs confirmation: it repoints every edge and, unlike delete, leaves no snapshot of
       // the old path, only an audit row.
-      const moveRefusal = await requireConfirmation(server, confirm, {
+      const moveRefusal = await requireConfirmation(ctx.server, confirm, {
         prompt: `Rename ${namespace}/${path} to ${namespace}/${new_path}? Edges pointing at the old path are repointed.`,
         declined: `move of ${namespace}/${path} declined`,
         unsupported: `confirmation required: re-run capsid_write_doc action move with confirm: true to rename ${namespace}/${path} to ${new_path}.`,

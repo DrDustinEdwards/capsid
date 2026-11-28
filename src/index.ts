@@ -84,12 +84,10 @@ const apiHandler = {
     // Only the administrator's grant reaches this handler; the step-up in src/scope.ts guards its risky actions.
     if (adminRoute) {
       return serveMcp(request, env, ctx, ADMIN_MCP_ROUTE, () =>
-        buildAdminServer(env, admin, "", clientId, clientName),
+        buildAdminServer(env, admin, clientId, clientName),
       );
     }
-    return serveMcp(request, env, ctx, "/mcp", () =>
-      buildServer(env, admin, "", clientId, clientName),
-    );
+    return serveMcp(request, env, ctx, "/mcp", () => buildServer(env, admin, clientId, clientName));
   },
 };
 

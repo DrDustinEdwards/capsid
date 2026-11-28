@@ -13,6 +13,7 @@ import {
 import { buildTruthReport, type ReportDoc } from "../src/truth-report.ts";
 import { TOOL_GRANTS } from "../src/scope.ts";
 import { fakeD1, fakeEnv, type FakeD1Options } from "./fakes.ts";
+import { grantAgent } from "./grant-agent.ts";
 
 test("which documents are rule documents, and their caps", () => {
   const rules: Array<[string, string, number]> = [
@@ -170,7 +171,7 @@ test("the truth report names both checks, judged over the rule documents only", 
 
 async function connect(opts: FakeD1Options) {
   const { db, recorded } = fakeD1(opts);
-  const server = buildServer(fakeEnv({ DB: db }), "write", "github:dustin");
+  const server = buildServer(fakeEnv({ DB: db }), grantAgent("write", "github:dustin"));
   const client = new Client({ name: "rule-docs-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

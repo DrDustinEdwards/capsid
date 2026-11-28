@@ -18,7 +18,7 @@ import {
 // control is, what it will do, the one dispatch to the shared mutators, and the signed
 // confirmation both surfaces use.
 
-export const TOKEN_TTL_SECONDS = 5 * 60;
+const TOKEN_TTL_SECONDS = 5 * 60;
 
 // The controls' confirmation key label (auth.ts confirmKeys): its own, so a namespace delete's
 // token never performs a control. A new label retires every outstanding token.

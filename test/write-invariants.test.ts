@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { buildServer, concurrentEditWarning, type ToolGrant } from "../src/server.ts";
+import { buildServer, concurrentEditWarning } from "../src/server.ts";
+import type { AgentGrant } from "../src/agents-schema.ts";
+import { grantAgent } from "./grant-agent.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { fakeD1, fakeEnv, type Recorded } from "./fakes.ts";
 
@@ -126,13 +128,13 @@ type Result = { isError?: boolean; content: Array<{ text: string }> };
 // A client with the elicitation capability answers the overwrite prompt; one without it is
 // refused with "confirmation required" before a guard is chosen.
 async function connect(
-  grant: ToolGrant,
+  grant: AgentGrant,
   opts: FakeOptions = {},
   elicit?: "accept" | "decline",
   failBatchMatching?: RegExp,
 ) {
   const { recorded, db } = fakeD1({ ...connectOptions(opts), failBatchMatching });
-  const server = buildServer(fakeEnv({ DB: db }), grant, "test:guard");
+  const server = buildServer(fakeEnv({ DB: db }), grantAgent(grant, "test:guard"));
   const client = new Client(
     { name: "invariant-test", version: "1.0.0" },
     elicit ? { capabilities: { elicitation: {} } } : undefined,
@@ -156,7 +158,7 @@ async function run(
   tool: string,
   args: Record<string, unknown>,
   opts: FakeOptions = {},
-  extra: { grant?: ToolGrant; elicit?: "accept" | "decline" } = {},
+  extra: { grant?: AgentGrant; elicit?: "accept" | "decline" } = {},
 ) {
   const c = await connect(extra.grant ?? "write", opts, extra.elicit);
   const result = (await c.client.callTool({ name: tool, arguments: args })) as Result;
@@ -639,8 +641,7 @@ test("capsid_close_pr close reports success with a warning when the audit insert
         list: async () => ({ keys: [], list_complete: true }),
       },
     }),
-    "write",
-    "test:guard",
+    grantAgent("write", "test:guard"),
   );
   const client = new Client({ name: "close-pr-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

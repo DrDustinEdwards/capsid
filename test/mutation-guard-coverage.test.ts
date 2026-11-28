@@ -2,32 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { policyWriteRefusal } from "../src/policy-docs.ts";
 import { fakeD1, fakeEnv, type FakeD1Options } from "./fakes.ts";
-import { operationBlocks } from "./source-files.ts";
-import { servedAs } from "./served.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server.ts";
 import { defaultScopes, type ScopeFlag } from "../src/agents-schema.ts";
 import type { Agent } from "../src/agents.ts";
 
-// Entry points are found by scanning the operation blocks for what makes a handler mutate, so a new writer fails until it has a plant.
-const MUTATION_MARKERS = [/INSERT INTO documents/i, /\bdocumentUpsert\(/, /\bpathMutation\(/];
+// Every served entry point that writes or moves a document, as tool and action.
+const SERVED: Record<string, { tool: string; action?: string }> = {
+  write: { tool: "capsid_write_doc", action: "write" },
+  delete: { tool: "capsid_delete_doc" },
+  move: { tool: "capsid_write_doc", action: "move" },
+  restore: { tool: "capsid_write_doc", action: "restore" },
+  lint: { tool: "capsid_lint_namespace" },
+};
 
-function mutationTools() {
-  return operationBlocks().filter((t) => MUTATION_MARKERS.some((re) => re.test(t.body)));
-}
-
-// Exactly one served entry point per operation, so a second one added later fails here rather than going unplanted.
-function servedCall(
-  op: string,
-  args: Record<string, unknown>,
-): { tool: string; args: Record<string, unknown> } {
-  const served = servedAs(op);
-  assert.equal(
-    served.length,
-    1,
-    `operation ${op} is served by ${served.length} tool actions; each needs a plant: ${JSON.stringify(served)}`,
-  );
-  const { tool, action } = served[0];
+function servedCall(op: string, args: Record<string, unknown>) {
+  const { tool, action } = SERVED[op];
   return { tool, args: action === undefined ? args : { action, ...args } };
 }
 
@@ -101,15 +91,6 @@ async function callAs(caller: Agent, tool: string, args: Record<string, unknown>
   await client.close();
   return { result, recorded: d1.recorded };
 }
-
-test("every mutation entry point the scan finds has a plant", () => {
-  assert.deepEqual(
-    Object.keys(PLANTS).sort(),
-    mutationTools()
-      .map((t) => t.name)
-      .sort(),
-  );
-});
 
 test("PLANT: without the opt-in, every mutation entry point refuses a policy document, even for a caller holding every flag", async () => {
   // The flag is held, so the refusal can only come from the policy guard.

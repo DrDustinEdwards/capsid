@@ -168,53 +168,35 @@ test("THE INNOCENT DIRECTION: the same caller IS allowed mode gather", async () 
   assert.equal(out.core?.body, "the core", "gather did not return the namespace's core document");
 });
 
-test("DERIVED: every tool that declares an action-shaped argument is in ACTION_ARG", async () => {
-  // A tool with an `action` or `mode` enum missing from the enforcement point's table could not be narrowed. `mode` on
-  // capsid_write_doc is how a body is edited, not authority, and the tool is narrowed by `action` instead.
-  const REVIEWED_EXCLUSIONS = new Set<string>();
+test("DERIVED: every tool that declares an action-shaped argument is narrowed by it", async () => {
+  // A tool with an `action` or `mode` enum the enforcement point does not read could not be narrowed;
+  // a tool serving `action` is narrowed by it, never by a `mode` it also serves.
   const tools = await listedTools();
-  const found = tools
-    .filter((tool) => {
-      const props = (tool.inputSchema.properties ?? {}) as Record<string, { enum?: unknown[] }>;
-      return Object.hasOwn(props, "action") || Array.isArray(props.mode?.enum);
-    })
-    .map((tool) => tool.name);
-  assert.ok(
-    found.length >= 5,
-    `the scan found ${found.length} action-shaped tools, so it is passing by reading nothing`,
-  );
-  const unwired = found.filter(
-    (name) => !REVIEWED_EXCLUSIONS.has(name) && actionArgFor(name) === undefined,
-  );
+  const found = tools.filter((tool) => {
+    const props = (tool.inputSchema.properties ?? {}) as Record<string, { enum?: unknown[] }>;
+    return Object.hasOwn(props, "action") || Array.isArray(props.mode?.enum);
+  });
+  assert.ok(found.length >= 5, `the scan found ${found.length} action-shaped tools`);
+  const misread = found
+    .filter(
+      (t) =>
+        !Array.isArray(
+          (t.inputSchema.properties as Record<string, { enum?: unknown[] }>)[actionArgFor(t.name)]
+            ?.enum,
+        ),
+    )
+    .map((t) => t.name);
+  assert.deepEqual(misread, []);
   assert.deepEqual(
-    unwired,
+    found
+      .filter(
+        (t) =>
+          Object.hasOwn(t.inputSchema.properties ?? {}, "action") &&
+          actionArgFor(t.name) !== "action",
+      )
+      .map((t) => t.name),
     [],
-    `these tools declare an action-shaped argument the enforcement point cannot see: ${unwired.join(", ")}`,
   );
-  // A tool that serves `action` is narrowed by it, never by a `mode` it also serves.
-  const actionTools = tools
-    .filter((tool) => Object.hasOwn(tool.inputSchema.properties ?? {}, "action"))
-    .map((tool) => tool.name);
-  const misread = actionTools.filter((name) => actionArgFor(name) !== "action");
-  assert.deepEqual(
-    misread,
-    [],
-    `these tools serve 'action' and ACTION_ARG reads another argument: ${misread.join(", ")}`,
-  );
-});
-
-// A table entry naming an argument the tool does not have means allowsToolAction sees undefined and refuses
-// the narrowed tool outright.
-test("every tool named in ACTION_ARG serves an argument by that name", async () => {
-  const wired = (await listedTools()).filter((t) => actionArgFor(t.name) !== undefined);
-  assert.ok(wired.length >= 5, `only ${wired.length} tools are in ACTION_ARG`);
-  for (const tool of wired) {
-    const key = actionArgFor(tool.name)!;
-    assert.ok(
-      Object.hasOwn(tool.inputSchema.properties ?? {}, key),
-      `${tool.name}'s action argument is not spelled '${key}', so its narrowing can never apply`,
-    );
-  }
 });
 
 test("PLANT: a driver scoped to one repo is refused a write and a read of the namespace primary when they differ", async () => {
