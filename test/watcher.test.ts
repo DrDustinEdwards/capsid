@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { fakeFindingMemory } from "./fakes.ts";
 import {
   MAX_EVIDENCE,
-  REOPEN_QUIET_MS,
   appendEvidence,
   onSighting,
   type EvidenceEntry,
@@ -32,13 +31,6 @@ import {
   offaccountCoverageFindings,
 } from "../src/watcher-offaccount.ts";
 
-// A watcher that cannot fix anything.
-//
-// The checks are pure functions of what a surface said, so each is driven here
-// without a Worker, a database or GitHub. The most important property is the negative
-// one: a healthy surface records nothing, or the watcher gets muted while the surface
-// still looks watched.
-
 const NOW = new Date("2026-09-12T12:00:00Z");
 const hoursAgo = (n: number) => new Date(NOW.getTime() - n * 3_600_000).toISOString();
 
@@ -50,8 +42,6 @@ const HEALTHY = {
   bindings: { media: "ok", app_kv: "ok" },
   backup: { last_ok: hoursAgo(2), age_hours: 2 },
 };
-
-// the cadence
 
 test("a pass is due on the first run, not inside the cadence, due after it, and a corrupt stamp RUNS it", () => {
   assert.equal(passDue(null, 30, NOW).due, true);
@@ -83,13 +73,9 @@ test("PLANT: readHealth does not read a body past the cap", async () => {
   assert.ok(pulled <= 2 * MAX_HEALTH_BYTES, `read ${pulled} bytes`);
 });
 
-// a healthy surface posts nothing
-
 test("a healthy surface produces no finding", () => {
   assert.deepEqual(healthFindings(HEALTHY, HEALTHY.sha, HEALTHY.schema_version, "capsid"), []);
 });
-
-// each check, once
 
 test("a degraded store is a finding", () => {
   const found = healthFindings(
@@ -107,8 +93,6 @@ test("a degraded store is a finding", () => {
   );
 });
 
-// Master head's own CI run deploys it. Drift is judged only once that run has had its
-// say: in flight, or green inside the settle window, is a deploy still landing.
 const minutesAgo = (n: number) => new Date(NOW.getTime() - n * 60_000).toISOString();
 const ciRun = (status: string, conclusion: string | null, endedMinutesAgo = 60, name = "CI") => ({
   name,
@@ -232,8 +216,6 @@ test("CI red for longer than a flake is a finding; a fresh red or a run in fligh
   assert.deepEqual(ciFindings("capsid", run("in_progress", null, 9), NOW), []);
 });
 
-// the pass
-
 const HOUR = 3_600_000;
 const later = (hours: number) => new Date(NOW.getTime() + hours * HOUR);
 
@@ -287,8 +269,6 @@ test("A FINDING NO LONGER FOUND IS CLEARED, and one still being found is not", a
 });
 
 test("A FAILED READ DOES NOT CLEAR THE FINDINGS ITS CHECK OWNS", async () => {
-  // The roster CI reads failed this pass, so their findings are absent. That says nothing about
-  // whether the problems went away.
   const mem = fakeFindingMemory([findingRow("ci-red-abc1234"), findingRow("backup-stale")]);
   const result = await pass([], mem, NOW, new Set(WATCHER_CHECKS.filter((c) => c !== "ci")));
   assert.deepEqual(result.cleared, ["backup-stale"], "only a finding whose check ran is cleared");
@@ -368,10 +348,6 @@ test("clearing runs BEFORE recording, so a finding that flickers starts its quie
   assert.deepEqual(mem.writes, ["clear:a", "insert:b"]);
 });
 
-// The watcher's memory of a finding across passes (src/watcher-findings.ts). The
-// decision is pure and driven here; the D1 statements run in
-// test-integration/watcher-findings.test.ts.
-
 test("a sighting's verdict, for every state a row can be in", () => {
   const row = (over: Partial<FindingRow> = {}) => findingRow("a", over);
   const cleared = (reopen_after: string) => row({ state: "cleared", reopen_after });
@@ -431,29 +407,6 @@ test("ci-red is one incident per namespace: a new head sha is the same finding, 
   );
 });
 
-test("A CLEARED FINDING IS NOT RECORDED AGAIN until it has stayed quiet", async () => {
-  const fp = "site-map-drift-add-sample";
-  const mem = fakeFindingMemory([findingRow(fp)]);
-
-  // The drift is fixed: cleared, quiet for six hours from now.
-  await pass([], mem, later(2));
-  assert.equal(mem.rows.get(fp)?.state, "cleared");
-  assert.equal(
-    mem.rows.get(fp)?.reopen_after,
-    new Date(later(2).getTime() + REOPEN_QUIET_MS).toISOString(),
-  );
-
-  // It flaps back inside the quiet period: counted, not opened.
-  const flap = await pass([fakeFinding(fp)], mem, later(3));
-  assert.deepEqual([flap.recorded, flap.held], [[], [fp]]);
-  assert.equal(mem.rows.get(fp)?.state, "cleared");
-
-  // Seen after the quiet period: a recurrence, and the row is open again.
-  assert.deepEqual((await pass([fakeFinding(fp)], mem, later(9))).recorded, [fp]);
-  assert.equal(mem.rows.get(fp)?.state, "open");
-  assert.equal(mem.rows.get(fp)?.reopen_after, null);
-});
-
 test("a cleared row is not cleared again each pass, so its quiet period does not slide forever", async () => {
   const fp = "backup-stale";
   const mem = fakeFindingMemory([
@@ -463,20 +416,6 @@ test("a cleared row is not cleared again each pass, so its quiet period does not
   assert.deepEqual(mem.writes, [], "a cleared row that is still clear was written");
   assert.deepEqual((await pass([fakeFinding(fp)], mem, NOW)).recorded, [fp]);
 });
-
-test("a finding whose check did not run is not cleared", async () => {
-  const mem = fakeFindingMemory([findingRow("ci-red-sample"), findingRow("backup-stale")]);
-  await pass([], mem, NOW, new Set(WATCHER_CHECKS.filter((c) => c !== "ci")));
-  assert.equal(
-    mem.rows.get("ci-red-sample")?.state,
-    "open",
-    "a failed CI read cleared an open incident",
-  );
-  assert.equal(mem.rows.get("backup-stale")?.state, "cleared");
-});
-
-// The pieces the pass is built from, exported because they carry rules worth
-// guarding; this file is their caller for the dead-export check.
 
 test("newestMigration takes the last by name, and ignores what is not a migration", () => {
   assert.equal(

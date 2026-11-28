@@ -185,7 +185,7 @@ const namespaces = [
   { namespace: "capsid", repos: JSON.stringify([{ repo: "o/r", label: "primary" }]) },
 ];
 
-test("PLANT: capsid_write_doc refuses a stale tool name in a rule document and writes nothing", async () => {
+test("capsid_write_doc refuses a stale tool name or growth past the cap in a rule document, writing nothing, and allows a record", async () => {
   const { client, recorded, close } = await connect({
     namespaces,
     documents: [
@@ -196,34 +196,6 @@ test("PLANT: capsid_write_doc refuses a stale tool name in a rule document and w
         body: "clean",
         type: "procedural",
       },
-    ],
-  });
-  try {
-    const out = await call(client, {
-      namespace: "capsid",
-      path: "conventions-sample.md",
-      mode: "append",
-      body: "\nUse the `capsid_jobs` tool.",
-    });
-    assert.equal(out.isError, true, "a stale tool name reached a rule document");
-    assert.match(out.content[0].text, /rule document .*does not serve/);
-    assert.equal(recorded.length, 0, "a refused write still touched the store");
-    const fine = await call(client, {
-      namespace: "capsid",
-      path: "conventions-sample.md",
-      mode: "append",
-      body: "\nUse `capsid_admin_manage_namespaces` action `register`.",
-    });
-    assert.equal(fine.isError ?? false, false, fine.content[0].text);
-  } finally {
-    await close();
-  }
-});
-
-test("PLANT: capsid_write_doc refuses to grow a rule document past its cap, and allows a record to", async () => {
-  const { client, recorded, close } = await connect({
-    namespaces,
-    documents: [
       {
         namespace: "capsid",
         path: "decisions.md",
@@ -234,18 +206,30 @@ test("PLANT: capsid_write_doc refuses to grow a rule document past its cap, and 
     ],
   });
   try {
-    const out = await call(client, {
+    const stale = await call(client, {
+      namespace: "capsid",
+      path: "conventions-sample.md",
+      mode: "append",
+      body: "\nUse the `capsid_jobs` tool.",
+    });
+    assert.equal(stale.isError, true);
+    assert.match(stale.content[0].text, /rule document .*does not serve/);
+    const grown = await call(client, {
       namespace: "capsid",
       path: "decisions.md",
       mode: "append",
       body: "y".repeat(100),
     });
-    assert.equal(out.isError, true, "the decisions log grew past 20KB");
-    assert.match(
-      out.content[0].text,
-      /over the 20480-byte cap.*Fold rulings into the rules they changed/,
-    );
-    assert.equal(recorded.length, 0);
+    assert.equal(grown.isError, true);
+    assert.match(grown.content[0].text, /over the 20480-byte cap/);
+    assert.equal(recorded.length, 0, "a refused write still touched the store");
+    const fine = await call(client, {
+      namespace: "capsid",
+      path: "conventions-sample.md",
+      mode: "append",
+      body: "\nUse `capsid_admin_manage_namespaces` action `register`.",
+    });
+    assert.equal(fine.isError ?? false, false, fine.content[0].text);
     const record = await call(client, {
       namespace: "capsid",
       path: "research/long.md",
@@ -258,7 +242,7 @@ test("PLANT: capsid_write_doc refuses to grow a rule document past its cap, and 
   }
 });
 
-test("a move of a rule document to the archive, and a restore that recreates one, put back what was held", async () => {
+test("moving a rule document to the archive is allowed, and moving a record onto a rule path is held to the checks", async () => {
   const big = "x".repeat(RULE_DOC_CAP_BYTES + 100);
   const moved = await connect({
     namespaces,

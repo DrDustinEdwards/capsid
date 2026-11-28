@@ -17,7 +17,7 @@ const KEY_BYTES = 32;
 const CF_TIMEOUT_MS = 15_000;
 
 /** Carrel's name for a site's key: SITE_<NAMESPACE>_KEY, upper case, dashes as underscores. */
-export function carrelSecretName(namespace: string): string {
+function carrelSecretName(namespace: string): string {
   return `SITE_${namespace.toUpperCase().replace(/-/g, "_")}_KEY`;
 }
 

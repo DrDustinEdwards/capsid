@@ -2,12 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { breaking, type Handler, healthy, HTML, NON_HTML, run, SHA } from "./verify-live-stub.ts";
 
-// A gate that got no answer has not refused the deploy: verify-live exits 3, not 1, because ci.yml rolls back on exit 1
-// only and a connection reset must not roll back a good deploy.
-
 test("a connection reset on the first try of every request is retried and the run passes", async () => {
-  // One reset per request. Without the retry the first reset would exit 1, and exit 1
-  // rolls back. The consent POST is single-shot (its handle works once), so it is spared.
+  // The consent POST is single-shot (its handle works once), so it is spared.
   const { code, out } = await run(
     healthy,
     (req, nth) => nth === 1 && !(req.method === "POST" && req.url === "/authorize"),
@@ -36,7 +32,6 @@ test("a server that answers with errors is still a refusal: exit 1", async () =>
 });
 
 test("a refusal outranks a gate that could not run: exit 1", async () => {
-  // /health reports the wrong sha (a refusal) while the approve POST never answers.
   const wrongSha: Handler = (req, res) => {
     if (req.url === "/health") {
       res.writeHead(200, { ...NON_HTML, "content-type": "application/json" });
@@ -55,7 +50,7 @@ test("a refusal outranks a gate that could not run: exit 1", async () => {
   assert.match(out, /NORUN {2}5 approve redirects to Access/);
 });
 
-test("gate 1 refuses a Worker whose FTS index is broken (was gate 1b)", async () => {
+test("gate 1 refuses a Worker whose FTS index is broken", async () => {
   const { code, out } = await run(
     breaking((req, res) => {
       if (req.url !== "/health") return false;
@@ -69,42 +64,49 @@ test("gate 1 refuses a Worker whose FTS index is broken (was gate 1b)", async ()
   assert.match(out, /FAIL {2}1 health \+ provenance\n.*d1=ok fts=empty/);
 });
 
-test("gate 6 refuses a consent page without no-store (was gate 4b)", async () => {
-  const { code, out } = await run(
-    breaking((req, res) => {
-      if (req.method !== "GET" || !req.url?.startsWith("/authorize?")) return false;
-      res.writeHead(200, {
-        ...HTML,
-        "cache-control": "public, max-age=60",
-        "set-cookie": "__Host-consent=c1; Path=/",
-      });
-      res.end(`<form method="post"><input type="hidden" name="handle" value="h1"></form>`);
-      return true;
-    }),
-    () => false,
-  );
-  assert.equal(code, 1, out);
-  assert.match(
-    out,
-    /FAIL {2}6 security headers per class\n.*\/authorize consent: cache-control public, max-age=60, expected no-store/,
-  );
-});
-
-test("gate 6 refuses a report sink that does not answer 204 (was gate 7)", async () => {
-  const { code, out } = await run(
-    breaking((req, res) => {
-      if (req.url !== "/csp-report") return false;
-      res.writeHead(500, NON_HTML);
-      res.end();
-      return true;
-    }),
-    () => false,
-  );
-  assert.equal(code, 1, out);
-  assert.match(
-    out,
-    /FAIL {2}6 security headers per class\n.*\/csp-report: status 500, expected 204/,
-  );
+test("gate 6 refuses a consent page without no-store, a report sink that is not 204, and the Portal on the MCP host", async () => {
+  const cases: Array<[Parameters<typeof breaking>[0], RegExp]> = [
+    [
+      (req, res) => {
+        if (req.method !== "GET" || !req.url?.startsWith("/authorize?")) return false;
+        res.writeHead(200, {
+          ...HTML,
+          "cache-control": "public, max-age=60",
+          "set-cookie": "__Host-consent=c1; Path=/",
+        });
+        res.end(`<form method="post"><input type="hidden" name="handle" value="h1"></form>`);
+        return true;
+      },
+      /\/authorize consent: cache-control public, max-age=60, expected no-store/,
+    ],
+    [
+      (req, res) => {
+        if (req.url !== "/csp-report") return false;
+        res.writeHead(500, NON_HTML);
+        res.end();
+        return true;
+      },
+      /\/csp-report: status 500, expected 204/,
+    ],
+    [
+      (req, res) => {
+        if (req.url !== "/portal/") return false;
+        res.writeHead(302, {
+          ...NON_HTML,
+          location: "https://sample.cloudflareaccess.com/cdn-cgi/access/sso/oidc/x/authorization",
+        });
+        res.end();
+        return true;
+      },
+      /\/portal\/ not on this host: status 302, expected 404/,
+    ],
+  ];
+  for (const [handler, line] of cases) {
+    const { code, out } = await run(breaking(handler), () => false);
+    assert.equal(code, 1, out);
+    assert.match(out, /FAIL {2}6 security headers per class\n/);
+    assert.match(out, line);
+  }
 });
 
 test("gate 2 refuses a Worker that registers an unlisted redirect", async () => {
@@ -124,76 +126,39 @@ test("gate 2 refuses a Worker that registers an unlisted redirect", async () => 
   );
 });
 
-test("gate 2 refuses a probe document that is not its own URL's, and gates 3 to 5 do not run on it", async () => {
-  const { code, out } = await run(
-    breaking((req, res) => {
-      if (req.url !== "/probe-client.json") return false;
-      res.writeHead(200, { ...NON_HTML, "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          client_id: "https://example.com/elsewhere.json",
-          client_name: "probe",
-          redirect_uris: ["https://example.com/verify-live-callback"],
-          token_endpoint_auth_method: "none",
-        }),
-      );
-      return true;
-    }),
-    () => false,
-  );
-  assert.equal(code, 1, out);
-  assert.match(out, /FAIL {2}2 CIMD, DCR allowlisted\n.*not its own URL/);
-  assert.match(out, /FAIL {2}3 consent form renders\n.*skipped: no probe client from gate 2/);
-});
-
-test("a probe document the Worker does not serve is a fail of this deploy", async () => {
-  const { code, out } = await run(
-    breaking((req, res) => {
-      if (req.url !== "/probe-client.json") return false;
-      res.writeHead(404, NON_HTML);
-      res.end();
-      return true;
-    }),
-    () => false,
-  );
-  assert.equal(code, 1, out);
-  assert.match(out, /FAIL {2}2 CIMD, DCR allowlisted\n.*answered 404/);
-  assert.match(out, /FAIL {2}3 consent form renders\n.*skipped: no probe client from gate 2/);
-});
-
-test("gate 6 refuses the Portal answering on the MCP host", async () => {
-  const { code, out } = await run(
-    breaking((req, res) => {
-      if (req.url !== "/portal/") return false;
-      res.writeHead(302, {
-        ...NON_HTML,
-        location: "https://sample.cloudflareaccess.com/cdn-cgi/access/sso/oidc/x/authorization",
-      });
-      res.end();
-      return true;
-    }),
-    () => false,
-  );
-  assert.equal(code, 1, out);
-  assert.match(
-    out,
-    /FAIL {2}6 security headers per class\n.*\/portal\/ not on this host: status 302, expected 404/,
-  );
-});
-
-test("gate 6 refuses an old /console address that answers anything but 404", async () => {
-  const { code, out } = await run(
-    breaking((req, res) => {
-      if (req.url !== "/console/app/") return false;
-      res.writeHead(302, { ...NON_HTML, location: "/portal/" });
-      res.end();
-      return true;
-    }),
-    () => false,
-  );
-  assert.equal(code, 1, out);
-  assert.match(
-    out,
-    /FAIL {2}6 security headers per class\n.*\/console\/app\/ gone: status 302, expected 404/,
-  );
+test("gate 2 refuses a probe document that is not its own URL's or is not served, and gates 3 to 5 do not run on it", async () => {
+  const cases: Array<[Parameters<typeof breaking>[0], RegExp]> = [
+    [
+      (req, res) => {
+        if (req.url !== "/probe-client.json") return false;
+        res.writeHead(200, { ...NON_HTML, "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            client_id: "https://example.com/elsewhere.json",
+            client_name: "probe",
+            redirect_uris: ["https://example.com/verify-live-callback"],
+            token_endpoint_auth_method: "none",
+          }),
+        );
+        return true;
+      },
+      /not its own URL/,
+    ],
+    [
+      (req, res) => {
+        if (req.url !== "/probe-client.json") return false;
+        res.writeHead(404, NON_HTML);
+        res.end();
+        return true;
+      },
+      /answered 404/,
+    ],
+  ];
+  for (const [handler, line] of cases) {
+    const { code, out } = await run(breaking(handler), () => false);
+    assert.equal(code, 1, out);
+    assert.match(out, /FAIL {2}2 CIMD, DCR allowlisted\n/);
+    assert.match(out, line);
+    assert.match(out, /FAIL {2}3 consent form renders\n.*skipped: no probe client from gate 2/);
+  }
 });

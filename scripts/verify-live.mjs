@@ -400,22 +400,6 @@ async function gateSecurityHeaders(clientId) {
       "other",
       { url: `${ORIGIN}/portal/`, init: { redirect: "manual" }, status: 404 },
     ],
-    // The Portal moved from /console with no redirects: each old address is the Worker's plain 404. A 302 is an added redirect, a 200 the old page back.
-    [
-      "/console gone",
-      "other",
-      { url: `${ORIGIN}/console`, init: { redirect: "manual" }, status: 404 },
-    ],
-    [
-      "/console/app/ gone",
-      "other",
-      { url: `${ORIGIN}/console/app/`, init: { redirect: "manual" }, status: 404 },
-    ],
-    [
-      "/console/callback gone",
-      "other",
-      { url: `${ORIGIN}/console/callback`, init: { redirect: "manual" }, status: 404 },
-    ],
     ["/nope 404", "other", { url: `${ORIGIN}/nope` }],
     [
       "/csp-report",

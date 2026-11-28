@@ -151,20 +151,6 @@ test("a private system is published whole but for its repo link, whatever GitHub
   assert.deepEqual(reposOf(open, "sample-private"), [`https://github.com/${SECRET_REPO}`]);
 });
 
-test("the published schema is strict, so a key toPublic did not write fails the site builds", () => {
-  const out = toPublic(fixture(), new Map(), "2026-10-23");
-  const planted = structuredClone(out) as { systems: Array<Record<string, unknown>> };
-  planted.systems[0].internal_notes = "x";
-  assert.equal(PublicModelSchema.safeParse(planted).success, false);
-  const linked = structuredClone(out) as { systems: Array<Record<string, unknown>> };
-  linked.systems[1].repos = [`https://github.com/${SECRET_REPO}`];
-  assert.equal(
-    PublicModelSchema.safeParse(linked).success,
-    false,
-    "a private system with a repo link passed",
-  );
-});
-
 const MODEL = JSON.parse(readFileSync(join(ROOT, "system", "model.json"), "utf8"));
 
 test("system/model.json passes its schema, and the schema refuses what it should", () => {

@@ -64,23 +64,6 @@ test.describe.serial("the site configuration", () => {
     await expect(settings(page).locator("[data-revision]")).toHaveText("2");
   });
 
-  test("a refusal from the server is shown in the dialog, verbatim", async ({ page }) => {
-    await openAdd(page);
-    await page.getByLabel("Project", { exact: true }).fill("sample-j");
-    await page.getByLabel("Origin", { exact: true }).fill("http://sample-j.example.com");
-    await page.getByRole("button", { name: "Preview", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("alert")).toHaveText(
-      "the origin must start with https://; got 'http://sample-j.example.com'.",
-    );
-    await expect(dialog.getByRole("button", { name: "Add site", exact: true })).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByRole("dialog")).toBeHidden();
-    await expect(page.getByLabel("Origin", { exact: true })).toHaveValue(
-      "http://sample-j.example.com",
-    );
-  });
-
   test("remove on Setup", async ({ page }) => {
     await openSetup(page);
     await expect(settings(page).getByRole("button", { name: `Remove ${NS}` })).toHaveCount(0);

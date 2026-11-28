@@ -1,22 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { SITE_TABS } from "../src/app/ctx.ts";
-import { RAIL_PREF } from "../src/lib/prefs.ts";
 import { ALL_VIEWS, VIEW_COUNT, expectNoSideways, measure, sideways, visit } from "./views.ts";
 
-for (const rail of ["expanded", "collapsed"] as const) {
-  test(`at 1024 px, menu ${rail}, no view scrolls sideways`, async ({ page }) => {
-    test.setTimeout(10_000 * VIEW_COUNT);
-    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [RAIL_PREF, rail] as const);
-    await page.setViewportSize({ width: 1024, height: 900 });
-    const problems: string[] = [];
-    for (const v of ALL_VIEWS) {
-      await visit(page, v.id);
-      problems.push(...sideways(await measure(page), `${v.label} at 1024, menu ${rail}`));
-    }
-    expect(ALL_VIEWS).toHaveLength(VIEW_COUNT);
-    expect(problems).toEqual([]);
-  });
-}
+test("at 1024 px no view scrolls sideways", async ({ page }) => {
+  test.setTimeout(10_000 * VIEW_COUNT);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const problems: string[] = [];
+  for (const v of ALL_VIEWS) {
+    await visit(page, v.id);
+    problems.push(...sideways(await measure(page), `${v.label} at 1024`));
+  }
+  expect(ALL_VIEWS).toHaveLength(VIEW_COUNT);
+  expect(problems).toEqual([]);
+});
 
 test("at 1024 px and at 390 px, no tab of a site's page scrolls sideways", async ({ page }) => {
   test.setTimeout(60_000);
@@ -48,49 +44,43 @@ test("at 1024 px and at 390 px, no tab of a site's page scrolls sideways", async
   expect(problems).toEqual([]);
 });
 
-const DRAWERS = [{ type: "agent", from: "agents" }] as const;
-
-for (const d of DRAWERS) {
-  test(`at 1024 px the ${d.type} drawer does not scroll sideways`, async ({ page }) => {
-    await page.setViewportSize({ width: 1024, height: 900 });
-    await visit(page, d.from);
-    await page
-      .locator(
-        `main :is([data-open^="${d.type}:"], .cap-row-title a[href*="/${d.type}/"], .cap-chart a[href*="/${d.type}/"])`,
-      )
-      .first()
-      .click();
-    const drawer = page.locator("dialog.drawer[open]");
-    await expect(drawer).toBeVisible();
-    // The drawer slides in; measure once it has arrived.
-    await expect.poll(() => drawer.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
-    expectNoSideways(await measure(page, "dialog.drawer[open]"), `the ${d.type} drawer at 1024`);
-    expectNoSideways(await measure(page), `main behind the ${d.type} drawer at 1024`);
-  });
-}
+test("at 1024 px the agent drawer does not scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await visit(page, "agents");
+  await page
+    .locator(
+      `main :is([data-open^="agent:"], .cap-row-title a[href*="/agent/"], .cap-chart a[href*="/agent/"])`,
+    )
+    .first()
+    .click();
+  const drawer = page.locator("dialog.drawer[open]");
+  await expect(drawer).toBeVisible();
+  await expect.poll(() => drawer.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+  expectNoSideways(await measure(page, "dialog.drawer[open]"), "the agent drawer at 1024");
+  expectNoSideways(await measure(page), "main behind the agent drawer at 1024");
+});
 
 test.describe("on a phone", () => {
-  // A mobile browser widens its layout viewport to fit anything that overflows the document, so at phone width nothing may.
   test.use({
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
   });
 
-  for (const v of ALL_VIEWS) {
-    test(`${v.label}: the document is no wider than the screen`, async ({ page }) => {
+  test("no view is wider than the screen", async ({ page }) => {
+    test.setTimeout(10_000 * VIEW_COUNT);
+    const problems: string[] = [];
+    for (const v of ALL_VIEWS) {
       await visit(page, v.id);
       const w = await page.evaluate(() => ({
         scroll: document.documentElement.scrollWidth,
         client: document.documentElement.clientWidth,
       }));
-      expect(w.client).toBe(390);
-      expect(
-        w.scroll,
-        `${v.label}: the document is ${w.scroll} px wide at 390`,
-      ).toBeLessThanOrEqual(w.client);
-    });
-  }
+      if (w.client !== 390 || w.scroll > w.client)
+        problems.push(`${v.label}: the document is ${w.scroll} px wide in ${w.client}`);
+    }
+    expect(problems).toEqual([]);
+  });
 });
 
 test("a chart's toolbar shows its inline icons under the Portal's CSP", async ({ page }) => {

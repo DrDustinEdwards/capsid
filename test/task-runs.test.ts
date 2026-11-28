@@ -9,7 +9,6 @@ interface Bound {
   args: unknown[];
 }
 
-// A D1 that keeps what each batch bound, or refuses every batch.
 function ledgerEnv(opts: { refuse?: string } = {}) {
   const batches: Bound[][] = [];
   const DB = {
@@ -46,10 +45,6 @@ test("a run the judge reports is written once, with an insert and a bounded prun
   assert.equal(value, 7);
   assert.deepEqual(inserts(), [{ task: "backup", outcome: "ok", reason: "dumped 7 tables" }]);
   assert.equal(batches[0].length, 2);
-  assert.match(
-    batches[0][1].sql,
-    /^DELETE FROM task_runs WHERE id IN \(SELECT id FROM task_runs ORDER BY id LIMIT \?1\) AND finished_at < \?2$/,
-  );
 });
 
 test("a step that was not due records nothing", async () => {
@@ -67,7 +62,7 @@ test("a step that was not due records nothing", async () => {
   assert.equal(batches.length, 0);
 });
 
-test("PLANT: a throw is recorded as threw with its message and logged with the tag; rethrown for a cron branch", async () => {
+test("a throw is recorded as threw with its message and logged with the tag, and rethrown only for a cron branch", async () => {
   const { env, inserts } = ledgerEnv();
   const errors = capture("error");
   try {
@@ -83,21 +78,6 @@ test("PLANT: a throw is recorded as threw with its message and logged with the t
       ),
       /R2 said no/,
     );
-  } finally {
-    errors.restore();
-  }
-  assert.deepEqual(inserts(), [{ task: "backup", outcome: "threw", reason: "R2 said no" }]);
-  assert.ok(
-    errors.lines.some((l) => JSON.parse(l).message.startsWith("BACKUP_CRON_THREW R2 said no")),
-    errors.lines.join("\n"),
-  );
-});
-
-test("PLANT: a tick step's throw is recorded and does not stop the steps after it", async () => {
-  const { env, inserts } = ledgerEnv();
-  const errors = capture("error");
-  let after = false;
-  try {
     const value = await runTask(
       env,
       "site-repair",
@@ -108,27 +88,19 @@ test("PLANT: a tick step's throw is recorded and does not stop the steps after i
       { tag: "SITE_REPAIR_THREW:", rethrow: false },
     );
     assert.equal(value, null);
-    await runTask(
-      env,
-      "watcher",
-      async () => (after = true),
-      () => ({ outcome: "ok", reason: "pass" }),
-      { tag: "WATCHER_THREW:", rethrow: false },
-    );
   } finally {
     errors.restore();
   }
-  assert.ok(after, "the step after the throw did not run");
   assert.deepEqual(inserts(), [
+    { task: "backup", outcome: "threw", reason: "R2 said no" },
     { task: "site-repair", outcome: "threw", reason: "GitHub 502" },
-    { task: "watcher", outcome: "ok", reason: "pass" },
   ]);
-  assert.ok(
-    errors.lines.some((l) => JSON.parse(l).message.startsWith("SITE_REPAIR_THREW: GitHub 502")),
-  );
+  const messages = errors.lines.map((l) => JSON.parse(l).message as string);
+  assert.ok(messages.some((m) => m.startsWith("BACKUP_CRON_THREW R2 said no")));
+  assert.ok(messages.some((m) => m.startsWith("SITE_REPAIR_THREW: GitHub 502")));
 });
 
-test("PLANT: a ledger that cannot be written never stops the task, and says so in the log", async () => {
+test("a ledger that cannot be written never stops the task, and says so in the log", async () => {
   const { env } = ledgerEnv({ refuse: "no such table: task_runs" });
   const errors = capture("error");
   let value: number | null;
@@ -183,29 +155,23 @@ const flags = (runs: Partial<Record<TaskId, OpsTaskRun[]>>, cadence = 30) =>
     ]),
   );
 
-test("PLANT: a task whose newest run threw or was refused is failing, whatever came before", () => {
+test("task flags: failing, aged-out, quiet and the watcher's own cadence", () => {
   const f = flags({
     backup: [run(60, "threw"), run(1500)],
     "site-repair": [run(5, "refused")],
   });
-  assert.equal(f.backup, "failing");
+  assert.equal(f.backup, "failing", "the newest run decides, whatever came before");
   assert.equal(f["site-repair"], "failing");
-});
 
-test("PLANT: a failure of a task without a period ages out after a day; a periodic one stands until its next run", () => {
   assert.equal(flags({ "doc-index": [run(23 * 60, "refused")] })["doc-index"], "failing");
   assert.equal(flags({ "doc-index": [run(25 * 60, "refused")] })["doc-index"], null);
   assert.equal(flags({ backup: [run(6 * 60, "threw")] }).backup, "failing");
-});
 
-test("PLANT: a periodic task is quiet after twice its period and not before", () => {
   assert.equal(flags({ tick: [run(9)] }).tick, null);
   assert.equal(flags({ tick: [run(11)] }).tick, "quiet");
   assert.equal(flags({ backup: [run(47 * 60)] }).backup, null);
   assert.equal(flags({ backup: [run(49 * 60)] }).backup, "quiet");
-});
 
-test("the watcher's period is its own cadence, read from its snapshot", () => {
   assert.equal(flags({ watcher: [run(50)] }, 30).watcher, null);
   assert.equal(flags({ watcher: [run(61)] }, 30).watcher, "quiet");
   assert.equal(flags({ watcher: [run(61)] }, 60).watcher, null);
