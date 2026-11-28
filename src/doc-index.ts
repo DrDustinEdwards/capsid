@@ -102,7 +102,9 @@ export async function docIndexTick(env: Env): Promise<IndexReport> {
   try {
     job = await instance.jobs.create({ description: "documents changed" });
   } catch (err) {
-    return { ran: true, note: `sync refused: ${errorMessage(err)}`, failed: 1 };
+    const why = errorMessage(err);
+    if (why.includes("sync_in_cooldown")) return idle("sync in cooldown, asked again next tick");
+    return { ran: true, note: `sync refused: ${why}`, failed: 1 };
   }
   const started = Date.parse(`${job.started_at?.replace(" ", "T")}Z`);
   if (started >= asked) {

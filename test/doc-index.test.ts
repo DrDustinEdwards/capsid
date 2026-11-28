@@ -46,6 +46,7 @@ function put(
 function fakeSearch(
   opts: {
     running?: boolean;
+    cooldown?: boolean;
     search?: (request: AiSearchSearchRequest) => AiSearchSearchResponse["chunks"];
   } = {},
 ) {
@@ -63,6 +64,7 @@ function fakeSearch(
     jobs: {
       // A sync already running answers a new request with itself.
       create: async () => {
+        if (opts.cooldown) throw new Error("AiSearchError: sync_in_cooldown");
         const at = opts.running ? new Date(Date.now() - 60_000) : new Date(Date.now() + 1000);
         jobs.push(`job-${jobs.length + 1}`);
         return {
@@ -107,6 +109,16 @@ test("PLANT: a sync already running is not taken for one that saw the change", a
   assert.match((await docIndexTick(env)).note, /already running/);
   assert.match((await docIndexTick(env)).note, /already running/, "the next tick asks again");
   assert.equal(search.jobs.length, 2);
+});
+
+test("a sync asked for inside the cooldown is not a failure and is asked again next tick", async () => {
+  const { raw, db } = fresh();
+  put(raw, "sample", "a.md", "one");
+  const kv = fakeKv({});
+  const env = fakeEnv({ DB: db, APP_KV: kv.kv, AI_SEARCH: fakeSearch({ cooldown: true }).ns });
+  const report = await docIndexTick(env);
+  assert.deepEqual([report.ran, report.failed], [false, 0]);
+  assert.match(report.note, /cooldown/);
 });
 
 test("the index query runs on the real schema, marks the canon and keeps AI Search's rules", () => {
