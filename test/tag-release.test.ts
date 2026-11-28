@@ -5,7 +5,7 @@ import { defaultScopes, type ScopeFlag } from "../src/agents-schema.ts";
 import type { Agent } from "../src/agents.ts";
 import { changelogSection, tagRefusal, tagRelease } from "../src/github/releases.ts";
 import { buildServer } from "../src/server.ts";
-import { fakeD1, fakeEnv, fakeKv, withFetch, type Route } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeKv, withFetch, type Route, fileBody } from "./fakes.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const REPOS = [{ repo: "o/r", label: "primary" }];
@@ -15,16 +15,7 @@ function env() {
   return { d1, env: fakeEnv({ DB: d1.db, APP_KV: fakeKv({ seedToken: true }).kv }) };
 }
 
-const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
-const changelogFile = (content: string) => ({
-  body: {
-    type: "file",
-    encoding: "base64",
-    content: b64(content),
-    size: content.length,
-    sha: "file-sha",
-  },
-});
+const changelogFile = (content: string) => ({ body: fileBody(content) });
 
 const CHANGELOG = [
   "# Changelog",
@@ -291,7 +282,7 @@ for (const action of ["tag", "release"]) {
           false,
           "a tag alone read the CHANGELOG",
         );
-      const audit = d1.rows.audit_log as Array<Record<string, unknown>>;
+      const audit = d1.rows("audit_log");
       assert.equal(audit.length, 1, "guardedWrite wrote no audit row");
       assert.equal(audit[0].action, "tag_release");
       assert.equal(audit[0].actor, "agent:sample-driver");

@@ -1,71 +1,17 @@
 import { gunzipSync } from "node:zlib";
-// The one set of fakes (KV, R2, D1, fetch, Env) every test uses. KV list() answers in one page; no test drives a second.
-//
-// The D1 fake is row-backed: WHERE resolves against the bound values, so a handler asking for the wrong row gets nothing
-// back. A fake that cannot disagree with the handler cannot test it.
+import type { DatabaseSync } from "node:sqlite";
 import type { OpsFeedData } from "../src/ops-feed.ts";
-import { EXCLUDED as BACKUP_EXCLUDED, TABLES as BACKUP_TABLES } from "../src/backup.ts";
 import {
   REOPEN_QUIET_MS,
   appendEvidence,
   type FindingMemory,
   type FindingRow,
 } from "../src/watcher-findings.ts";
-import {
-  applyWrite,
-  evalCond,
-  selectRows,
-  sqliteNow,
-  type Row,
-  type TableSpec,
-  type WriteResult,
-} from "./fake-sql.ts";
-import { landAuditRow } from "./fake-audit.ts";
+import { d1, migratedDb } from "./sqlite-d1.ts";
 
-// improve_jti, the replay cache the signed endpoints claim nonces in (migrations/0004,
-// kept when the improve loop's other tables were dropped in 0048). The backup dumps it
-// with a bare `SELECT * FROM <table>`, the name quoted as @dustinedwards/d1-dump writes it.
-type LoopTableAnswer = { handled: false } | { handled: true; results: unknown[] };
-type LoopTable = "improve_jti";
-
-function isLoopTableStatement(sql: string): boolean {
-  return /\bimprove_jti\b/i.test(sql);
-}
-
-function loopTableExec(
-  sql: string,
-  params: unknown[],
-  rows: Record<LoopTable, Array<Record<string, unknown>>>,
-): LoopTableAnswer {
-  const text = sql.replace(/\s+/g, " ").trim();
-  if (/^SELECT \* FROM "?improve_jti"?$/i.test(text))
-    return { handled: true, results: rows.improve_jti };
-  // INSERT ... ON CONFLICT DO NOTHING RETURNING. The database decides who claimed the
-  // nonce, so the fake models the uniqueness: a row already present returns nothing.
-  if (/^INSERT INTO improve_jti/i.test(text)) {
-    const [scope, jti] = params;
-    if (rows.improve_jti.some((r) => r.scope === scope && r.jti === jti))
-      return { handled: true, results: [] };
-    rows.improve_jti.push({ scope, jti, seen_at: sqliteNow() });
-    return { handled: true, results: [{ jti }] };
-  }
-  // The nightly prune, which drops only nonces older than a day. The WHERE clause is
-  // evaluated, so a recent nonce stays and a replay of it is still refused.
-  if (/^DELETE FROM improve_jti/i.test(text)) {
-    const where = /^DELETE FROM improve_jti WHERE (.+)$/i.exec(text)?.[1];
-    if (!where) throw new Error(`fake: an unfiltered DELETE on improve_jti: ${text}`);
-    const keep = rows.improve_jti.filter((row) => !evalCond(where, { params, row }));
-    rows.improve_jti.length = 0;
-    rows.improve_jti.push(...keep);
-    return { handled: true, results: [] };
-  }
-  throw new Error(`fake: an improve_jti statement the fake does not model: ${text}`);
-}
-
-export interface FakeKvOptions {
+interface FakeKvOptions {
   seed?: Record<string, string>;
-  // Answer any gh:token: read with a canned token so a test that is not about
-  // token minting does not have to mint one.
+  // Any gh:token: read answers a canned token.
   seedToken?: boolean;
   failGet?: boolean;
   failPut?: boolean;
@@ -124,15 +70,13 @@ export function dumpJson<
   const value = r2.objects.get(key);
   if (value === undefined) throw new Error(`no object ${key}`);
   if (typeof value === "string") return JSON.parse(value) as T;
-  // d1-dump 0.16 writes every object as bytes, so it can checksum what it put.
   const bytes = key.endsWith(".gz") ? gunzipSync(value) : value;
   return JSON.parse(new TextDecoder().decode(bytes)) as T;
 }
 
-export interface FakeR2 {
+interface FakeR2 {
   objects: Map<string, string | Uint8Array>;
-  // One entry per delete call, holding the keys that call removed: the backup
-  // tests ask both how many calls and which keys.
+  // One entry per delete call.
   deleted: string[][];
   multipart: Array<{ key: string; parts: number[]; aborted: boolean }>;
   bucket: R2Bucket;
@@ -167,9 +111,7 @@ export function fakeR2(seed: Record<string, string> = {}): FakeR2 {
       deleted.push(list);
       for (const key of list) objects.delete(key);
     },
-    // Multipart, for the streamed backup table. complete() enforces R2's rules:
-    // every part but the last the same size and at least 5MiB, and parts numbered
-    // 1..n in order, so a writer that broke either fails here.
+    // complete() enforces R2's rules: parts numbered 1..n, every part but the last equal and at least 5MiB.
     createMultipartUpload: async (key: string) => {
       const uploaded = new Map<number, Uint8Array>();
       multipart.push({ key, parts: [], aborted: false });
@@ -217,7 +159,6 @@ export interface Recorded {
 export interface DocRow {
   namespace: string;
   path: string;
-  // Defaulted, so a fixture that only cares about namespace/path/body can say so.
   id?: number;
   title?: string | null;
   body?: string | null;
@@ -228,727 +169,136 @@ export interface DocRow {
   created_at?: string;
 }
 
-export interface VersionRow {
-  id: number;
-  document_id: number;
-  namespace: string;
-  path: string;
-  title: string | null;
-  body: string | null;
-  snapshot_at: string;
-}
+type Row = Record<string, unknown>;
 
 export interface FakeD1Options {
   documents?: DocRow[];
-  versions?: VersionRow[];
+  versions?: Row[];
   namespaces?: Array<{ namespace: string; repos?: string }>;
-  links?: Array<Record<string, unknown>>;
-  // The pinned FTS probe finds its document. False stands in for an empty or
-  // damaged index, which is the case a plain row count cannot see.
-  ftsHit?: boolean;
-  ftsRows?: number;
-  dueCounts?: number[];
-  // A concurrent writer, run once after the handler's pre-read of a documents row and before its commit-time read and batch:
-  // the window the write predicate closes. `target` is the (namespace, path) just pre-read.
-  raceAfterPreRead?: (rows: FakeD1Rows, target: { namespace: string; path: string }) => void;
-  // Throw from batch() for any statement matching this, to drive the "a batch
-  // failure is a clean refusal" paths. The guards throw on their own.
+  links?: Row[];
+  auditLog?: Row[];
+  agents?: Row[];
+  // A concurrent writer, run once after the handler's first read of a documents row
+  // (not the commit-time `SELECT updated_at`) and before its batch.
+  raceAfterPreRead?: (sql: DatabaseSync, target: { namespace: string; path: string }) => void;
   failBatchMatching?: RegExp;
-  // Seed audit_log rows so the read/brief provenance lookup (last_actor) can be
-  // driven. Later entries win, matching ORDER BY id DESC. An id is optional; the
-  // backup's paged export reads it.
-  auditLog?: Array<{ id?: number; namespace: string; path: string; actor: string | null }>;
-  // Applied migration names in apply order, for /health's schema_version query.
-  migrations?: string[];
-  // Tables sqlite_master lists beyond the ones the migrations create, for the backup's
-  // check that the live schema matches TABLES.
-  extraTables?: string[];
-  agents?: Array<Record<string, unknown>>;
-}
-
-export interface FakeD1Rows {
-  documents: DocRow[];
-  versions: VersionRow[];
-  namespaces: Array<{ namespace: string; repos?: string }>;
-  links: Array<Record<string, unknown>>;
-  // The replay cache (migrations/0004). Row-backed so the PRIMARY KEY behavior is
-  // modeled: a second claim of the same (scope, jti) returns no row.
-  improve_jti: Array<Record<string, unknown>>;
-  audit_log: Array<{ id?: number; namespace: string; path: string; actor: string | null }>;
-  agents: Array<Record<string, unknown>>;
 }
 
 export interface FakeD1 {
-  rows: FakeD1Rows;
-  // Statements this fake answered (reads), as opposed to `recorded`, which is what
-  // it committed. Kept apart so "recorded is empty after a refusal" stays true.
+  sql: DatabaseSync;
+  rows: (table: string) => Row[];
+  // What was read, apart from `recorded` (what was committed), so "nothing recorded after a refusal" holds.
   reads: Recorded[];
   recorded: Recorded[];
   batches: string[][];
   db: D1Database;
 }
 
-// The commit-time guards, evaluated against the rows: each aborts the batch with the NOT NULL
-// violation D1 raises.
-const GUARD_ERROR = "NOT NULL constraint failed: document_versions.document_id";
-
-// Column projection for a plain identifier list; `SELECT *`, a function call or an alias is whole.
-function project(sql: string, row: Record<string, unknown>): Record<string, unknown> {
-  const list = sql.replace(/\s+/g, " ").match(/^SELECT (.+?) FROM /i)?.[1];
-  if (!list || list.trim() === "*" || /[(*]/.test(list)) return row;
-  const columns = list.split(",").map((c) => c.trim());
-  if (!columns.every((c) => /^[a-z_][a-z0-9_]*$/i.test(c))) return row;
-  return Object.fromEntries(columns.map((c) => [c, row[c]]));
-}
-
-// Literal-and-star glob matching, written out rather than compiled to a RegExp so
-// no pattern character needs escaping. Anchored at both ends, like GLOB.
-function globMatch(pattern: string, value: string): boolean {
-  const parts = pattern.split("*");
-  if (parts.length === 1) return value === pattern;
-  const first = parts[0];
-  const last = parts[parts.length - 1];
-  if (!value.startsWith(first) || !value.endsWith(last)) return false;
-  if (value.length < first.length + last.length) return false;
-  let at = first.length;
-  for (const middle of parts.slice(1, -1)) {
-    const found = value.indexOf(middle, at);
-    if (found === -1 || found + middle.length > value.length - last.length) return false;
-    at = found + middle.length;
+export function insertRows(sql: DatabaseSync, table: string, rows: Row[]): void {
+  for (const row of rows) {
+    const cols = Object.keys(row).filter((c) => row[c] !== undefined);
+    sql
+      .prepare(
+        `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
+      )
+      .run(...(cols.map((c) => row[c]) as Array<string | number | null>));
   }
-  return true;
 }
-
-function guardFires(sql: string, params: unknown[], rows: FakeD1Rows): boolean {
-  const flat = sql.replace(/\s+/g, " ");
-  if (!/INSERT INTO document_versions \(document_id, namespace, path\) SELECT NULL/i.test(flat))
-    return false;
-  if (/FROM namespaces/i.test(flat))
-    return rows.namespaces.find((n) => n.namespace === params[0])?.repos !== params[1];
-  const [namespace, path] = params as [string, string];
-  const row = rows.documents.find((d) => d.namespace === namespace && d.path === path);
-  if (/AND body IS \?3/i.test(flat)) return !(row && row.body === params[2]);
-  if (/WHERE EXISTS/i.test(flat)) return Boolean(row);
-  return !row;
-}
-
-// snapshotLive (src/store-guards.ts) copies the live row into document_versions and answers RETURNING id with the new
-// version's id, or nothing when the row is gone at batch time; the version row lands so tests can read the prior body back.
-const SNAPSHOT_LIVE =
-  /^INSERT INTO document_versions \(document_id, namespace, path, title, body\) SELECT id, namespace, path, title, body FROM documents WHERE namespace = \?1 AND path = \?2 RETURNING id$/i;
-
-function landSnapshot(params: unknown[], rows: FakeD1Rows): WriteResult {
-  const [namespace, path] = params as [string, string];
-  const doc = rows.documents.find((d) => d.namespace === namespace && d.path === path);
-  if (!doc) return { changes: 0, returning: [] };
-  const id = rows.versions.reduce((max, v) => Math.max(max, v.id), 0) + 1;
-  rows.versions.push({
-    id,
-    document_id: doc.id ?? 0,
-    namespace,
-    path,
-    title: doc.title ?? null,
-    body: doc.body ?? null,
-    snapshot_at: sqliteNow(),
-  });
-  return { changes: 1, returning: [{ id }] };
-}
-
-const mainTable = (flat: string): string | undefined =>
-  /^SELECT .+? FROM (\w+)/is.exec(flat.trim())?.[1];
 
 export function fakeD1(opts: FakeD1Options = {}): FakeD1 {
-  const rows: FakeD1Rows = {
-    documents: (opts.documents ?? []).map((d, i) => ({
-      id: i + 1,
-      title: null,
-      body: null,
-      type: "note",
-      status: "published",
-      tags: null,
-      updated_at: "2020-01-01 00:00:00",
-      created_at: "2020-01-01 00:00:00",
-      // Present on the real table and NULL on every live row, so a handler that
-      // uses SELECT * visibly hands them out.
-      frontmatter: null,
-      publish_at: null,
-      ...d,
-    })),
-    // Seeded rows are copied, because writes land: a fixture array shared between
-    // tests would otherwise carry one test's writes into the next.
-    versions: (opts.versions ?? []).map((v) => ({ ...v })),
-    namespaces: (
-      opts.namespaces ?? [
-        { namespace: "capsid", repos: JSON.stringify([{ repo: "owner/repo", label: "primary" }]) },
-      ]
-    ).map((n) => ({ ...n })),
-    links: (opts.links ?? []).map((l) => ({ ...l })),
-    improve_jti: [],
-    audit_log: (opts.auditLog ?? []).map((a) => ({ ...a })),
-    agents: [...(opts.agents ?? [])],
-  };
-  // The tables a write lands in, so a write whose WHERE matched nothing is
-  // distinguishable from one that landed.
-  const tables: Record<string, TableSpec> = {
-    documents: {
-      rows: rows.documents as unknown as Row[],
-      unique: [["namespace", "path"]],
-      autoId: true,
-      defaults: () => ({
-        title: null,
-        body: null,
-        type: "note",
-        status: "published",
-        tags: null,
-        frontmatter: null,
-        publish_at: null,
-        created_at: sqliteNow(),
-        updated_at: sqliteNow(),
-      }),
-    },
-    document_versions: {
-      rows: rows.versions as unknown as Row[],
-      unique: [],
-      autoId: true,
-      defaults: () => ({ snapshot_at: sqliteNow() }),
-    },
-    document_links: {
-      rows: rows.links,
-      unique: [["from_ns", "from_path", "type", "to_ns", "to_path"]],
-      autoId: true,
-      defaults: () => ({ created_at: sqliteNow() }),
-    },
-    namespaces: {
-      rows: rows.namespaces as Row[],
-      unique: [["namespace"]],
-      defaults: () => ({ repos: null, created_at: sqliteNow() }),
-    },
-    audit_log: {
-      rows: rows.audit_log as Row[],
-      unique: [],
-      autoId: true,
-      defaults: () => ({ at: sqliteNow() }),
-    },
-    deploy_outcomes: { rows: [], unique: [], defaults: () => ({}) },
-    agents: {
-      rows: rows.agents,
-      unique: [["id"], ["name"], ["key_hash"]],
-      defaults: () => ({ created_at: sqliteNow(), revoked_at: null, last_seen: null }),
-    },
-  };
+  const sql = migratedDb();
+  insertRows(sql, "documents", (opts.documents ?? []) as unknown as Row[]);
+  insertRows(sql, "document_versions", opts.versions ?? []);
+  insertRows(
+    sql,
+    "namespaces",
+    opts.namespaces ?? [
+      { namespace: "capsid", repos: JSON.stringify([{ repo: "owner/repo", label: "primary" }]) },
+    ],
+  );
+  insertRows(sql, "document_links", opts.links ?? []);
+  insertRows(sql, "audit_log", opts.auditLog ?? []);
+  insertRows(sql, "agents", opts.agents ?? []);
 
-  // One write, applied to the rows. A statement this fake does not model throws rather
-  // than being recorded and ignored.
-  const write = (sql: string, params: unknown[]): WriteResult => {
-    const flat = sql.replace(/\s+/g, " ").trim();
-    if (isLoopTableStatement(flat)) {
-      const answered = loopTableExec(flat, params, rows);
-      const results = (answered.handled ? answered.results : []) as Row[];
-      // A plain INSERT that did not throw wrote one row.
-      const changes = /^INSERT/i.test(flat) && !/\bRETURNING\b/i.test(flat) ? 1 : results.length;
-      return { changes, returning: results };
-    }
-    if (/^INSERT INTO document_versions \(document_id, namespace, path\) SELECT NULL/i.test(flat)) {
-      if (guardFires(flat, params, rows)) throw new Error(GUARD_ERROR);
-      return { changes: 0, returning: [] };
-    }
-    if (SNAPSHOT_LIVE.test(flat)) return landSnapshot(params, rows);
-    const audit = landAuditRow(flat, params, rows);
-    if (audit) return audit;
-    const result = applyWrite(tables, flat, params);
-    if (!result)
-      throw new Error(
-        `fake D1: unmodelled write. Model it in test/fakes.ts or test/fake-sql.ts: ${flat}`,
-      );
-    return result;
-  };
-  const isWrite = (sql: string) => /^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql);
-
-  // Every COUNT, resolved through the whole statement rather than one or two of its
-  // filters. Null when the statement is for another branch.
-  const tableSelect = (flat: string, params: unknown[]): Row[] | null => {
-    const main = mainTable(flat);
-    if (main && tables[main] && /^SELECT COUNT\(\*\) AS n FROM/i.test(flat.trim()))
-      return selectRows(tables[main].rows, flat, params);
-    return null;
-  };
-  const recorded: Recorded[] = [];
-  // Reads are logged separately from writes: `recorded` is what the handler
-  // committed, and many tests assert it is empty after a refusal. The bounded-read
-  // tests read this to prove the LIMIT reached the database.
+  const inner = d1(sql);
   const reads: Recorded[] = [];
+  const recorded: Recorded[] = [];
   const batches: string[][] = [];
   let raced = false;
+  const isWrite = (q: string) => /^\s*(INSERT|UPDATE|DELETE)\b/i.test(q);
+  const log = (q: string, params: unknown[]) =>
+    (isWrite(q) ? recorded : reads).push({ sql: q, params, via: "direct" });
 
-  // Every read resolves its WHERE clause from the bound params, so a handler asking for
-  // the wrong path or version id gets nothing back, as the database would answer.
-  const answerFirst = (sql: string, params: unknown[]): unknown => {
-    const flat = sql.replace(/\s+/g, " ");
-    if (isLoopTableStatement(flat)) {
-      const answered = loopTableExec(flat, params, rows);
-      return answered.handled ? (answered.results[0] ?? null) : null;
-    }
-    if (/FROM namespaces WHERE namespace/i.test(flat)) {
-      return rows.namespaces.find((n) => n.namespace === params[0]) ?? null;
-    }
-    // Provenance lookup for read/brief: the most recent actor for a document.
-    // Later-seeded rows win, which is what ORDER BY id DESC LIMIT 1 does.
-    if (/SELECT actor FROM audit_log WHERE namespace/i.test(flat)) {
-      const [namespace, path] = params as [string, string];
-      const matches = rows.audit_log.filter((a) => a.namespace === namespace && a.path === path);
-      return matches.length ? { actor: matches[matches.length - 1].actor } : null;
-    }
-    if (/FROM document_versions WHERE id/i.test(flat)) {
-      // id, namespace and path are ALL part of the lookup, deliberately: an id
-      // alone would let a caller walk every snapshot in the store.
-      const [id, namespace, path] = params as [number, string, string];
-      return (
-        rows.versions.find((v) => v.id === id && v.namespace === namespace && v.path === path) ??
-        null
-      );
-    }
-    // The agents control plane's keyed UPDATEs (issued through first() for RETURNING),
-    // applied so a revoke is visible to the next read. The CAS itself is proven
-    // against real SQLite in test-integration.
-    if (/^UPDATE agents SET/i.test(flat)) {
-      const key = params[0];
-      const byName = /WHERE name = \?1/i.test(flat);
-      const row = rows.agents.find(
-        (a) =>
-          (byName ? a.name : a.id) === key &&
-          (!/revoked_at IS NULL/i.test(flat) || a.revoked_at == null) &&
-          pendingMatches(flat, a),
-      );
-      if (!row) return null;
-      if (/SET pending = 0/i.test(flat)) {
-        row.pending = 0;
-        return { ...row };
-      }
-      if (/SET revoked_at/i.test(flat)) row.revoked_at = "2026-09-11 02:00:00";
-      if (/SET scopes/i.test(flat)) row.scopes = params[1];
-      if (/SET last_seen/i.test(flat)) row.last_seen = "2026-09-11 02:00:00";
-      return { id: row.id };
-    }
-    // A COUNT counts, with every filter in the statement applied.
-    const selected = tableSelect(flat, params);
-    if (selected) return selected[0] ?? null;
-    // The agents table (migrations/0008). The resolver's lookup is an indexed
-    // equality on key_hash plus `revoked_at IS NULL`, and a revoked row has to answer
-    // null here or the fake would grant what the database refuses.
-    if (/FROM agents/i.test(flat)) {
-      const live = /revoked_at IS NULL/i.test(flat);
-      const byHash = /key_hash = \?1/i.test(flat);
-      const byId = /WHERE id = \?1/i.test(flat);
-      const byName = /name = \?1/i.test(flat);
-      const match = rows.agents.find((a) => {
-        if (live && a.revoked_at != null) return false;
-        if (!pendingMatches(flat, a)) return false;
-        if (byHash) return a.key_hash === params[0];
-        if (byId) return a.id === params[0];
-        if (byName) return a.name === params[0];
-        return true;
-      });
-      return match ? project(flat, { ...match }) : null;
-    }
-    // /health's D1 liveness probe: a bare SELECT 1, no table. The `... FROM
-    // documents` form below is a different query (does this row exist).
-    if (/^SELECT 1 AS ok$/i.test(flat.trim())) return { ok: 1 };
-    // /health's schema_version probe: the newest applied migration name.
-    if (/FROM d1_migrations/i.test(flat)) {
-      const names = opts.migrations ?? [];
-      return names.length ? { name: names[names.length - 1] } : null;
-    }
-    if (/FROM documents\b/i.test(flat)) {
-      const [namespace, boundPath] = params as [string, string];
-      // The (namespace, path) the race hook is told about. gather's core lookup writes
-      // path = 'core.md' as a literal and binds only the namespace.
-      const literalPath = flat.match(/path = '([^']+)'/i);
-      const path = literalPath ? literalPath[1] : boundPath;
-      // The whole WHERE clause applies, including literals such as
-      // `namespace = 'capsid'` or `type = 'prompt'` and prompts/get's
-      // `path = ?2 OR path = ?2 || '.md'`.
-      const row = (selectRows(
-        tables.documents.rows,
-        flat.replace(/^\s*SELECT .+? FROM /i, "SELECT * FROM "),
-        params,
-      )[0] ?? null) as unknown as DocRow | null;
-      const asOk = /SELECT 1 AS ok FROM documents/i.test(flat);
-      // The commit-time read of updated_at is not the pre-read, so the race lands
-      // between them. The value returned is captured before the hook runs, or the
-      // handler's guard would match the winner's body and every predicate test pass.
-      const isPreRead = !/SELECT updated_at FROM documents/i.test(flat);
-      const snapshot = asOk ? (row ? { ok: 1 } : null) : row ? project(flat, { ...row }) : null;
-      if (isPreRead && opts.raceAfterPreRead && !raced) {
-        raced = true;
-        opts.raceAfterPreRead(rows, { namespace, path });
-      }
-      return snapshot;
-    }
-    return null;
-  };
-
-  const answerAll = (sql: string, params: unknown[]): unknown[] => {
-    const flat = sql.replace(/\s+/g, " ");
-    if (isLoopTableStatement(flat)) {
-      const answered = loopTableExec(flat, params, rows);
-      return answered.handled ? answered.results : [];
-    }
-    // What @dustinedwards/d1-dump reads to find the tables: every table the
-    // migrations create, documents_fts with its shadow tables, and wrangler's
-    // excluded tables (the d1_migrations ledger among them), as a deployed database holds them.
-    if (
-      /^SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid$/i.test(
-        flat.trim(),
-      )
-    ) {
-      const table = (name: string) => ({
-        type: "table",
-        name,
-        tbl_name: name,
-        sql: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY)`,
-      });
-      return [
-        ...BACKUP_EXCLUDED.map(table),
-        ...BACKUP_TABLES.map(table),
-        ...(opts.extraTables ?? []).map(table),
-        {
-          type: "table",
-          name: "documents_fts",
-          tbl_name: "documents_fts",
-          sql: "CREATE VIRTUAL TABLE documents_fts USING fts5(title, body, content='documents', content_rowid='id')",
-        },
-        ...["data", "idx", "docsize", "config"].map((s) => table(`documents_fts_${s}`)),
-      ];
-    }
-    // The backup's paged tables: the bound, read inside the snapshot batch, and the
-    // pages, read after it. Matched before the plain dump below, which would
-    // otherwise answer a page with every row. Identifiers may arrive quoted, as the
-    // package writes them.
-    const pagedRows = (table: string): Array<{ id?: number }> | null =>
-      table === "document_versions" ? rows.versions : table === "audit_log" ? rows.audit_log : null;
-    const maxIdOf = flat.match(
-      /^SELECT MAX\("?id"?\) AS max_id, COUNT\(\*\) AS n FROM "?(\w+)"?$/i,
-    );
-    const maxIdRows = maxIdOf ? pagedRows(maxIdOf[1]) : null;
-    if (maxIdRows) {
-      return [
-        {
-          max_id: maxIdRows.length ? Math.max(...maxIdRows.map((r) => r.id ?? 0)) : null,
-          n: maxIdRows.length,
-        },
-      ];
-    }
-    const pageOf = flat.match(
-      /^SELECT \* FROM "?(\w+)"? WHERE "?id"? > \?1 AND "?id"? <= \?2 ORDER BY "?id"? LIMIT \?3$/i,
-    );
-    const pageRows = pageOf ? pagedRows(pageOf[1]) : null;
-    if (pageRows) {
-      const [after, max, limit] = params as [number, number, number];
-      return pageRows
-        .filter((r) => (r.id ?? 0) > after && (r.id ?? 0) <= max)
-        .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
-        .slice(0, limit);
-    }
-    // The backup dump: SELECT * FROM <table>, no WHERE. Anchored at the end, or a
-    // `SELECT * FROM agents WHERE ...` read is answered with every row.
-    const dump = flat.trim().match(/^SELECT \* FROM "?(\w+)"?$/i);
-    if (dump) {
-      const table = dump[1];
-      if (table === "documents") return rows.documents;
-      if (table === "document_versions") return rows.versions;
-      if (table === "namespaces") return rows.namespaces;
-      if (table === "document_links") return rows.links;
-      if (table === "agents") return rows.agents;
-      return [];
-    }
-    // The `namespaces` tool's listing: aliased, with an unconsolidated subselect, so
-    // the dump branch above does not reach it.
-    if (/FROM namespaces n/i.test(flat)) {
-      return rows.namespaces.map((n) => ({
-        namespace: n.namespace,
-        repos: n.repos ?? "[]",
-        created_at: "2026-01-01 00:00:00",
-        unconsolidated: rows.documents.filter(
-          (d) =>
-            d.namespace === n.namespace &&
-            ["episodic", "source"].includes(String(d.type)) &&
-            !String(d.path).startsWith("archive/"),
-        ).length,
-      }));
-    }
-    if (/FROM document_links/i.test(flat)) {
-      // brief asks for one document's edges in each direction and writes the path
-      // as a literal, binding only the namespace. backlinks binds both and wants
-      // either direction. Told apart by the clause.
-      const literalPath = flat.match(/(from|to)_path = '([^']+)'/i);
-      if (literalPath) {
-        const [, direction, path] = literalPath;
-        const namespace = params[0] as string;
-        return direction.toLowerCase() === "from"
-          ? rows.links.filter((l) => l.from_ns === namespace && l.from_path === path)
-          : rows.links.filter((l) => l.to_ns === namespace && l.to_path === path);
-      }
-      const [namespace, path] = params as [string, string];
-      return rows.links.filter(
-        (l) =>
-          (l.from_ns === namespace && l.from_path === path) ||
-          (l.to_ns === namespace && l.to_path === path),
-      );
-    }
-    if (/FROM documents_fts/i.test(flat)) {
-      if (opts.ftsHit === false) return [];
-      // One hit by default. ftsRows asks for more so the search tool's page bound
-      // can be driven; the LIMIT is honored from its bound param.
-      const wanted = opts.ftsRows ?? 1;
-      const limit =
-        /LIMIT \?\d+/.test(flat) && typeof params[params.length - 1] === "number"
-          ? (params[params.length - 1] as number)
-          : Infinity;
-      return Array.from({ length: Math.min(wanted, limit) }, (_, i) => ({
-        path: i === 0 ? "conventions.md" : `hit-${i}.md`,
-      }));
-    }
-    // The portfolio documents (src/portfolio-docs.ts): exact paths from one JSON array
-    // and GLOB patterns from another, both json_each subqueries, so modeled by name.
-    if (/FROM json_each\(\?3\) AS g WHERE documents\.path GLOB g\.value/i.test(flat)) {
-      const [ns, exactJson, globsJson] = params as [string, string, string];
-      const exact = JSON.parse(exactJson) as string[];
-      const globs = JSON.parse(globsJson) as string[];
-      return rows.documents
-        .filter(
-          (d) =>
-            d.namespace === ns &&
-            (exact.includes(d.path) || globs.some((g) => globMatch(g, d.path))),
-        )
-        .sort((a, b) => a.path.localeCompare(b.path))
-        .map((r) => project(flat, r as unknown as Record<string, unknown>));
-    }
-    // Multi-row document selects: list, find, the resource listing and gather's two
-    // section queries. The LIMIT is honored from its bound param, so a handler that
-    // stops asking the database for a bounded page fails here instead of being rescued
-    // by the fake returning everything.
-    if (
-      /FROM documents/i.test(flat) &&
-      /ORDER BY/i.test(flat) &&
-      !/SELECT updated_at/i.test(flat)
-    ) {
-      const limit =
-        /LIMIT \?\d+/.test(flat) && typeof params[params.length - 1] === "number"
-          ? (params[params.length - 1] as number)
-          : Infinity;
-      let out = [...rows.documents];
-      if (/path GLOB \?1/i.test(flat)) {
-        // SQLite GLOB. Only `*` is implemented; any other GLOB metacharacter matches
-        // literally here, so a test relying on one fails loudly.
-        const [glob, ns] = params as [string, string | null];
-        out = out.filter((d) => globMatch(glob, d.path) && (ns == null || d.namespace === ns));
-      } else if (/\(\?1 IS NULL OR namespace = \?1\)/i.test(flat)) {
-        const [ns, type, status] = params as [string | null, string | null, string | null];
-        out = out.filter(
-          (d) =>
-            (ns == null || d.namespace === ns) &&
-            (type == null || d.type === type) &&
-            (status == null || d.status === status),
-        );
-      } else if (/namespace > \?1 OR \(namespace = \?1 AND path > \?2\)/i.test(flat)) {
-        // resources/list keyset cursor: strictly after the (namespace, path) tuple. A
-        // tuple compare, because a concatenated key would hide the boundary bug the
-        // real query is written to avoid.
-        const [ns, path] = params as [string, string];
-        if (ns !== "" || path !== "") {
-          out = out.filter((d) => d.namespace > ns || (d.namespace === ns && d.path > path));
+  const stmt = (q: string, params: unknown[] = []) => {
+    const real = inner.prepare(q).bind(...params);
+    return {
+      sql: q,
+      params,
+      real,
+      bind: (...bound: unknown[]) => stmt(q, bound),
+      first: async () => {
+        const row = await real.first();
+        log(q, params);
+        if (
+          opts.raceAfterPreRead &&
+          !raced &&
+          /^\s*SELECT (?!updated_at)[\s\S]+FROM documents\b/i.test(q)
+        ) {
+          raced = true;
+          opts.raceAfterPreRead(sql, { namespace: String(params[0]), path: String(params[1]) });
         }
-      } else if (/namespace = \?1/i.test(flat)) {
-        const ns = params[0] as string;
-        out = out.filter((d) => d.namespace === ns);
-      }
-      // The caller's namespace scope, one bound JSON array (resources/list). Null is the
-      // unscoped caller and filters nothing.
-      const jsonNsIn = flat.match(
-        /\(\?(\d+) IS NULL OR namespace IN \(SELECT value FROM json_each\(\?\d+\)\)\)/i,
-      );
-      if (jsonNsIn) {
-        const raw = params[Number(jsonNsIn[1]) - 1];
-        if (typeof raw === "string") {
-          const wanted = JSON.parse(raw) as string[];
-          out = out.filter((d) => wanted.includes(d.namespace));
-        }
-      }
-      // gather's rules query pins its namespace and its paths as literals. Resolved
-      // here, or the size arithmetic under test measures the wrong rows.
-      const literalNs = flat.match(/namespace = '([^']+)'/i);
-      if (literalNs) out = out.filter((d) => d.namespace === literalNs[1]);
-      const pathIn = flat.match(/path IN \(([^)]+)\)/i);
-      if (pathIn) {
-        const wanted = pathIn[1].split(",").map((t) => t.trim().replace(/'/g, ""));
-        out = out.filter((d) => wanted.includes(d.path));
-      }
-      // brief pins its type as a literal equality and excludes one status the same
-      // way. Both resolved here, or each section read returns every document.
-      const literalType = flat.match(/type = '([^']+)'/i);
-      if (literalType) out = out.filter((d) => d.type === literalType[1]);
-      const notStatus = flat.match(/status != '([^']+)'/i);
-      if (notStatus) out = out.filter((d) => d.status !== notStatus[1]);
-      const types = flat.match(/type IN \(([^)]+)\)/i);
-      if (types) {
-        const wanted = types[1].split(",").map((t) => t.trim().replace(/'/g, ""));
-        out = out.filter((d) => wanted.includes(String(d.type)));
-      }
-      const like = flat.match(/path (NOT )?LIKE '([a-z]+\/)%'/i);
-      if (like) out = out.filter((d) => d.path.startsWith(like[2]!) !== Boolean(like[1]));
-      if (/ORDER BY created_at/i.test(flat))
-        out.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-      else if (/ORDER BY updated_at/i.test(flat))
-        out.sort((a, b) => String(a.updated_at).localeCompare(String(b.updated_at)));
-      else
-        out.sort((a, b) => a.namespace.localeCompare(b.namespace) || a.path.localeCompare(b.path));
-      if (/ORDER BY \w+ DESC/i.test(flat)) out.reverse();
-      // Some queries bind their LIMIT and some write it inline; honor both, or a
-      // literal one is silently ignored and the fake over-answers.
-      const literalLimit = flat.match(/LIMIT (\d+)/i);
-      return out
-        .slice(0, literalLimit ? Number(literalLimit[1]) : limit)
-        .map((r) => project(flat, r as unknown as Record<string, unknown>));
-    }
-    if (/FROM agents/i.test(flat)) {
-      const live = /revoked_at IS NULL/i.test(flat);
-      return rows.agents
-        .filter((a) => (!live || a.revoked_at == null) && pendingMatches(flat, a))
-        .map((a) => project(flat, { ...a }));
-    }
-    if (/FROM document_versions WHERE namespace/i.test(flat)) {
-      const [namespace, path] = params as [string, string];
-      return rows.versions.filter((v) => v.namespace === namespace && v.path === path);
-    }
-    // brief's grouped provenance: one row per requested (namespace, path) pair, from a
-    // JSON array bound as ?1, with the newest actor or null.
-    if (/FROM json_each\(\?1\)/i.test(flat) && /FROM audit_log/i.test(flat)) {
-      const pairs = JSON.parse(params[0] as string) as Array<[string, string]>;
-      return pairs.map(([ns, path]) => {
-        const matches = rows.audit_log.filter((a) => a.namespace === ns && a.path === path);
-        return { ns, path, actor: matches.length ? matches[matches.length - 1].actor : null };
-      });
-    }
-    const selected = tableSelect(flat, params);
-    if (selected) return selected;
-    const single = answerFirst(sql, params);
-    return single ? [single] : [];
-  };
-
-  let countCall = 0;
-  const stmt = (sql: string, params: unknown[] = []) => ({
-    sql,
-    params,
-    bind: (...bound: unknown[]) => stmt(sql, bound),
-    first: async () => {
-      // A write issued through first() (a keyed UPDATE ... RETURNING) lands and answers
-      // with the row it moved, or null when its WHERE matched nothing. The agents
-      // UPDATEs keep their own branch in answerFirst.
-      if (isWrite(sql) && !/^\s*UPDATE agents SET/i.test(sql)) {
-        const result = write(sql, params);
-        recorded.push({ sql, params, via: "direct" });
-        return result.returning[0] ?? null;
-      }
-      reads.push({ sql, params, via: "direct" });
-      if (/FROM documents_fts/i.test(sql)) {
-        return opts.ftsHit === false ? null : { path: "conventions.md" };
-      }
-      return answerFirst(sql, params);
-    },
-    all: async () => {
-      reads.push({ sql, params, via: "direct" });
-      return { results: answerAll(sql, params), meta: { changes: 0 } };
-    },
-    run: async () => {
-      // The rows the write moved, so a 0-row write outside a batch does not read as
-      // success.
-      const result = write(sql, params);
-      recorded.push({ sql, params, via: "direct" });
-      return { meta: { changes: result.changes } };
-    },
-  });
-
-  // Put every table back as it was before a batch that threw. The arrays keep their
-  // identity, because tests hold fake.rows.<table>.
-  const restore = (saved: FakeD1Rows) => {
-    for (const key of Object.keys(rows) as Array<keyof FakeD1Rows>) {
-      const live = rows[key] as unknown[];
-      live.length = 0;
-      live.push(...(saved[key] as unknown[]));
-    }
+        return row;
+      },
+      all: async () => {
+        const out = await real.all();
+        log(q, params);
+        return out;
+      },
+      run: async () => {
+        const out = await real.run();
+        log(q, params);
+        return out;
+      },
+    };
   };
 
   const db = {
-    prepare: (sql: string) => stmt(sql),
-    batch: async (statements: Array<{ sql: string; params: unknown[] }>) => {
-      batches.push(statements.map((s) => s.sql.replace(/\s+/g, " ").trim()));
-      // One transaction, as in D1: statements run in order and see earlier writes, and
-      // if any throws every table is restored and nothing is recorded.
-      const saved = structuredClone(rows);
-      const answers: unknown[][] = [];
-      try {
-        for (const s of statements) {
-          if (opts.failBatchMatching?.test(s.sql)) throw new Error("D1_ERROR: database is locked");
-          if (!/^\s*SELECT/i.test(s.sql)) {
-            answers.push(write(s.sql, s.params).returning);
-            continue;
-          }
-          // dueCounts, when a test sets it, drives the backup prune's counters
-          // directly; otherwise a COUNT counts the rows.
-          answers.push(
-            /SELECT COUNT/i.test(s.sql) && opts.dueCounts
-              ? [{ n: opts.dueCounts[countCall++] ?? 0 }]
-              : answerAll(s.sql, s.params),
-          );
-        }
-      } catch (err) {
-        restore(saved);
-        throw err;
-      }
-      for (const s of statements) recorded.push({ sql: s.sql, params: s.params, via: "batch" });
-      return statements.map((s, i) => ({
-        // Inflated on purpose: FTS5 triggers inflate meta.changes on this schema,
-        // which is why the code counts with a SELECT instead of reading it.
-        meta: { changes: 999 },
-        // A batched read answers from the rows, like a direct one, and a batched write
-        // with RETURNING answers with the rows it moved, as D1 does, so a caller reading
-        // that result can see a 0-row UPDATE.
-        results: /^\s*SELECT/i.test(s.sql) || /\bRETURNING\b/i.test(s.sql) ? answers[i] : [],
-      }));
+    prepare: (q: string) => stmt(q),
+    batch: async (list: Array<ReturnType<typeof stmt>>) => {
+      batches.push(list.map((s) => s.sql.replace(/\s+/g, " ").trim()));
+      if (list.some((s) => opts.failBatchMatching?.test(s.sql)))
+        throw new Error("D1_ERROR: database is locked");
+      const out = await inner.batch(list.map((s) => s.real));
+      for (const s of list) recorded.push({ sql: s.sql, params: s.params, via: "batch" });
+      return out;
     },
   } as unknown as D1Database;
-
-  return { rows, recorded, reads, batches, db };
+  const rows = (table: string) =>
+    sql
+      .prepare(`SELECT * FROM ${table} ORDER BY rowid`)
+      .all()
+      .map((r) => ({ ...r }));
+  return { sql, rows, reads, recorded, batches, db };
 }
 
-// HTTP
-
-// contentType: the Anthropic SDK's streaming helper needs a text/event-stream
-// response, and `text` alone gets no content type. headers: GitHub signals another
-// page only in a Link header.
-export type RouteSpec = {
+type RouteSpec = {
   status?: number;
   body?: unknown;
   text?: string;
   contentType?: string;
   headers?: Record<string, string>;
 };
-// A function route also receives the query, because routing ignores it and a paged
-// list answers differently per `page=`.
+// A function route also gets the query, which routing ignores.
 export type Route = RouteSpec | ((requestBody: unknown, search: URLSearchParams) => RouteSpec);
 
 export interface FetchCall {
   method: string;
   path: string;
   body: unknown;
-  // The query string, recorded because routing ignores it (ci_status picks between
-  // GitHub's `branch=` and `head_sha=` from the shape of one `ref` argument).
   search: string;
 }
 
-// Route calls by "METHOD pathname" (query ignored) to a canned response, and record
-// every call. A function route can serve a body that changes after a write, to tell a
-// fresh read from a cached one.
+// Routes calls by "METHOD pathname" to a canned response and records every call.
 export async function withFetch(
   routes: Record<string, Route>,
   fn: (calls: FetchCall[]) => Promise<void> | void,
@@ -969,16 +319,13 @@ export async function withFetch(
         : spec.body === undefined
           ? ""
           : JSON.stringify(spec.body);
-    // A JSON route declares its content type: the Anthropic SDK branches on the
-    // header and hands back an unparsed body without it.
     const typeHeader = spec.contentType
       ? { "Content-Type": spec.contentType }
       : spec.text !== undefined || spec.body === undefined
         ? undefined
         : { "Content-Type": "application/json" };
     const headers = spec.headers ? { ...typeHeader, ...spec.headers } : typeHeader;
-    // A 204/205/304 must have a null body or the Response constructor throws, and
-    // GitHub answers 204 to a ref delete and a workflow dispatch.
+    // The Response constructor throws on a 204/205/304 with a body.
     const status = spec.status ?? 200;
     const bodyless = status === 204 || status === 205 || status === 304;
     return new Response(bodyless ? null : payload, { status, headers });
@@ -990,65 +337,37 @@ export async function withFetch(
   }
 }
 
-// Env
-
-// The Env stub, `as never` at the boundary: the real Env has a dozen bindings and a
-// test that needs two should not have to fake ten.
-// site-runtime's two Durable Objects (src/index.ts), on by default so a handler under test
-// meets the limiter and the tool-call log it meets in production. A part names its own to
-// override them.
+// An Env with only the given bindings plus site-runtime's two Durable Objects (src/index.ts).
 export function fakeEnv(parts: Record<string, unknown>): never {
   return { RATE_LIMITER: fakeRateLimiter(), TOOL_CALL_LOG: fakeToolCallLog(), ...parts } as never;
 }
 
-// The Portal's ended sessions (migrations/0055_portal_session_ends.sql) in front of a test's
-// D1 stub: the gate's read and sign-out's write land in `ended`, every other statement goes
-// to `db`. With no `db`, any other statement throws.
-export function withPortalSessionEnds(db?: unknown): {
-  db: D1Database;
-  ended: Map<string, number>;
-} {
-  const ended = new Map<string, number>();
-  const ends = (sql: string) => {
-    const statement = {
-      params: [] as unknown[],
-      bind(...params: unknown[]) {
-        statement.params = params;
-        return statement;
-      },
-      async first() {
-        if (!/^SELECT 1 AS ended FROM portal_session_ends WHERE sid = \?1$/.test(sql))
-          throw new Error(`fake: unmodelled portal_session_ends read: ${sql}`);
-        return ended.has(String(statement.params[0])) ? { ended: 1 } : null;
-      },
-      async run() {
-        if (
-          !sql.startsWith("INSERT OR IGNORE INTO portal_session_ends (sid, ended_at, expires_at)")
-        )
-          throw new Error(`fake: unmodelled portal_session_ends write: ${sql}`);
-        const [sid, at] = statement.params as [string, number];
-        if (!ended.has(sid)) ended.set(sid, at);
-        return { results: [], meta: { changes: 1 } };
-      },
-    };
-    return statement;
-  };
-  const inner = (db ?? {}) as D1Database;
-  const proxy = new Proxy(inner, {
-    get(target, prop, receiver) {
-      if (prop !== "prepare") return Reflect.get(target, prop, receiver);
-      return (sql: string) => {
-        if (/portal_session_ends/.test(sql)) return ends(sql.replace(/\s+/g, " ").trim());
-        if (!db) throw new Error(`fake: no D1 behind the Portal session ends for: ${sql}`);
-        return target.prepare(sql);
-      };
-    },
+// Each namespace mapped to its repos, with a GitHub token cached.
+export function repoEnv(
+  map: Record<string, unknown[]>,
+  parts: Record<string, unknown> = {},
+): never {
+  const namespaces = Object.entries(map).map(([namespace, repos]) => ({
+    namespace,
+    repos: JSON.stringify(repos),
+  }));
+  return fakeEnv({
+    DB: fakeD1({ namespaces }).db,
+    APP_KV: fakeKv({ seedToken: true }).kv,
+    ...parts,
   });
-  return { db: proxy, ended };
 }
 
-// The RateLimiter's stub, counting each key against its first rule. `spent` starts keys at a
-// count; `failing` throws on every call, as an unreachable object does.
+// A GitHub contents API file.
+export const fileBody = (content: string, sha = "file-sha") => ({
+  type: "file",
+  encoding: "base64",
+  content: Buffer.from(content, "utf8").toString("base64"),
+  size: content.length,
+  sha,
+});
+
+// Counts each key against its first rule; `spent` starts keys at a count.
 export function fakeRateLimiter(
   options: { spent?: Record<string, number>; failing?: boolean } = {},
 ) {
@@ -1081,28 +400,13 @@ export function fakeRateLimiter(
   };
 }
 
-// The ToolCallLog's stub: every appended row, in order. `failing` answers 500, so no row lands.
-export function fakeToolCallLog(options: { failing?: boolean } = {}) {
-  const rows: Array<Record<string, unknown>> = [];
-  return {
-    rows,
-    idFromName: (name: string) => name,
-    get: () => ({
-      fetch: async (_url: string, init: RequestInit) => {
-        if (options.failing) return new Response(null, { status: 500 });
-        rows.push(JSON.parse(String(init.body)) as Record<string, unknown>);
-        return new Response(null, { status: 204 });
-      },
-    }),
-  };
-}
+const fakeToolCallLog = () => ({
+  idFromName: (name: string) => name,
+  get: () => ({ fetch: async () => new Response(null, { status: 204 }) }),
+});
 
-// The watcher's finding memory
-
-// An in-memory FindingMemory (src/watcher-findings.ts) for driving runPass without a
-// database. Each write is guarded on the state it was read in, as the D1 statements
-// are; test-integration/watcher-findings.test.ts runs the real statements.
-export interface FakeFindingMemory {
+// An in-memory FindingMemory: each write is guarded on the state it was read in, as the D1 statements are.
+interface FakeFindingMemory {
   memory: FindingMemory;
   rows: Map<string, FindingRow>;
   writes: string[];
@@ -1189,13 +493,6 @@ export function fakeFindingMemory(seed: FindingRow[] = []): FakeFindingMemory {
     },
   };
   return { memory, rows, writes };
-}
-
-// migrations/0065: a minted key waits for activation. `pending = 0` and `pending = 1` after a
-// statement's WHERE filter as SQLite would; a row with no pending column is an older, active one.
-function pendingMatches(flat: string, a: { pending?: number }): boolean {
-  const want = flat.slice(flat.search(/\bWHERE\b/i)).match(/pending = ([01])/i);
-  return !want || (a.pending ?? 0) === Number(want[1]);
 }
 
 /** Runs `run` with console.error captured; the lines logged are returned beside its result. */

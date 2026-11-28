@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer, concurrentEditWarning, type ToolGrant } from "../src/server.ts";
-import { fakeD1, fakeEnv, type FakeD1Rows, type Recorded } from "./fakes.ts";
+import type { DatabaseSync } from "node:sqlite";
+import { fakeD1, fakeEnv, type Recorded } from "./fakes.ts";
 
 // Drives the real handlers over a real MCP connection and records the SQL they issue: which statements are emitted,
 // not that the SQL is correct.
@@ -75,43 +76,43 @@ function connectOptions(opts: FakeOptions) {
     ],
     namespaces: namespaceExists ? [{ namespace: "capsid", repos: "[]" }] : [],
     raceAfterPreRead: opts.raceAfterPreRead
-      ? (rows: FakeD1Rows, target: { namespace: string; path: string }) => {
+      ? (sql: DatabaseSync, target: { namespace: string; path: string }) => {
+          const key = [target.namespace, target.path];
           const at = () =>
-            rows.documents.find((d) => d.namespace === target.namespace && d.path === target.path);
-          const racer = (value: string | null) => ({
-            id: 7,
-            ...target,
-            title: "Racing title",
-            body: value,
-            updated_at: updatedAt,
-          });
+            sql
+              .prepare("SELECT body, updated_at FROM documents WHERE namespace = ? AND path = ?")
+              .get(...key) as { body: string | null; updated_at: string } | undefined;
+          const set = (column: string, value: string | null) =>
+            sql
+              .prepare(`UPDATE documents SET ${column} = ? WHERE namespace = ? AND path = ?`)
+              .run(value, ...key);
+          const create = () =>
+            sql
+              .prepare(
+                "INSERT INTO documents (id, namespace, path, title, updated_at) VALUES (7, ?, ?, 'Racing title', ?)",
+              )
+              .run(...key, updatedAt);
           const live: LiveState = {
             get body() {
               return at()?.body ?? null;
             },
             set body(value: string | null) {
-              const row = at();
-              if (row) row.body = value;
-              else rows.documents.push(racer(value));
+              if (!at()) create();
+              set("body", value);
             },
             get updatedAt() {
               return at()?.updated_at ?? updatedAt;
             },
             set updatedAt(value: string) {
-              const row = at();
-              if (row) row.updated_at = value;
+              set("updated_at", value);
             },
             get exists() {
               return Boolean(at());
             },
             set exists(value: boolean) {
-              if (value && !at()) rows.documents.push(racer(null));
-              else if (!value) {
-                const i = rows.documents.findIndex(
-                  (d) => d.namespace === target.namespace && d.path === target.path,
-                );
-                if (i !== -1) rows.documents.splice(i, 1);
-              }
+              if (value && !at()) create();
+              else if (!value)
+                sql.prepare("DELETE FROM documents WHERE namespace = ? AND path = ?").run(...key);
             },
           };
           opts.raceAfterPreRead!(live);
@@ -130,7 +131,7 @@ async function connect(
   elicit?: "accept" | "decline",
   failBatchMatching?: RegExp,
 ) {
-  const { rows, recorded, db } = fakeD1({ ...connectOptions(opts), failBatchMatching });
+  const { recorded, db } = fakeD1({ ...connectOptions(opts), failBatchMatching });
   const server = buildServer(fakeEnv({ DB: db }), grant, "test:guard");
   const client = new Client(
     { name: "invariant-test", version: "1.0.0" },
@@ -148,7 +149,7 @@ async function connect(
   }
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  return { client, recorded, rows, prompts, close: () => client.close() };
+  return { client, recorded, prompts, close: () => client.close() };
 }
 
 async function run(

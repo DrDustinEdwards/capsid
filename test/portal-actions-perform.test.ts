@@ -150,7 +150,9 @@ test("PLANT: a token that is expired, edited, for another action or session, or 
 test("a mutator refusal at perform is a 400 with its refusal, and no click row", async () => {
   const w = world();
   const { token } = await previewOk(w, "revoke_agent", { name: "capsid-driver" });
-  w.d1.rows.agents[0].revoked_at = "2026-09-28 11:59:00";
+  w.d1.sql.exec(
+    "UPDATE agents SET revoked_at = '2026-09-28 11:59:00' WHERE name = 'capsid-driver'",
+  );
   const res = await doPerform(w, token);
   assert.equal(res.status, 400);
   assert.match(await res.text(), /no live agent named 'capsid-driver'/);
@@ -177,7 +179,7 @@ test("an action that happened but whose click row failed returns 200 with the wa
     /revoke_agent completed, but the Portal audit row naming access:admin@example.com was not written/,
   );
   assert.match(res.headers.get("X-Capsid-Warning") ?? "", /revoke_agent completed/);
-  assert.ok(w.d1.rows.agents[0].revoked_at, "the action itself did not happen");
+  assert.ok(w.d1.rows("agents")[0].revoked_at, "the action itself did not happen");
   assert.equal(errors.length, 1);
 });
 
@@ -249,7 +251,8 @@ test("sign out expires the session and CSRF cookies at Path=/portal, and ends a 
     );
     assert.match(c, /; Secure; HttpOnly; SameSite=Lax/);
   }
-  wroteNothing(w, "sign out");
+  assert.equal(w.d1.rows("portal_session_ends").length, 1, "sign out ended no session");
+  assert.deepEqual([w.kv.puts, w.kv.deleted], [[], []]);
   const again = await handlePortalSignOut(copy, w.env, NOW);
   assert.equal(again.status, 302, "a copy of the signed-out session was still admitted");
   const other = await handlePortalSignOut(await signOut(), w.env, NOW);

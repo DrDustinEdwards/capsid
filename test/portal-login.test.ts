@@ -13,7 +13,7 @@ import {
 } from "../src/portal-auth.ts";
 import { portalCsrf } from "../src/ops-feed.ts";
 import { PORTAL_HOST } from "../src/portal-host.ts";
-import { fakeKv, withPortalSessionEnds } from "./fakes.ts";
+import { fakeD1, fakeKv } from "./fakes.ts";
 
 // The Portal callback through the shared Access login (src/access-login.ts), a real round trip with Access's
 // token and JWKS endpoints stubbed and a real RS256 ID token signed here.
@@ -34,7 +34,7 @@ afterEach(() => {
 function env(overrides: Record<string, unknown> = {}) {
   return {
     OAUTH_KV: fakeKv().kv,
-    DB: withPortalSessionEnds().db,
+    DB: fakeD1().db,
     COOKIE_ENCRYPTION_KEY: SECRET,
     ADMIN_EMAIL: "admin@example.com",
     ACCESS_TEAM_DOMAIN: "https://sample.cloudflareaccess.com",

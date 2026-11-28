@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { portalSessionCookie } from "../src/portal-auth.ts";
 import { dashboardCsp } from "../src/dashboard-csp.ts";
 import { handlePortalApp } from "../src/portal-app.ts";
-import { fakeEnv, fakeKv, withPortalSessionEnds } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
 
 // The signed-in page and the hashed files run through the whole Worker in test-integration/portal-app.test.ts.
 
@@ -31,7 +31,7 @@ function fakeAssets() {
 function env(assets: unknown = fakeAssets().assets) {
   return fakeEnv({
     ASSETS: assets,
-    DB: withPortalSessionEnds().db,
+    DB: fakeD1().db,
     APP_KV: fakeKv().kv,
     OAUTH_KV: fakeKv().kv,
     COOKIE_ENCRYPTION_KEY: SECRET,

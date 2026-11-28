@@ -17,7 +17,7 @@ import {
   type BranchReaders,
 } from "../src/maintenance-branches.ts";
 import type { Env } from "../src/env.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeKv, withFetch } from "./fakes.ts";
 
 const NOW = new Date("2026-10-08T12:00:00.000Z");
 const check = (over: Partial<PrCheck> = {}): PrCheck => ({
@@ -185,19 +185,9 @@ function branchRoutes(branches = BRANCHES) {
 }
 
 function branchEnv(seed: Record<string, string>) {
-  const audits: unknown[][] = [];
-  const DB = {
-    prepare: (sql: string) => ({
-      bind: (...args: unknown[]) => ({
-        first: async () => ({ repos: JSON.stringify(ONE_REPO) }),
-        run: async () => {
-          if (sql.includes("audit_log")) audits.push(args);
-          return { meta: { changes: 1 } };
-        },
-      }),
-    }),
-  };
-  return { env: fakeEnv({ DB, APP_KV: fakeKv({ seedToken: true, seed }).kv }) as Env, audits };
+  const d1 = fakeD1({ namespaces: [{ namespace: "sample", repos: JSON.stringify(ONE_REPO) }] });
+  const env = fakeEnv({ DB: d1.db, APP_KV: fakeKv({ seedToken: true, seed }).kv }) as Env;
+  return { env, audits: () => d1.rows("audit_log") };
 }
 
 const deletes = (calls: Array<{ method: string; path: string }>) =>
@@ -212,7 +202,7 @@ test("with the auto-prune set off, a merged branch is listed with a count and no
     const { env, audits } = branchEnv({ [PRUNE_SWITCH_KEY]: "off", [BRANCH_KEEP_KEY]: KEEP });
     const got = await gatherBranchItems(env, ["sample"], githubBranchReaders(env), NOW);
     assert.deepEqual(deletes(calls), [], "the switch is off: nothing is deleted");
-    assert.equal(audits.length, 0);
+    assert.equal(audits().length, 0);
     const merged = lines(got.items, "branch-merged");
     assert.equal(merged.length, 3);
     assert.match(merged[0], /branch feat\/more-after has commits after pull request #6 merged/);
@@ -244,9 +234,9 @@ test("with no switch set the auto-prune is on: a merged branch and an unmerged o
       "never the default, a keep-listed branch, an open one, one 7 days quiet, or one with commits after its merge",
     );
     assert.equal(got.pruned, 2);
-    assert.equal(audits.length, 2);
-    assert.equal(audits[0][1], PRUNE_AUDIT_ACTION);
-    assert.deepEqual(JSON.parse(audits[1][4] as string), {
+    assert.equal(audits().length, 2);
+    assert.equal(audits()[0].action, PRUNE_AUDIT_ACTION);
+    assert.deepEqual(JSON.parse(audits()[1].params as string), {
       repo: "o/r",
       branch: "feat/old-orphan",
       sha: "n1",
@@ -359,7 +349,7 @@ test("the pass deletes at most 25 merged branches per repo per run and says how 
   const { env, audits } = branchEnv({ [PRUNE_SWITCH_KEY]: "on" });
   const got = await gatherBranchItems(env, ["sample"], fake, NOW);
   assert.deepEqual(caps, [PRUNE_CAP]);
-  assert.equal(audits.length, 25, "one audit row per delete");
+  assert.equal(audits().length, 25, "one audit row per delete");
   assert.match(
     lines(got.items, "branch-merged")[0],
     /^5 more merged branches in o\/r wait for the next run/,

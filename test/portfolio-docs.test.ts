@@ -89,8 +89,8 @@ function driver(namespace: string): Agent {
 
 type Result = { isError?: boolean; text: string };
 
-async function connect(caller: Agent, opts: { ftsRows?: number } = {}) {
-  const d1 = fakeD1({ documents: DOCS, namespaces: NAMESPACES, ...opts });
+async function connect(caller: Agent) {
+  const d1 = fakeD1({ documents: DOCS, namespaces: NAMESPACES });
   const server = buildServer(
     fakeEnv({ DB: d1.db, APP_KV: fakeKv({ seedToken: true }).kv }),
     caller,
@@ -190,7 +190,7 @@ test("no write, edge or history tool reaches a portfolio document for a namespac
 });
 
 test("PLANT: list, glob and search in capsid return only the portfolio documents to a namespace driver", async () => {
-  const { call, close } = await connect(driver("carrel"), { ftsRows: 3 });
+  const { call, close } = await connect(driver("carrel"));
   const listed = await call("capsid_find_docs", { action: "list", namespace: "capsid" });
   assert.ok(!listed.isError, listed.text);
   assert.deepEqual(paths(listed), [...ALLOWED].sort());
@@ -210,14 +210,14 @@ test("PLANT: list, glob and search in capsid return only the portfolio documents
     "rulings-secret/ matched rulings/",
   );
 
-  // The fake's FTS answers conventions.md, hit-1.md and hit-2.md whatever the query.
+  // Every capsid body names its own path, so "md" matches them all.
   const searched = await call("capsid_find_docs", {
     action: "search",
     namespace: "capsid",
-    query: "anything",
+    query: "md",
   });
   assert.ok(!searched.isError, searched.text);
-  assert.deepEqual(paths(searched), ["conventions.md"]);
+  assert.deepEqual(paths(searched).sort(), [...ALLOWED].sort());
   await close();
 });
 

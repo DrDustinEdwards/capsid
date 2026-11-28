@@ -102,7 +102,8 @@ test("find returns a bounded page and says it was cut; a glob matching a handful
 });
 
 test("search returns its top page and says when more matched", async () => {
-  const { client, reads, close } = await connect({ ftsRows: SEARCH_ROWS + 5 });
+  const documents = docs(SEARCH_ROWS + 5).map((d) => ({ ...d, body: "anything" }));
+  const { client, reads, close } = await connect({ documents });
   const out = parse(
     await call(client, "capsid_find_docs", { action: "search", query: "anything" }),
   );

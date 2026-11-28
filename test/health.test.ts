@@ -29,10 +29,13 @@ async function read(
   };
 }
 
+const store = () =>
+  fakeD1({ documents: [{ namespace: "capsid", path: "conventions.md", body: "conventions" }] }).db;
+
 test("a stale, unparseable or unreadable backup and a failing binding warn, never fail", async () => {
   const stale = await read(
     healthEnv({
-      DB: fakeD1({ migrations: ["0001_init.sql"] }).db,
+      DB: store(),
       APP_KV: fakeKv({
         seed: { "backup:last-ok": new Date(Date.now() - 30 * 3600_000).toISOString() },
       }).kv,
@@ -53,7 +56,7 @@ test("a stale, unparseable or unreadable backup and a failing binding warn, neve
   // Date.parse gives NaN, and NaN > limit is false, so a naive check reads the stamp as fresh.
   const unparseable = await read(
     healthEnv({
-      DB: fakeD1({ migrations: ["0001_init.sql"] }).db,
+      DB: store(),
       APP_KV: fakeKv({ seed: { "backup:last-ok": "not a date" } }).kv,
     }),
   );
@@ -63,7 +66,7 @@ test("a stale, unparseable or unreadable backup and a failing binding warn, neve
 
   const unread = await read(
     healthEnv({
-      DB: fakeD1({ migrations: ["0001_init.sql"] }).db,
+      DB: store(),
       APP_KV: fakeKv({ failGet: true }).kv,
     }),
   );

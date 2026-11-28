@@ -6,7 +6,7 @@ import { CAPSID_ADMIN_TOOLS, CAPSID_TOOLS } from "../src/tools/surface.ts";
 import { defaultScopes } from "../src/agents-schema.ts";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { actionArgFor } from "../src/scope-guard.ts";
-import { fakeD1, fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeKv, repoEnv, withFetch } from "./fakes.ts";
 
 async function listedTools() {
   const tools = [];
@@ -35,14 +35,7 @@ async function listedTools() {
 
 const REPOS = [{ repo: "o/r", label: "primary" }];
 
-function env(repos = REPOS) {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({ bind: () => ({ first: async () => ({ repos: JSON.stringify(repos) }) }) }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
+const env = (repos = REPOS) => repoEnv({ capsid: repos, sample: repos });
 
 interface ToolResult {
   isError?: boolean;
@@ -54,7 +47,7 @@ async function callAs(
   tool: string,
   args: Record<string, unknown>,
   repos = REPOS,
-  serverEnv: ReturnType<typeof env> = env(repos),
+  serverEnv: never = env(repos),
 ): Promise<ToolResult> {
   const server = buildServer(serverEnv, caller);
   const client = new Client({ name: "tools-axis", version: "1.0.0" });

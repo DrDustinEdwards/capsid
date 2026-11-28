@@ -5,21 +5,14 @@ import { buildServer } from "../src/server.ts";
 import { defaultScopes, type ScopeFlag } from "../src/agents-schema.ts";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { deleteBranch } from "../src/github/refs.ts";
-import { fakeD1, fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { fakeD1, fakeEnv, repoEnv, withFetch } from "./fakes.ts";
 
 // One plant per flag, through a real MCP connection against a scoped caller, in both directions: a refusal test alone passes against a broken tool.
 // Every refusing plant also asserts zero GitHub calls: a repo write that refuses after committing has already happened.
 
 const REPOS = [{ repo: "o/r", label: "primary" }];
 
-function env() {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({ bind: () => ({ first: async () => ({ repos: JSON.stringify(REPOS) }) }) }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
+const env = () => repoEnv({ capsid: REPOS, sample: REPOS });
 
 // A project driver as docs/bootstrap.md mints one: write on its own namespace, no flag.
 function driver(namespace = "capsid", grant: ScopeFlag[] = []): Agent {
@@ -46,8 +39,9 @@ async function callAs(
   caller: Agent,
   tool: string,
   args: Record<string, unknown>,
+  serverEnv: never = env(),
 ): Promise<ToolResult> {
-  const server = buildServer(env(), caller);
+  const server = buildServer(serverEnv, caller);
   const client = new Client({ name: "blast-radius", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -195,19 +189,14 @@ test("PLANT: a namespace-scoped caller that omits the namespace is refused, not 
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /must name a namespace/);
 
-  // Naming one it holds still works. This needs a store that can answer a multi-row
-  // read, so it uses the shared fake rather than the one-row repo stub.
+  // Naming one it holds still works.
   const d1 = fakeD1({ documents: [{ namespace: "capsid", path: "core.md", title: "core" }] });
-  const server = buildServer(fakeEnv({ DB: d1.db }), driver());
-  const client = new Client({ name: "blast-radius", version: "1.0.0" });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  const allowed = (await client.callTool({
-    name: "capsid_find_docs",
-    arguments: { namespace: "capsid" },
-  })) as ToolResult;
-  await client.close();
-  await server.close();
+  const allowed = await callAs(
+    driver(),
+    "capsid_find_docs",
+    { namespace: "capsid" },
+    fakeEnv({ DB: d1.db }),
+  );
   assert.notEqual(allowed.isError, true, allowed.content[0]?.text);
   assert.match(
     allowed.content[0].text,

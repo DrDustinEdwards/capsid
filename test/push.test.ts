@@ -9,8 +9,7 @@ import type { PortalPush } from "../src/ops-types/views.ts";
 import type { SiteProbe } from "../src/ops-types/sites.ts";
 import { nextPulse, SITE_PULSE_KEY, type PulseSite } from "../src/site-pulse.ts";
 import { base64url, fromBase64url } from "@dustinedwards/site-runtime/encoding";
-import { applyWrite, selectRows, type Row, type TableSpec } from "./fake-sql.ts";
-import { fakeKv, withPortalSessionEnds } from "./fakes.ts";
+import { fakeD1, fakeKv, insertRows } from "./fakes.ts";
 
 // Each trigger sent once, never with an Approve button, never with a title.
 
@@ -37,45 +36,16 @@ const DEVICE = await keyPair();
 const AUTH = base64url(crypto.getRandomValues(new Uint8Array(16)));
 const ENDPOINT = "https://fcm.googleapis.com/fcm/send/device-1";
 
-function db(seed: { deploys?: Row[]; devices?: Row[] } = {}) {
-  const tables: Record<string, TableSpec> = {
-    deploy_outcomes: { rows: seed.deploys ?? [], unique: [["repo", "run_id"]] },
-    push_subscriptions: { rows: seed.devices ?? [], unique: [], autoId: true },
-    audit_log: { rows: [], unique: [], autoId: true },
-  };
-  const writes: string[] = [];
-  const prepare = (sql: string) => {
-    let params: unknown[] = [];
-    const tableOf = () => /FROM (\w+)/i.exec(sql)![1]!;
-    const st = {
-      sql,
-      bind(...p: unknown[]) {
-        params = p;
-        return st;
-      },
-      async all() {
-        return {
-          results: selectRows(tables[tableOf()]!.rows, sql, params),
-          meta: {},
-        };
-      },
-      async first() {
-        return selectRows(tables[tableOf()]!.rows, sql, params)[0] ?? null;
-      },
-      write() {
-        writes.push(sql.replace(/\s+/g, " ").trim());
-        const r = applyWrite(tables, sql, params)!;
-        return { results: r.returning, meta: { changes: r.changes } };
-      },
-    };
-    return st;
-  };
-  const d1 = {
-    prepare,
-    batch: async (sts: Array<{ write: () => unknown }>) => sts.map((s) => s.write()),
-  };
-  return { d1, tables, writes };
-}
+type Row = Record<string, unknown>;
+const rollback = (run_id: number, hoursAgo = 1, outcome = "rolled_back"): Row => ({
+  repo: "owner/capsid",
+  namespace: "capsid",
+  run_id,
+  head_sha: "a".repeat(40),
+  outcome,
+  run_at: sqlTime(-hoursAgo * H),
+  recorded_at: sqlTime(-hoursAgo * H),
+});
 
 const device = (over: Row = {}): Row => ({
   id: 1,
@@ -96,15 +66,14 @@ function world(
     key?: boolean;
   } = {},
 ) {
-  const { d1, tables, writes } = db({
-    deploys: opts.deploys,
-    devices: opts.devices ?? [device()],
-  });
+  const d1 = fakeD1();
+  insertRows(d1.sql, "deploy_outcomes", opts.deploys ?? []);
+  insertRows(d1.sql, "push_subscriptions", opts.devices ?? [device()]);
   const seed: Record<string, string> = {};
   if (opts.state) seed["push:state"] = JSON.stringify(opts.state);
   const kv = fakeKv({ seed });
   const env = {
-    DB: withPortalSessionEnds(d1).db,
+    DB: d1.db,
     APP_KV: kv.kv,
     ADMIN_EMAIL: "admin@example.com",
     VAPID_PRIVATE_KEY: opts.key === false ? undefined : JSON.stringify(VAPID.jwk),
@@ -113,7 +82,7 @@ function world(
     ACCESS_SAAS_CLIENT_ID: "sample-client",
     ACCESS_SAAS_CLIENT_SECRET: "sample-secret",
   } as never;
-  return { env, tables, writes, kv };
+  return { env, rows: d1.rows, kv };
 }
 
 /** A push service that decrypts what it is sent, as the device would, and answers `status`. */
@@ -168,38 +137,10 @@ async function decrypt(body: Uint8Array): Promise<string> {
 
 test("a rollback and a failed rollback alert; a verified deploy and an old rollback do not", async () => {
   const deploys = [
-    {
-      repo: "owner/capsid",
-      namespace: "capsid",
-      run_id: 1,
-      head_sha: "a".repeat(40),
-      outcome: "rolled_back",
-      recorded_at: sqlTime(-H),
-    },
-    {
-      repo: "owner/carrel",
-      namespace: "carrel",
-      run_id: 2,
-      head_sha: "b".repeat(40),
-      outcome: "rollback_failed",
-      recorded_at: sqlTime(-2 * H),
-    },
-    {
-      repo: "owner/capsid",
-      namespace: "capsid",
-      run_id: 3,
-      head_sha: "c".repeat(40),
-      outcome: "verified",
-      recorded_at: sqlTime(-H),
-    },
-    {
-      repo: "owner/capsid",
-      namespace: "capsid",
-      run_id: 4,
-      head_sha: "d".repeat(40),
-      outcome: "rolled_back",
-      recorded_at: sqlTime(-30 * H),
-    },
+    rollback(1),
+    { ...rollback(2, 2, "rollback_failed"), repo: "owner/carrel", namespace: "carrel" },
+    rollback(3, 1, "verified"),
+    rollback(4, 30),
   ];
   const w = world({ deploys });
   const s = service();
@@ -262,16 +203,7 @@ test("a site alerts when down on two probes in a row and when back, once each, a
 
 test("an item is sent once, and the next tick sends nothing new", async () => {
   const w = world({
-    deploys: [
-      {
-        repo: "owner/capsid",
-        namespace: "capsid",
-        run_id: 1,
-        head_sha: "a".repeat(40),
-        outcome: "rolled_back",
-        recorded_at: sqlTime(-H),
-      },
-    ],
+    deploys: [rollback(1)],
   });
   const s = service();
   assert.equal((await pushTick(w.env, NOW, s.fetcher)).sent.length, 1);
@@ -280,20 +212,13 @@ test("an item is sent once, and the next tick sends nothing new", async () => {
   assert.equal(again.ran, false);
   assert.equal(s.got.length, 1);
   assert.ok(
-    w.tables.audit_log!.rows.some((r) => r.action === "push-sent"),
+    w.rows("audit_log").some((r) => r.action === "push-sent"),
     "no audit row for the alert",
   );
 });
 
 test("at most three items go out per tick; the rest follow on the next", async () => {
-  const deploys = [1, 2, 3, 4, 5].map((n) => ({
-    repo: "owner/capsid",
-    namespace: "capsid",
-    run_id: n,
-    head_sha: "a".repeat(40),
-    outcome: "rolled_back",
-    recorded_at: sqlTime(-H),
-  }));
+  const deploys = [1, 2, 3, 4, 5].map((n) => rollback(n));
   const w = world({ deploys });
   const s = service();
   const first = await pushTick(w.env, NOW, s.fetcher);
@@ -304,20 +229,11 @@ test("at most three items go out per tick; the rest follow on the next", async (
 
 test("a 410 marks the device gone, and the item is kept for a later device", async () => {
   const w = world({
-    deploys: [
-      {
-        repo: "owner/capsid",
-        namespace: "capsid",
-        run_id: 1,
-        head_sha: "a".repeat(40),
-        outcome: "rolled_back",
-        recorded_at: sqlTime(-H),
-      },
-    ],
+    deploys: [rollback(1)],
   });
   const report = await pushTick(w.env, NOW, service(410).fetcher);
   assert.equal(report.sent.length, 0);
-  assert.equal(w.tables.push_subscriptions!.rows[0]!.status, "gone");
+  assert.equal(w.rows("push_subscriptions")[0]!.status, "gone");
   const state = JSON.parse(w.kv.store.get("push:state") ?? '{"sent":{}}') as {
     sent: Record<string, string>;
   };
@@ -329,16 +245,7 @@ test("no key, or no device, sends nothing and is not a run", async () => {
   const unkeyed = await pushTick(
     world({
       key: false,
-      deploys: [
-        {
-          repo: "owner/capsid",
-          namespace: "capsid",
-          run_id: 1,
-          head_sha: "a".repeat(40),
-          outcome: "rolled_back",
-          recorded_at: sqlTime(-H),
-        },
-      ],
+      deploys: [rollback(1)],
     }).env,
     NOW,
     s.fetcher,
@@ -358,16 +265,7 @@ test("no key, or no device, sends nothing and is not a run", async () => {
 test("with no device on, the urgent alert goes by email once, and the next tick does not mail it again", async () => {
   const w = world({
     devices: [],
-    deploys: [
-      {
-        repo: "owner/capsid",
-        namespace: "capsid",
-        run_id: 1,
-        head_sha: "a".repeat(40),
-        outcome: "rolled_back",
-        recorded_at: sqlTime(-H),
-      },
-    ],
+    deploys: [rollback(1)],
   });
   const mails: Array<{ to: string; subject: string; text: string }> = [];
   Object.assign(w.env as object, {
@@ -444,20 +342,20 @@ test("POST on stores a subscription once, off moves it once, and each is audited
     w.env,
     NOW,
   );
-  assert.equal(w.tables.push_subscriptions!.rows.length, 1, "the same browser was stored twice");
+  assert.equal(w.rows("push_subscriptions").length, 1, "the same browser was stored twice");
   const off = await handlePortalPushPost(await request("POST", { op: "off", id: 1 }), w.env, NOW);
   assert.equal(off.status, 200);
-  assert.equal(w.tables.push_subscriptions!.rows[0]!.status, "off");
+  assert.equal(w.rows("push_subscriptions")[0]!.status, "off");
   assert.equal(
     (await handlePortalPushPost(await request("POST", { op: "off", id: 1 }), w.env, NOW)).status,
     409,
   );
   assert.deepEqual(
-    w.tables.audit_log!.rows.map((r) => r.action),
+    w.rows("audit_log").map((r) => r.action),
     ["push-device-on", "push-device-off"],
   );
   assert.doesNotMatch(
-    JSON.stringify(w.tables.audit_log!.rows),
+    JSON.stringify(w.rows("audit_log")),
     /device-2/,
     "the audit row carried the endpoint",
   );
@@ -488,7 +386,7 @@ test("POST refuses an endpoint off the push services, a cross-site request and a
     (await handlePortalPushPost(await request("POST", { op: "approve" }), w.env, NOW)).status,
     400,
   );
-  assert.equal(w.tables.push_subscriptions!.rows.length, 0);
+  assert.equal(w.rows("push_subscriptions").length, 0);
 });
 
 test("POST test sends one alert to each device and reports each answer", async () => {

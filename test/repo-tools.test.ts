@@ -6,37 +6,9 @@ import { managePr } from "../src/github/refs.ts";
 import { ciStatus } from "../src/github/actions.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeKv, fileBody, repoEnv, withFetch } from "./fakes.ts";
 import { testPem } from "./test-pem.ts";
 import { repoGuards } from "../src/tools/repo-guards.ts";
-
-function makeEnv(
-  repos: unknown[] | null,
-  kv = fakeKv({ seedToken: true }),
-  extra: Record<string, unknown> = {},
-) {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: () => ({
-          first: async () => (repos === null ? null : { repos: JSON.stringify(repos) }),
-        }),
-        all: async () => ({ results: [{ namespace: "ns", repos: JSON.stringify(repos ?? []) }] }),
-      }),
-    },
-    APP_KV: kv.kv,
-    ...extra,
-  });
-}
-
-const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
-const fileBody = (content: string, sha = "file-sha") => ({
-  type: "file",
-  encoding: "base64",
-  content: b64(content),
-  size: content.length,
-  sha,
-});
 
 const TWO_REPOS = [
   { repo: "owner/primary-repo", label: "primary" },
@@ -49,24 +21,21 @@ test("resolveRepo selects by label, by full owner/name, and defaults to the prim
     ["owner/legacy-repo", "owner/legacy-repo"],
     [undefined, "owner/primary-repo"],
   ] as const) {
-    const ref = await resolveRepo(makeEnv(TWO_REPOS), "ns", selector);
+    const ref = await resolveRepo(repoEnv({ ns: TWO_REPOS }), "ns", selector);
     assert.equal(ref.full, want, String(selector));
   }
 });
 
 test("resolveRepo refuses an unmapped selector, an unknown namespace, and a corrupt or empty mapping, each by name", async () => {
   const stored = (repos: string) =>
-    fakeEnv({
-      DB: { prepare: () => ({ bind: () => ({ first: async () => ({ repos }) }) }) },
-      APP_KV: fakeKv().kv,
-    });
+    fakeEnv({ DB: fakeD1({ namespaces: [{ namespace: "ns", repos }] }).db });
   for (const [env, selector, pattern] of [
     [
-      makeEnv(TWO_REPOS),
+      repoEnv({ ns: TWO_REPOS }),
       "owner/somewhere-else",
       /not mapped to namespace ns.*owner\/primary-repo/s,
     ],
-    [makeEnv(null), undefined, /unknown namespace: ns/],
+    [repoEnv({}), undefined, /unknown namespace: ns/],
     [stored("{not json"), undefined, /CORRUPT repos mapping/],
     [stored('{"repo":"o/r"}'), undefined, /CORRUPT repos mapping/],
     [stored("[]"), undefined, /has no repo mapping/],
@@ -75,31 +44,14 @@ test("resolveRepo refuses an unmapped selector, an unknown namespace, and a corr
 });
 
 // Two namespaces, so a repo can be named from a namespace that does not map it.
-function twoNamespaces() {
-  const rows: Record<string, unknown[]> = {
+const twoNamespaces = () =>
+  repoEnv({
     a: [{ repo: "Owner/a-repo", label: "primary" }],
     b: [
       { repo: "Owner/b-repo", label: "primary" },
       { repo: "Owner/tools", label: "tools" },
     ],
-  };
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: (ns: string) => ({
-          first: async () => (rows[ns] ? { repos: JSON.stringify(rows[ns]) } : null),
-        }),
-        all: async () => ({
-          results: Object.entries(rows).map(([namespace, r]) => ({
-            namespace,
-            repos: JSON.stringify(r),
-          })),
-        }),
-      }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
   });
-}
 
 test("resolveRepo reaches a repo another namespace maps and names that namespace", async () => {
   for (const selector of ["owner/tools", "Owner/tools", "tools", "b-repo"]) {
@@ -174,7 +126,7 @@ test("manage_pr merge calls the merge endpoint and returns the merged sha", asyn
     },
     async (calls) => {
       const result = await managePr(
-        makeEnv([{ repo: "o/r", label: "primary" }]),
+        repoEnv({ ns: [{ repo: "o/r", label: "primary" }] }),
         "ns",
         5,
         "merge",
@@ -198,7 +150,7 @@ test("manage_pr merge calls the merge endpoint and returns the merged sha", asyn
 
 test("PLANT: a merge keeps a head branch that gained a commit after the merged head", async () => {
   await withFetch(PR_ROUTES("feature/x", "main", "h2"), async (calls) => {
-    const result = (await managePr(makeEnv(ONE_REPO), "ns", 5, "merge")) as {
+    const result = (await managePr(repoEnv({ ns: ONE_REPO }), "ns", 5, "merge")) as {
       merged: boolean;
       head_branch_deleted: boolean;
       head_branch_note?: string;
@@ -215,7 +167,7 @@ const READ_PREFIX = "gh:get:/repos/o/r/";
 
 test("manage_pr merge invalidates that repo's cached reads, and no other repo's", async () => {
   const kv = fakeKv({ seedToken: true });
-  const env = makeEnv(ONE_REPO, kv);
+  const env = repoEnv({ ns: ONE_REPO }, { APP_KV: kv.kv });
   // o/rr shares the owner and a prefix, so a sweep not scoped to o/r would take it too.
   kv.store.set("gh:get:/repos/o/r/contents/doc.md", JSON.stringify({ status: 200, body: "{}" }));
   kv.store.set("gh:get:/repos/o/r/contents/?ref=main", JSON.stringify({ status: 200, body: "[]" }));
@@ -235,7 +187,7 @@ test("manage_pr merge invalidates that repo's cached reads, and no other repo's"
 
 test("manage_pr close changes no content and leaves the cache alone", async () => {
   const kv = fakeKv({ seedToken: true });
-  const env = makeEnv(ONE_REPO, kv);
+  const env = repoEnv({ ns: ONE_REPO }, { APP_KV: kv.kv });
   kv.store.set("gh:get:/repos/o/r/contents/doc.md", JSON.stringify({ status: 200, body: "{}" }));
   await withFetch(
     {
@@ -253,7 +205,7 @@ test("reads of different refs are different cache entries", async () => {
   // The key carries the ref as a literal query, so a branch read cannot be served
   // from the default branch's entry. The invalidation design depends on it.
   const kv = fakeKv({ seedToken: true });
-  const env = makeEnv(ONE_REPO, kv);
+  const env = repoEnv({ ns: ONE_REPO }, { APP_KV: kv.kv });
   await withFetch(
     {
       "GET /repos/o/r/contents/doc.md": (_b) => ({ body: fileBody("whatever") }),
@@ -270,14 +222,16 @@ test("reads of different refs are different cache entries", async () => {
 });
 
 test("the installation id is resolved per owner", async () => {
-  const kv = fakeKv({ seedToken: false });
-  const env = makeEnv(
-    [
-      { repo: "a/ra", label: "primary" },
-      { repo: "b/rb", label: "second" },
-    ],
-    kv,
+  const kv = fakeKv();
+  const env = repoEnv(
     {
+      ns: [
+        { repo: "a/ra", label: "primary" },
+        { repo: "b/rb", label: "second" },
+      ],
+    },
+    {
+      APP_KV: kv.kv,
       GITHUB_APP_CLIENT_ID: "Iv1.test",
       GITHUB_APP_PRIVATE_KEY: await testPem(),
     },
@@ -308,14 +262,15 @@ test("the installation id is resolved per owner", async () => {
 
 test("an installation token is minted for one repo and cached under owner/repo", async () => {
   // Two repos under ONE owner: a token keyed by owner alone would be reused for the second repo, and one minted without a repositories body would reach every repo.
-  const kv = fakeKv({ seedToken: false });
-  const env = makeEnv(
-    [
-      { repo: "a/ra", label: "primary" },
-      { repo: "a/rb", label: "second" },
-    ],
-    kv,
-    { GITHUB_APP_CLIENT_ID: "Iv1.test", GITHUB_APP_PRIVATE_KEY: await testPem() },
+  const kv = fakeKv();
+  const env = repoEnv(
+    {
+      ns: [
+        { repo: "a/ra", label: "primary" },
+        { repo: "a/rb", label: "second" },
+      ],
+    },
+    { APP_KV: kv.kv, GITHUB_APP_CLIENT_ID: "Iv1.test", GITHUB_APP_PRIVATE_KEY: await testPem() },
   );
   await withFetch(
     {
@@ -345,10 +300,14 @@ test("an installation token is minted for one repo and cached under owner/repo",
 
 test("PLANT: every GitHub call, the App token mint included, carries a timeout signal", async () => {
   // With no signal a hung connection holds the request until the runtime kills it.
-  const env = makeEnv(ONE_REPO, fakeKv({ seedToken: false }), {
-    GITHUB_APP_CLIENT_ID: "Iv1.test",
-    GITHUB_APP_PRIVATE_KEY: await testPem(),
-  });
+  const env = repoEnv(
+    { ns: ONE_REPO },
+    {
+      APP_KV: fakeKv().kv,
+      GITHUB_APP_CLIENT_ID: "Iv1.test",
+      GITHUB_APP_PRIVATE_KEY: await testPem(),
+    },
+  );
   const original = globalThis.fetch;
   const seen: Array<[string, unknown]> = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -369,10 +328,14 @@ test("PLANT: every GitHub call, the App token mint included, carries a timeout s
 });
 
 test("a 404 on installation resolution says the credentials are fine", async () => {
-  const env = makeEnv(ONE_REPO, fakeKv({ seedToken: false }), {
-    GITHUB_APP_CLIENT_ID: "Iv1.test",
-    GITHUB_APP_PRIVATE_KEY: await testPem(),
-  });
+  const env = repoEnv(
+    { ns: ONE_REPO },
+    {
+      APP_KV: fakeKv().kv,
+      GITHUB_APP_CLIENT_ID: "Iv1.test",
+      GITHUB_APP_PRIVATE_KEY: await testPem(),
+    },
+  );
   await withFetch(
     { "GET /repos/o/r/installation": { status: 404, body: { message: "Not Found" } } },
     async () => {
@@ -423,7 +386,7 @@ test("ci_status names an unavailable jobs fetch instead of dropping failed_run",
       "GET /repos/o/r/actions/runs/42/jobs": { status: 500, text: "upstream boom" },
     },
     async () => {
-      const result = await ciStatus(makeEnv(ONE_REPO), "ns", undefined, { logTail: true });
+      const result = await ciStatus(repoEnv({ ns: ONE_REPO }), "ns", undefined, { logTail: true });
       const failed = result.failed_run as FailedRun;
       assert.ok(failed, "failed_run was dropped entirely");
       assert.match(failed.jobs_unavailable ?? "", /^500: upstream boom/);
@@ -440,7 +403,7 @@ test("ci_status names an unavailable log fetch for a write-grant caller", async 
       "GET /repos/o/r/actions/jobs/9/logs": { status: 410, text: "log expired" },
     },
     async () => {
-      const result = await ciStatus(makeEnv(ONE_REPO), "ns", undefined, { logTail: true });
+      const result = await ciStatus(repoEnv({ ns: ONE_REPO }), "ns", undefined, { logTail: true });
       const failed = result.failed_run as FailedRun;
       assert.match(failed.log_tail_unavailable ?? "", /^410: log expired/);
       assert.equal(failed.log, undefined);
@@ -460,7 +423,7 @@ test("capsid_inspect_repo action ci withholds the log tail from a read grant, wi
         "GET /repos/o/r/actions/jobs/9/logs": { text: "the last line" },
       },
       async (calls) => {
-        const server = buildServer(makeEnv(ONE_REPO), grant, `test:${grant}`);
+        const server = buildServer(repoEnv({ ns: ONE_REPO }), grant, `test:${grant}`);
         const client = new Client({ name: "grant-test", version: "1.0.0" });
         const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
         await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -495,7 +458,7 @@ test("ci_status names the case where a failed run has no failed job", async () =
       },
     },
     async () => {
-      const result = await ciStatus(makeEnv(ONE_REPO), "ns", undefined, { logTail: true });
+      const result = await ciStatus(repoEnv({ ns: ONE_REPO }), "ns", undefined, { logTail: true });
       const failed = result.failed_run as FailedRun;
       assert.match(failed.log_tail_unavailable ?? "", /no job in it is/);
     },
@@ -508,7 +471,7 @@ test("manage_pr close closes the PR and leaves its branch for the daily prune", 
       "PATCH /repos/o/r/pulls/5": { body: { number: 5, state: "closed", html_url: "https://pr" } },
     },
     async (calls) => {
-      const result = await managePr(makeEnv(ONE_REPO), "ns", 5, "close");
+      const result = await managePr(repoEnv({ ns: ONE_REPO }), "ns", 5, "close");
       assert.deepEqual(result, {
         repo: "o/r",
         number: 5,
@@ -547,7 +510,7 @@ test("a merge never deletes the default branch, a fork's branch or one it could 
   ];
   for (const [name, routes, note] of cases) {
     await withFetch(routes as never, async (calls) => {
-      const result = (await managePr(makeEnv(ONE_REPO), "ns", 5, "merge")) as {
+      const result = (await managePr(repoEnv({ ns: ONE_REPO }), "ns", 5, "merge")) as {
         merged: boolean;
         head_branch_deleted: boolean;
         head_branch_note?: string;
@@ -570,7 +533,7 @@ test("A FAILED BRANCH DELETE DOES NOT FAIL THE MERGE, because the merge already 
       },
     },
     async () => {
-      const result = (await managePr(makeEnv(ONE_REPO), "ns", 5, "merge")) as {
+      const result = (await managePr(repoEnv({ ns: ONE_REPO }), "ns", 5, "merge")) as {
         merged: boolean;
         sha: string;
         head_branch_deleted: boolean;
