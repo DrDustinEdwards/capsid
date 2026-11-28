@@ -1,7 +1,6 @@
 import type { Env } from "./env";
-import { runPass } from "./watcher-pass";
 import { type HealthReport } from "./health";
-import { d1FindingMemory } from "./watcher-findings";
+import { d1FindingMemory, onSighting, type FindingMemory } from "./watcher-findings";
 import { type SiteMapDrift } from "./ops-sites";
 import type { ExpirySnapshot, SiteCloudflare } from "./ops-types/sites";
 import { archiveRevokedAgents } from "./agents-archive";
@@ -83,6 +82,60 @@ export interface Gathered {
   observed: Observed;
 }
 
+// A keyed write that moved nothing lost a race with another pass (the tick and the Portal's Refresh);
+// the next pass reads the row again.
+function moved(ok: boolean, fingerprint: string, what: string): void {
+  if (!ok)
+    logEvent(
+      "WATCHER_FINDING_MOVED",
+      {
+        message: `WATCHER_FINDING_MOVED ${fingerprint}: the row changed between the read and the ${what}; left for the next pass`,
+      },
+      { level: "error" },
+    );
+}
+
+// Clears what is no longer found, then records what is seen: clearing first starts the quiet period
+// of a finding that flickers off before it is seen again. `held`: seen inside the quiet period.
+export async function runPass(
+  { findings: found, ran }: Pick<Gathered, "findings" | "ran">,
+  memory: FindingMemory,
+  now: Date,
+): Promise<{ recorded: string[]; cleared: string[]; held: string[] }> {
+  const seen = new Set(found.map((f) => f.fingerprint));
+  const rows = await memory.load([...seen]);
+
+  const cleared: string[] = [];
+  for (const row of rows.values()) {
+    if (row.state === "cleared" || seen.has(row.fingerprint)) continue;
+    const owner = owningCheck(row.fingerprint);
+    if (owner && !ran.has(owner)) continue;
+    const ok = await memory.clear(row, now);
+    moved(ok, row.fingerprint, "clear");
+    if (ok) cleared.push(row.fingerprint);
+  }
+
+  const recorded: string[] = [];
+  const held: string[] = [];
+  for (const f of found) {
+    const row = rows.get(f.fingerprint);
+    const verdict = onSighting(row ?? null, now);
+    if (row && verdict.do === "quiet") {
+      held.push(f.fingerprint);
+      moved(await memory.sight(row, f, now), f.fingerprint, `sighting (${verdict.why})`);
+      continue;
+    }
+    recorded.push(f.fingerprint);
+    const ok = !row
+      ? await memory.insert(f, now)
+      : row.state === "open"
+        ? await memory.sight(row, f, now)
+        : await memory.open(row, f, now);
+    moved(ok, f.fingerprint, "record");
+  }
+  return { recorded, cleared, held };
+}
+
 /** The snapshot's check list: every check, as clear, finding, or could not run. */
 export function checkStates(gathered: Pick<Gathered, "findings" | "ran">): OpsSnapshot["checks"] {
   return WATCHER_CHECKS.map((id) => {
@@ -113,10 +166,7 @@ export async function watcherTick(
 
   const started = Date.now();
   const gathered = await gather();
-  const { recorded, cleared, held } = await runPass(
-    { findings: async () => gathered, memory: d1FindingMemory(env) },
-    now,
-  );
+  const { recorded, cleared, held } = await runPass(gathered, d1FindingMemory(env), now);
 
   // The pass, kept for the dashboard. Before the stamp: a snapshot that fails to write
   // throws, the stamp is not written, and the next tick runs the pass again.

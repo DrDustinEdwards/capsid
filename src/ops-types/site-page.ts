@@ -54,7 +54,7 @@ export type WebVital =
   | "firstContentfulPaint"
   | "timeToFirstByte";
 
-export interface TrafficNotFound {
+interface TrafficNotFound {
   since: string;
   note: string;
   paths: Array<{ path: string; hits: number; probe: boolean }>;
@@ -63,7 +63,7 @@ export interface TrafficNotFound {
   truncated: boolean;
 }
 
-export interface TrafficServerErrors {
+interface TrafficServerErrors {
   since: string;
   note: string;
   failures: Array<{ path: string; status: number; hits: number }>;
@@ -78,7 +78,7 @@ export interface TrafficWebVitals {
   vitals: Record<WebVital, { p50: number | null; p75: number | null; p90: number | null }>;
 }
 
-export interface TrafficAiCrawlers {
+interface TrafficAiCrawlers {
   since: string;
   note: string;
   crawlers: Array<{ name: string; kind: string; hits: number; statuses: Record<string, number> }>;

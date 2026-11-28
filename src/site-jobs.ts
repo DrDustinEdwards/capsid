@@ -101,7 +101,7 @@ const RUN_NOW_KEY = (name: CapsidJob) => `capsid:run-now:${name}`;
 const RUN_NOW_TTL_SECONDS = 86400;
 
 /** Ask the next tick to run one of Capsid's own jobs; answers at once. */
-export async function queueCapsidJob(env: Env, name: CapsidJob, actor: string): Promise<Judged> {
+async function queueCapsidJob(env: Env, name: CapsidJob, actor: string): Promise<Judged> {
   await env.APP_KV.put(RUN_NOW_KEY(name), `${new Date().toISOString()} ${actor}`, {
     expirationTtl: RUN_NOW_TTL_SECONDS,
   });

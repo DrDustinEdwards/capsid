@@ -1,6 +1,14 @@
 import { adminAgentForEmail } from "./agents";
 import { activateAgent, revokeAgent } from "./agents-admin";
-import { type ActionParams, type Surface, auditPrefix, deleteOptionsFrom } from "./controls-base";
+import {
+  type ActionParams,
+  type ActionResult,
+  clickAuditAction,
+  deleteOptionsFrom,
+  type PerformContext,
+  required,
+  type Surface,
+} from "./controls-base";
 import {
   namespaceNameRefusal,
   registerNamespace,
@@ -9,7 +17,6 @@ import {
   updateRepos,
 } from "./namespace-admin";
 import { deleteAsPlanned } from "./namespace-delete-perform";
-import { type ActionResult, type PerformContext, required } from "./controls-perform-base";
 import { performSiteAction } from "./controls-perform-sites";
 import type { Env } from "./env";
 import { managePr } from "./github/refs";
@@ -18,10 +25,7 @@ import type { PortalAction } from "./ops-types/portal";
 import { auditStatement } from "./store-guards";
 import { plural } from "@drdustinedwards/site-helpers/text";
 
-/**
- * One action, performed by the administrator `email`: the shared mutator, then the click's audit
- * row.
- */
+// One action by the administrator `email`: the shared mutator, then the click's audit row.
 export async function performAction(
   env: Env,
   email: string,
@@ -33,17 +37,11 @@ export async function performAction(
 ): Promise<ActionResult> {
   const agent = adminAgentForEmail(email);
   const actor = agent.actor;
-  // Set once the mutator succeeds, so the catch knows whether the action happened.
   const state: PerformContext["state"] = { committed: false, summary: "", warning: null };
-  // The click's own audit row, naming the admin and the click's address (sourceAddress); the shared
-  // mutators' rows do not always say who asked.
-  const auditClick = async (
-    namespace: string | null,
-    detail: object,
-    name = `${auditPrefix(surface)}${action}`,
-  ) => {
+  // The click's own row: the shared mutators' rows do not always say who asked.
+  const auditClick = async (namespace: string | null, detail: object) => {
     await env.DB.batch([
-      auditStatement(env.DB, actor, name, namespace, null, {
+      auditStatement(env.DB, actor, clickAuditAction(action, surface), namespace, null, {
         ...detail,
         surface,
         source_address: source,
@@ -137,20 +135,6 @@ export async function performAction(
         });
         break;
       }
-      case "site_key_rotate":
-      case "site_add":
-      case "site_edit":
-      case "site_remove":
-      case "package_add":
-      case "package_edit":
-      case "package_remove":
-      case "site_repair":
-      case "site_backup":
-      case "run_job": {
-        const r = await performSiteAction(c, action);
-        if (r) return r;
-        break;
-      }
       case "pr_close": {
         const namespace = required(params, "namespace");
         const number = Number(required(params, "number"));
@@ -205,6 +189,10 @@ export async function performAction(
         state.summary = `Activated the agent ${name}.`;
         await auditClick(null, { name });
         break;
+      }
+      default: {
+        const r = await performSiteAction(c, action);
+        if (r) return r;
       }
     }
   } catch (err) {

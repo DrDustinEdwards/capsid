@@ -17,7 +17,7 @@ import {
   type SiteProbe,
 } from "../src/ops-snapshot.ts";
 import type { SiteCloudflare } from "../src/ops-types/sites.ts";
-import { runPass } from "../src/watcher-pass.ts";
+import { runPass } from "../src/watcher.ts";
 import type { FindingRow } from "../src/watcher-findings.ts";
 import { gatherFindings } from "../src/watcher-gather.ts";
 import { siteDownFindings, siteErrorFindings, siteCpuFindings } from "../src/watcher-detect.ts";
@@ -454,13 +454,7 @@ test("site-down is owned by the probes and site-errors by the cloudflare check, 
   });
   const pass = async (ran: Set<"site probes" | "cloudflare">) => {
     const mem = fakeFindingMemory([openRow("site-errors-sample"), openRow("site-down-sample")]);
-    const result = await runPass(
-      {
-        findings: async () => ({ findings: [] as Finding[], ran }),
-        memory: mem.memory,
-      },
-      NOW,
-    );
+    const result = await runPass({ findings: [] as Finding[], ran }, mem.memory, NOW);
     return result.cleared;
   };
   assert.deepEqual(

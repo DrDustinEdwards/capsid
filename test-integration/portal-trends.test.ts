@@ -4,7 +4,7 @@ import worker from "../src/index";
 import type { Env } from "../src/env";
 import type { PortalTrends } from "../src/ops-types/views";
 import { portalSessionCookie } from "../src/portal-auth";
-import { PORTAL_TRENDS_PATH } from "../src/portal-trends";
+import { PORTAL_TRENDS_PATH } from "../src/trends";
 import { readTrends } from "../src/trends";
 
 // Fixed time in 2030 so no other test's rows fall in the window. No GitHub is reachable, so every CI repo is in not_read,

@@ -1,4 +1,6 @@
 import type { Env } from "./env";
+import { jsonResponse } from "@dustinedwards/site-runtime/http";
+import { behindGate } from "./portal-auth";
 import type { FetchLike } from "./http";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { BACKUP_STALE_HOURS, backupFreshness } from "./health";
@@ -225,5 +227,9 @@ export async function runSiteBackups(
   return { ok: true, runs };
 }
 
-/** The namespace that backs up Capsid's own D1 dump, by this Worker rather than through an operator API. */
-export const CAPSID_DUMP = "capsid";
+export const PORTAL_BACKUPS_PATH = "/portal/api/backups";
+
+/** GET /portal/api/backups, Health's Backups tab. */
+export const handlePortalBackups = behindGate(async (_request, env) =>
+  jsonResponse(await readSiteBackups(env)),
+);

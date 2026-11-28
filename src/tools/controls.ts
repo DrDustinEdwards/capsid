@@ -1,9 +1,8 @@
 import { action } from "./tool";
 import { z } from "zod";
 import { CONTROLS, performControl, previewControl } from "../controls";
-import { PORTAL_ACTIONS } from "../controls-base";
 import { bounded, MAX_TITLE } from "../limits";
-import type { PortalAction } from "../ops-types/portal";
+import { PORTAL_ACTIONS } from "../ops-types/portal";
 import { fail, ok, type ToolCtx } from "./docs";
 
 const MAX_PARAM = 1024;
@@ -17,10 +16,7 @@ export function runControls(ctx: ToolCtx) {
   return action(
     {
       action: z.enum(["list", "preview", "perform"]),
-      control: z
-        .enum(PORTAL_ACTIONS as unknown as [PortalAction, ...PortalAction[]])
-        .optional()
-        .describe("For preview."),
+      control: z.enum(PORTAL_ACTIONS).optional().describe("For preview."),
       // Closed: every param some control takes, each a string; previewControl checks which this
       // control takes.
       params: z

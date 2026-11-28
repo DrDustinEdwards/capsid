@@ -53,7 +53,7 @@ const entry = (name: string) => ({
 });
 const routes: Record<string, Route> = {
   [`GET /repos/${OWNER}/${REPO}`]: { body: { default_branch: "master" } },
-  [`GET /repos/${OWNER}/${REPO}/git/ref/heads/master`]: { body: { object: { sha: MASTER } } },
+  [`GET /repos/${OWNER}/${REPO}/commits/master`]: { body: commit(MASTER) },
   [`GET /repos/${OWNER}/${REPO}/commits`]: { body: [commit(MASTER)] },
   [`GET /repos/${OWNER}/${REPO}/contents/migrations`]: {
     body: [entry(LIVE_SCHEMA), entry(NEWER), { ...entry("README.md") }],

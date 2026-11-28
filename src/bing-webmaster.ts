@@ -192,7 +192,7 @@ export async function bingWebmaster(
       `The Bing Webmaster account behind BING_WEBMASTER_API_KEY has no verified site for ${site.origin}. Add it in Bing Webmaster Tools (it can import from Google Search Console).`,
     );
   }
-  const base = { namespace, origin: site.origin, site: siteUrl, report };
+  const base = { namespace, origin: site.origin, site: siteUrl };
 
   if (report === "queries" || report === "pages") {
     const rows = ((await bing(
@@ -204,6 +204,7 @@ export async function bingWebmaster(
     const { start, end } = window!;
     return {
       ...base,
+      report,
       start_date: start,
       end_date: end,
       note: "Bing reports these in weekly buckets, so the window's edges are a week's grain.",
@@ -228,6 +229,7 @@ export async function bingWebmaster(
       .sort((a, b) => a.date.localeCompare(b.date));
     return {
       ...base,
+      report,
       start_date: start,
       end_date: end,
       clicks: days.reduce((n, d) => n + d.clicks, 0),
@@ -241,6 +243,7 @@ export async function bingWebmaster(
       {}) as Record<string, unknown>;
     return {
       ...base,
+      report,
       url: inspectUrl,
       http_status: info.HttpStatus ?? null,
       discovered: bingTime(info.DiscoveryDate),
@@ -257,6 +260,7 @@ export async function bingWebmaster(
     >;
     return {
       ...base,
+      report,
       sitemaps: feeds.map((f) => ({
         url: f.Url ?? null,
         type: f.Type ?? null,
@@ -282,6 +286,7 @@ export async function bingWebmaster(
   }));
   return {
     ...base,
+    report,
     issues: mapped.slice(0, limit),
     total_issues: mapped.length,
     truncated: mapped.length > limit,

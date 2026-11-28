@@ -76,7 +76,7 @@ export type PortalLibrary =
       incoming: Array<{ type: string; from_ns: string; from_path: string }>;
     };
 
-// GET /portal/api/trends?weeks= -> PortalTrends (src/trends.ts, src/portal-trends.ts). Read-only; times UTC, weeks start Monday.
+// GET /portal/api/trends?weeks= -> PortalTrends (src/trends.ts). Read-only; times UTC, weeks start Monday.
 export interface TrendMinutesWeek {
   week: string; // ISO week, "2026-W41"
   start: string; // its Monday, YYYY-MM-DD

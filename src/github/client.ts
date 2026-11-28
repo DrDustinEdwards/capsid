@@ -429,12 +429,23 @@ export async function getRefSha(
   return ((await resp.json()) as { object: { sha: string } }).object.sha;
 }
 
-export async function defaultBranchSha(
+// The default branch's head commit, from the repo read and one commit read.
+export async function defaultBranchHead(
   env: Env,
   namespace: string,
-  repoSelector?: string,
-): Promise<string> {
-  const { owner, repo } = await resolveRepo(env, namespace, repoSelector);
+): Promise<{ sha: string; committed_at: string | null }> {
+  const { owner, repo } = await resolveRepo(env, namespace);
   const branch = await getDefaultBranch(env, owner, repo);
-  return getRefSha(env, owner, repo, branch);
+  const resp = await ghFetch(
+    env,
+    owner,
+    repo,
+    `/repos/${owner}/${repo}/commits/${encodeURIComponent(branch)}`,
+  );
+  if (!resp.ok) throw new Error(`commit lookup failed for ${branch} (${resp.status})`);
+  const body = (await resp.json()) as {
+    sha: string;
+    commit?: { committer?: { date?: string } | null };
+  };
+  return { sha: body.sha, committed_at: body.commit?.committer?.date ?? null };
 }

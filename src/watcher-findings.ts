@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import type { Finding } from "./watcher-detect";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { HOUR_MS } from "./time";
 
@@ -31,14 +32,6 @@ export interface FindingRow {
   updated_at: string;
 }
 
-// The part of a Finding (src/watcher-detect.ts) the memory reads.
-export interface Sighted {
-  fingerprint: string;
-  namespace: string;
-  title: string;
-  evidence?: string[];
-}
-
 export interface EvidenceEntry {
   at: string;
   lines: string[];
@@ -50,7 +43,7 @@ export interface EvidenceEntry {
 export function appendEvidence(
   fingerprint: string,
   existing: string | null,
-  f: Sighted,
+  f: Finding,
   now: Date,
 ): string {
   let list: EvidenceEntry[] = [];
@@ -113,11 +106,11 @@ export interface FindingMemory {
   // fingerprint.
   load(fingerprints: string[]): Promise<Map<string, FindingRow>>;
   /** A first row, open. False when a row already exists. */
-  insert(f: Sighted, now: Date): Promise<boolean>;
+  insert(f: Finding, now: Date): Promise<boolean>;
   /** A sighting with no state change. False when the row has left `row.state`. */
-  sight(row: FindingRow, f: Sighted, now: Date): Promise<boolean>;
+  sight(row: FindingRow, f: Finding, now: Date): Promise<boolean>;
   /** To 'open', from the state it was read in. */
-  open(row: FindingRow, f: Sighted, now: Date): Promise<boolean>;
+  open(row: FindingRow, f: Finding, now: Date): Promise<boolean>;
   /** From 'open' to 'cleared', quiet until reopenAfter(now). */
   clear(row: FindingRow, now: Date): Promise<boolean>;
 }

@@ -16,11 +16,10 @@ import {
 import { portalCookiePath } from "./portal-host";
 import { LOGOUT_HEADERS } from "@dustinedwards/site-runtime/headers";
 import { refuseCrossSite } from "@dustinedwards/site-runtime/origin";
-import { requireJson } from "@dustinedwards/site-runtime/body";
+import { readCapped, requireJson } from "@dustinedwards/site-runtime/body";
 import type { Env } from "./env";
 import { capsidStatus } from "./status";
 import { parseReposList } from "./github/client";
-import { readBoundedText } from "./signed-requests";
 import { opsFeed, OPS_RETURN_TO, PORTAL_CSRF_COOKIE, type OpsFeedData } from "./ops-feed";
 import { isoTime } from "./ops-live";
 import type { PortalActivity, PortalNamespaces, PortalPerformed } from "./ops-types/portal";
@@ -68,8 +67,8 @@ export async function gateActionRequest(request: Request, env: Env, now: Date): 
   const notJson = requireJson(request);
   if (notJson) return { ok: false, response: notJson };
 
-  const bounded = await readBoundedText(request, BODY_MAX_BYTES);
-  if (!bounded.ok)
+  const text = await readCapped(request, BODY_MAX_BYTES);
+  if (text === null)
     return {
       ok: false,
       response: new Response(null, { status: 413, headers: { "Cache-Control": "no-store" } }),
@@ -86,7 +85,7 @@ export async function gateActionRequest(request: Request, env: Env, now: Date): 
 
   let body: unknown;
   try {
-    body = JSON.parse(bounded.text);
+    body = JSON.parse(text);
   } catch (err) {
     return {
       ok: false,

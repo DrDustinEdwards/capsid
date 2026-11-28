@@ -15,9 +15,9 @@ import {
 } from "../src/portal-actions.ts";
 import { PORTAL_BUILD_LOG_PATH, PORTAL_WORKERS_BUILDS_PATH } from "../src/portal-builds.ts";
 import { PORTAL_SITE_SEARCH_PATH, PORTAL_SITE_TRAFFIC_PATH } from "../src/portal-site.ts";
-import { PORTAL_MAINTENANCE_PATH } from "../src/portal-maintenance.ts";
-import { PORTAL_CONVERGENCE_PATH } from "../src/portal-convergence.ts";
-import { PORTAL_BACKUPS_PATH } from "../src/portal-backups.ts";
+import { PORTAL_MAINTENANCE_PATH } from "../src/maintenance.ts";
+import { PORTAL_CONVERGENCE_PATH } from "../src/site-convergence.ts";
+import { PORTAL_BACKUPS_PATH } from "../src/site-backup.ts";
 import {
   PORTAL_COMPLETENESS_PATH,
   PORTAL_NOT_FOUND_PATH,
@@ -26,7 +26,7 @@ import {
 } from "../src/portal-packages.ts";
 import { PORTAL_PUSH_PATH } from "../src/push-portal.ts";
 import { PORTAL_LIBRARY_PATH } from "../src/portal-library.ts";
-import { PORTAL_TRENDS_PATH } from "../src/portal-trends.ts";
+import { PORTAL_TRENDS_PATH } from "../src/trends.ts";
 import { PORTAL_BOARD_PATH, PORTAL_PRS_PATH } from "../src/portal-board.ts";
 import { PORTAL_FIGURES_PATH } from "../src/portal-figures.ts";
 import { REPORT_PATH } from "../src/security-headers.ts";
@@ -109,12 +109,18 @@ function dispatches(): { path: string; handler: string }[] {
   // the tables as the prefix with a trailing `*` ("/portal/*").
   const prefix = /url\.pathname\.startsWith\(("[^"]+"|[A-Z_]+)\)[^\n]*?(?:\n\s*)?\breturn (\w+)\(/g;
   for (const m of body.matchAll(prefix)) found.push({ path: `${resolve(m[1])}*`, handler: m[2] });
+  // The Portal's route table: one `[`METHOD ${PATH}`]: handler` entry per route.
+  const entry = /\[`(?:GET|POST) \$\{([A-Z_]+)\}`\]: (\w+),/g;
+  const table = [...body.matchAll(entry)];
+  assert.ok(table.length > 0, "parsed no entry out of PORTAL_ROUTES");
+  for (const m of table) found.push({ path: resolve(m[1]), handler: m[2] });
   // A match written any other way (startsWith, a regex, a switch) would be missed by
   // the pattern above, so every mention of the pathname must be one the pattern read.
-  const mentions = body.match(/pathname/g)?.length ?? 0;
+  // The table's one lookup reads the pathname once for all its entries.
+  const mentions = (body.match(/pathname/g)?.length ?? 0) - 1;
   assert.equal(
     mentions,
-    found.length,
+    found.length - table.length,
     `defaultHandler reads url.pathname ${mentions} times and this test parsed ${found.length} dispatch lines`,
   );
   return found;

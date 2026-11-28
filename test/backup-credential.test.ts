@@ -7,7 +7,7 @@ import {
   deriveBackupCredentialKey,
   mintBackupCredential,
   parseBackupCredentialRequest,
-  verifyBackupCredentialRequest,
+  verifyBackupSignature,
 } from "../src/signed-requests.ts";
 import {
   OFFACCOUNT_AUDIT_SOURCES,
@@ -27,11 +27,7 @@ test("a stale timestamp is refused in both directions", async () => {
   const { createHmac } = await import("node:crypto");
   for (const timestamp of ["2026-09-07T04:00:00Z", "2026-09-07T08:00:00Z"]) {
     const sig = createHmac("sha256", key).update(`${timestamp}.${body}`).digest("hex");
-    const verdict = await verifyBackupCredentialRequest(
-      env,
-      { timestamp, signature: sig, body },
-      now,
-    );
+    const verdict = await verifyBackupSignature(env, { timestamp, signature: sig, body }, now);
     assert.equal(
       verdict.ok,
       false,

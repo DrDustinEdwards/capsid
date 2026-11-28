@@ -1,16 +1,26 @@
 import type { Env } from "./env";
+import { jsonResponse } from "@dustinedwards/site-runtime/http";
+import { behindGate } from "./portal-auth";
 import type { FetchLike } from "./http";
+import { mapLimit } from "./map-limit";
+import { isoTime } from "./ops-live";
 import { healthUrl, readSiteConfig } from "./ops-sites";
+import { readSnapshot } from "./ops-snapshot";
+import type { ResourcesDoc } from "./ops-types/feed";
 import type { OpsSiteConfig, SiteOperator } from "./ops-types/sites";
-import type { ConvergenceCheck, ConvergenceSite } from "./ops-types/views";
+import type {
+  ConvergenceCheck,
+  ConvergenceSite,
+  PortalConvergence,
+  SecretPresence,
+} from "./ops-types/views";
 import { REPAIR_AUDIT_ACTION } from "./site-repair";
 import { callOperator, tokenSet, toolRefusal } from "./site-operator";
-import { readStoredSecrets } from "./secret-presence";
 import { clip, readHealth } from "./site-watch";
-// THE CONVERGENCE VIEW per site that opted in, what its own operator API says (sync_status: the
-// repository count against D1, the search index and the Ask index, and any named divergence) beside
-// what its health route says per content type, each failing check with the repair it maps to and
-// whether Capsid may run it, and the site Worker's secrets by name, set or not.
+import { readResources } from "./system-facts-store";
+
+// Per site that opted in: what its operator API says (sync_status) beside what its health route says,
+// each failing check with the repair it maps to, and the site Worker's secrets by name, set or not.
 
 const STATUS_FIELDS_MAX = 40;
 const RECENT_REPAIRS = 5;
@@ -76,12 +86,56 @@ export function statusFields(data: unknown): Array<{ key: string; value: string 
   return out;
 }
 
-/** One site's view. */
+/** Each expected name, set or not, then any name the Worker has that nobody expected. */
+export function secretPresence(
+  expected: readonly string[],
+  listed: readonly string[],
+): SecretPresence[] {
+  const have = new Set(listed);
+  const want = new Set(expected);
+  return [
+    ...expected.map((name) => ({ name, set: have.has(name), expected: true })),
+    ...[...have]
+      .filter((name) => !want.has(name))
+      .sort()
+      .map((name) => ({ name, set: true, expected: false })),
+  ];
+}
+
+// From the nightly resources document, which holds every Worker's secret names. The script is the
+// site row's, or the one the watcher's last Cloudflare read resolved.
+function secretsOf(
+  expected: readonly string[],
+  script: string | null,
+  resources: ResourcesDoc | null,
+): NonNullable<ConvergenceSite["secrets"]> {
+  const none = (reason: string) => ({ state: "none" as const, script, rows: [], reason });
+  const error = (reason: string) => ({ state: "error" as const, script, rows: [], reason });
+  if (expected.length === 0) return none("the configuration names no secrets to check");
+  if (!resources) return none("the nightly versions and secrets build has not run yet");
+  if (!script)
+    return error(
+      "the Worker script is not known: name it on the site's row, or let the Cloudflare read resolve it",
+    );
+  const worker = resources.workers.find((w) => w.script === script);
+  if (!worker) return error(`the account's Workers list of ${resources.read_at} has no ${script}`);
+  if (worker.error) return error(worker.error);
+  return {
+    state: "ok",
+    script,
+    rows: secretPresence(expected, worker.secrets),
+    reason: null,
+    read_at: resources.read_at,
+  };
+}
+
 async function readSiteConvergence(
   env: Env,
   site: OpsSiteConfig,
   fetchImpl: FetchLike,
   now: Date,
+  script: string | null,
+  resources: ResourcesDoc | null,
 ): Promise<ConvergenceSite> {
   const base = {
     namespace: site.namespace,
@@ -129,22 +183,7 @@ async function readSiteConvergence(
         error: h.error,
       };
 
-  const stored = await readStoredSecrets(env, site.namespace);
-  const secrets: ConvergenceSite["secrets"] =
-    operator.secrets.length === 0
-      ? {
-          state: "none",
-          script: null,
-          rows: [],
-          reason: "the configuration names no secrets to check",
-        }
-      : (stored ?? {
-          state: "none",
-          script: null,
-          rows: [],
-          reason:
-            "the watcher has not read this Worker's secret names yet; it does on its next pass",
-        });
+  const secrets = secretsOf(operator.secrets, script, resources);
 
   const { results } = await env.DB.prepare(
     "SELECT actor, params, at FROM audit_log WHERE action = ?1 AND namespace = ?2 ORDER BY id DESC LIMIT ?3",
@@ -159,8 +198,7 @@ async function readSiteConvergence(
       p = {};
     }
     return {
-      // audit_log.at is SQLite's "YYYY-MM-DD HH:MM:SS" in UTC.
-      at: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(r.at) ? `${r.at.replace(" ", "T")}Z` : r.at,
+      at: isoTime(r.at),
       actor: r.actor,
       tool: typeof p.tool === "string" ? p.tool : "?",
       via: typeof p.via === "string" ? p.via : null,
@@ -187,7 +225,7 @@ async function readSiteConvergence(
 }
 
 /** Every site that opted in, or has a stored configuration it cannot use. */
-export async function readConvergence(
+async function readConvergence(
   env: Env,
   fetchImpl: FetchLike,
   now: Date,
@@ -195,7 +233,32 @@ export async function readConvergence(
   const config = (await readSiteConfig(env.DB)).filter(
     (c) => c.origin && (c.operator || c.operator_problem),
   );
-  const out: ConvergenceSite[] = [];
-  for (const site of config) out.push(await readSiteConvergence(env, site, fetchImpl, now));
-  return out;
+  const [snapshot, resources] = await Promise.all([readSnapshot(env), readResources(env)]);
+  const resolved = (namespace: string) => {
+    const cf = snapshot?.sites.find((s) => s.namespace === namespace)?.cloudflare;
+    return cf?.state === "ok" ? cf.script : null;
+  };
+  return mapLimit(config, 4, (site) =>
+    readSiteConvergence(
+      env,
+      site,
+      fetchImpl,
+      now,
+      site.script ?? resolved(site.namespace),
+      resources,
+    ),
+  );
 }
+
+export const PORTAL_CONVERGENCE_PATH = "/portal/api/convergence";
+
+/** GET /portal/api/convergence: every opted-in site's convergence, read now. */
+export const handlePortalConvergence = behindGate(
+  async (_request, env, now, _user, fetchImpl: typeof fetch = fetch) => {
+    const body: PortalConvergence = {
+      generated: now.toISOString(),
+      sites: await readConvergence(env, fetchImpl, now),
+    };
+    return jsonResponse(body);
+  },
+);

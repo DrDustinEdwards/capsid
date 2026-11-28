@@ -17,7 +17,7 @@ import worker from "../src/index";
 import type { Env } from "../src/env";
 import type { PortalMaintenance } from "../src/ops-types/views";
 import { portalSessionCookie } from "../src/portal-auth";
-import { PORTAL_MAINTENANCE_PATH } from "../src/portal-maintenance";
+import { PORTAL_MAINTENANCE_PATH } from "../src/maintenance";
 import { gatherModelDriftItems } from "../src/model-drift";
 import type { SystemModel } from "../src/system-model";
 import { gatherRuleDocItems, RULE_DOC_CAP_BYTES } from "../src/rule-docs";

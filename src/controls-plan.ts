@@ -1,7 +1,13 @@
 import { adminAgentForEmail } from "./agents";
 import { archivedAgentByName } from "./agents-archive";
 import { parseScopes, SCOPE_FLAGS } from "./agents-schema";
-import { type Surface, clickAuditAction, deleteOptionsFrom } from "./controls-base";
+import {
+  type Plan,
+  refused,
+  type Surface,
+  clickAuditAction,
+  deleteOptionsFrom,
+} from "./controls-base";
 import {
   ALREADY_REGISTERED,
   namespaceNameRefusal,
@@ -12,20 +18,15 @@ import {
   updateRepos,
 } from "./namespace-admin";
 import { deleteRefusals, planFingerprint, readDeletePlan, summarize } from "./namespace-delete";
-import { type Plan, refused } from "./controls-plan-base";
 import { planSiteAction } from "./controls-plan-sites";
 import type { Env } from "./env";
 import { resolveRepo } from "./github/client";
 import type { PortalAction } from "./ops-types/portal";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
-// A control's preview (src/controls.ts is the core): reads the current state, writes nothing, and
-// returns what will change and the audit rows it will write.
 
-/**
- * What the action will change, read from the state now. Reads only: no D1 write and no KV put,
- * which test/portal-actions.test.ts asserts for every action.
- */
+// A control's preview: what the action will change and the audit rows it will write, read from the
+// state now. Reads only: no D1 write and no KV put.
 export async function planAction(
   env: Env,
   email: string,
@@ -91,17 +92,6 @@ export async function planAction(
         bind: { plan: planFingerprint(plan) },
       };
     }
-    case "site_key_rotate":
-    case "site_add":
-    case "site_edit":
-    case "site_remove":
-    case "package_add":
-    case "package_edit":
-    case "package_remove":
-    case "site_repair":
-    case "site_backup":
-    case "run_job":
-      return planSiteAction(env, action, p, actor, click);
     case "pr_close": {
       if (!p.namespace)
         return refused("pr_close needs the namespace whose repo holds the pull request.");
@@ -177,5 +167,7 @@ export async function planAction(
         audit: [`agent-activated by ${actor}`, click],
       };
     }
+    default:
+      return planSiteAction(env, action, p, actor, click);
   }
 }

@@ -1,10 +1,13 @@
 import { mapLimit } from "./map-limit";
 import { DEPLOY_ROSTER, readDeployOutcomes, deployFindings } from "./deploy-outcomes";
-import { defaultBranchSha } from "./github/client";
+import { defaultBranchHead } from "./github/client";
 import { ciStatus } from "./github/actions";
 import { listRepoTree } from "./github/contents";
 import { healthReport } from "./health";
-import { logEvent } from "@dustinedwards/site-runtime/log";
+import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
+import type { Env } from "./env";
+import type { Observed } from "./watcher";
+import type { WatcherCheck } from "./watcher-checks";
 import { OFFACCOUNT_REPORT_KEY, OFFACCOUNT_SITES, OFFACCOUNT_SOURCES } from "./offaccount";
 import { readResources } from "./system-facts-store";
 import { APP_ROSTER } from "./roster";
@@ -15,6 +18,7 @@ import {
   healthFindings,
   type CiRun,
   ciFindings,
+  type Finding,
 } from "./watcher-detect";
 import {
   BACKUPS_REPO_LABEL,
@@ -25,10 +29,35 @@ import {
   offaccountCoverageFindings,
   parseDumpStamp,
 } from "./watcher-offaccount";
-import { attempt, READ_CONCURRENCY, type Pass } from "./watcher-gather-base";
 
 // The first phase of the watcher's reads (src/watcher-gather.ts): Capsid's own health and status, the
 // off-account copy, the roster's CI and deploys, and stale canon. Returns the health report the site probes use.
+
+// How many reads of one roster run together: the pass waits on GitHub and Cloudflare.
+export const READ_CONCURRENCY = 6;
+
+export async function attempt<T>(what: string, fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch (err) {
+    logEvent(
+      "WATCHER_READ_FAILED",
+      { message: `WATCHER_READ_FAILED ${what}: ${errorMessage(err)}` },
+      { level: "error" },
+    );
+    return null;
+  }
+}
+
+/** One pass: the findings, the checks that ran and what was observed, filled in by each phase. */
+export type Pass = {
+  env: Env;
+  now: Date;
+  fetchImpl: typeof fetch;
+  out: Finding[];
+  ran: Set<WatcherCheck>;
+  observed: Observed;
+};
 
 // A run id as an ISO time, or null for none or a name that is not a run id.
 const dumpTime = (run: string | null): string | null =>
@@ -51,7 +80,8 @@ export async function gatherPlatform({ env, now, out, ran, observed }: Pass) {
   observed.health = health;
   if (health) {
     ran.add("health");
-    const head = await attempt("master head", () => defaultBranchSha(env, "capsid"));
+    const head =
+      (await attempt("master head", () => defaultBranchHead(env, "capsid")))?.sha ?? null;
     // Master head's own CI run, read only when the deployed sha differs. A deploy
     // still in flight leaves the check un-judged this pass: nothing is posted and an
     // open drift finding is not cleared on it.

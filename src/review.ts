@@ -14,6 +14,7 @@ import {
   type Verdict,
 } from "./review-answer";
 import { ghFetch } from "./github/client";
+import { readPrFiles, type PrFileRow } from "./github/pr-files";
 import { bearerToken } from "@dustinedwards/site-runtime/agent-keys";
 import { textResponse } from "@dustinedwards/site-runtime/http";
 import { auditStatement } from "./store-guards";
@@ -53,7 +54,6 @@ const RENOVATE = /^renovate(\[bot\])?$/i;
 const CACHE_TTL_S = 14 * 24 * 3600;
 // The diff the model reads, at most. About 75,000 tokens, under a cent of input.
 const MAX_DIFF_CHARS = 300_000;
-const MAX_FILES = 300;
 const MAX_CONTEXT_CHARS = 20_000;
 // The model's deadline. A reasoning model on a large diff can take minutes; the workflow
 // waits up to ten, and a run that runs out is recorded as an error and asked again next push.
@@ -99,15 +99,8 @@ export function skippable(path: string): boolean {
   );
 }
 
-interface ChangedFile {
-  filename: string;
-  previous_filename?: string;
-  status?: string;
-  patch?: string;
-}
-
 /** Whether a pull request's files are worth a review, and why. A rename is judged under both names. */
-export function reviewScope(files: readonly ChangedFile[]): { review: boolean; reasons: string[] } {
+export function reviewScope(files: readonly PrFileRow[]): { review: boolean; reasons: string[] } {
   if (files.length === 0) return { review: false, reasons: ["no changed files were read"] };
   const reviewed = files
     .flatMap((f) => (f.previous_filename ? [f.previous_filename, f.filename] : [f.filename]))
@@ -164,21 +157,17 @@ interface Pull {
   author: string;
 }
 
-async function ghJson<T>(env: Env, who: ReviewCaller, path: string): Promise<T> {
-  return (await githubJson(
-    (p) => ghFetch(env, who.owner, who.repo, p),
-    `/repos/${who.owner}/${who.repo}${path}`,
-  )) as T;
-}
-
 async function readPull(env: Env, who: ReviewCaller): Promise<Pull> {
-  const p = await ghJson<{
+  const p = (await githubJson(
+    (path) => ghFetch(env, who.owner, who.repo, path),
+    `/repos/${who.owner}/${who.repo}/pulls/${who.pr}`,
+  )) as {
     title?: string;
     body?: string | null;
     head?: { sha?: string };
     base?: { sha?: string };
     user?: { login?: string };
-  }>(env, who, `/pulls/${who.pr}`);
+  };
   return {
     title: p.title ?? "",
     body: p.body ?? "",
@@ -186,20 +175,6 @@ async function readPull(env: Env, who: ReviewCaller): Promise<Pull> {
     base: p.base?.sha ?? "",
     author: p.user?.login ?? "",
   };
-}
-
-async function readFiles(env: Env, who: ReviewCaller): Promise<ChangedFile[]> {
-  const files: ChangedFile[] = [];
-  for (let page = 1; files.length < MAX_FILES; page++) {
-    const batch = await ghJson<ChangedFile[]>(
-      env,
-      who,
-      `/pulls/${who.pr}/files?per_page=100&page=${page}`,
-    );
-    files.push(...batch);
-    if (batch.length < 100) break;
-  }
-  return files.slice(0, MAX_FILES);
 }
 
 // CLAUDE.md as it stands at the base. Missing is not an error: not every repository has one.
@@ -218,9 +193,8 @@ async function readRules(env: Env, who: ReviewCaller, base: string): Promise<str
 
 // The diff as the model reads it: each file's patch under its name, lockfiles left out, cut at the
 // cap with a line that says so.
-function diffText(files: readonly ChangedFile[]): string {
-  let out =
-    files.length >= MAX_FILES ? `[only the first ${MAX_FILES} changed files were read]\n` : "";
+function diffText(files: readonly PrFileRow[]): string {
+  let out = "";
   for (const f of files) {
     if (LOCKFILE.test(f.filename)) {
       out += `--- ${f.filename} (${f.status ?? "modified"}; a lockfile, not shown)\n`;
@@ -314,7 +288,8 @@ async function reviewPull(
     result = { status: "skipped", reasons: ["a Renovate pull request"], head_sha: pull.head };
   } else {
     try {
-      const files = await readFiles(env, who);
+      const { rows: files, problem } = await readPrFiles(env, who.owner, who.repo, who.pr);
+      if (problem) throw new Error(`the changed files were not read whole: ${problem}`);
       const scope = reviewScope(files);
       if (!scope.review) {
         result = { status: "skipped", reasons: scope.reasons, head_sha: pull.head };

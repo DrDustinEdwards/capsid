@@ -19,8 +19,7 @@ import { textResponse } from "@dustinedwards/site-runtime/http";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 
 // The signed endpoints that are not MCP: the backup credential mint and the Amazon copy's report.
-// Each is HMAC over timestamp and body, refused
-// outside a time window and replay-protected by a jti the database claims.
+// Each is HMAC over timestamp and body, refused outside a time window, with a jti the database claims.
 
 // Signed with a backup-specific key derived under its own context, so the copy job's
 // key opens read access to backups/json/ on a pinned site's backup bucket
@@ -37,24 +36,12 @@ const SIGNATURE_MAX_AGE_MS = 30 * MINUTE_MS;
 // of headroom and still refuses a body that is trying to be something else.
 export const MAX_REPORT_BYTES = 16_384;
 
-// Reads a body from the stream and aborts once it exceeds `max` bytes, so an
-// oversized body is refused before it is fully in memory or reaches the HMAC.
-// request.text() would buffer it all first.
-export async function readBoundedText(
-  request: { body: ReadableStream<Uint8Array> | null },
-  max: number,
-): Promise<{ ok: true; text: string } | { ok: false }> {
-  // The family's one capped reader (site-runtime ./body): counted as it arrives, null over the ceiling.
-  const text = await readCapped(request, max);
-  return text === null ? { ok: false } : { ok: true, text };
-}
-
 // Claims a request's nonce, or refuses it. The database decides, not the code.
 export async function claimJti(
   db: D1Database,
   scope: string,
   jti: string,
-): Promise<{ ok: true } | { ok: false; status: number; refusal: string }> {
+): Promise<{ ok: true } | Refusal> {
   try {
     const { results } = await db
       .prepare(
@@ -85,45 +72,36 @@ export async function deriveBackupCredentialKey(rootSecret: string): Promise<str
   return hmacSha256Hex(rootSecret, "capsid-backup-credential:v1");
 }
 
-// Timestamp and body joined by a dot. The timestamp is inside the signature, or an
-// attacker could rewrite it to defeat the age check.
-function signaturePayload(timestamp: string, body: string): string {
-  return `${timestamp}.${body}`;
-}
+type Refusal = { ok: false; status: number; refusal: string };
 
-type HmacFail = { ok: false; status: number; refusal: string };
-
-async function verifyHmac(
+// An HMAC over `timestamp.body` (the timestamp inside the signature, or it could be rewritten past the
+// age check) with the backup key, inside the window both ways, compared timing-safe.
+export async function verifyBackupSignature(
   env: Pick<Env, "IMPROVE_SCORE_SECRET">,
   signed: { timestamp: string; signature: string; body: string },
   now: Date,
-  opts: {
-    deriveKey: (root: string) => Promise<string>;
-    missingSecret: string;
-    badSig: string;
-  },
-): Promise<{ ok: true } | HmacFail> {
-  if (!env.IMPROVE_SCORE_SECRET) {
-    return { ok: false, status: 503, refusal: opts.missingSecret };
-  }
+): Promise<{ ok: true } | Refusal> {
+  if (!env.IMPROVE_SCORE_SECRET)
+    return {
+      ok: false,
+      status: 503,
+      refusal: "backup credentials are not configured: IMPROVE_SCORE_SECRET is unset",
+    };
   const at = Date.parse(signed.timestamp);
   if (Number.isNaN(at))
     return { ok: false, status: 400, refusal: "missing or unparseable timestamp header" };
   const age = now.getTime() - at;
-  // Both directions: a future timestamp is as much a replay handle as a past one. The
-  // tolerance is sized for a few minutes of clock skew.
-  if (age > SIGNATURE_MAX_AGE_MS || age < -SIGNATURE_MAX_AGE_MS) {
+  // A future timestamp is as much a replay handle as a past one; the window allows clock skew.
+  if (Math.abs(age) > SIGNATURE_MAX_AGE_MS)
     return {
       ok: false,
       status: 401,
       refusal: `request timestamp is ${Math.round(age / 1000)}s from now, outside the accepted window`,
     };
-  }
-  const key = await opts.deriveKey(env.IMPROVE_SCORE_SECRET);
-  const expected = await hmacSha256Hex(key, signaturePayload(signed.timestamp, signed.body));
-  if (!(await safeEqual(signed.signature.trim().toLowerCase(), expected))) {
-    return { ok: false, status: 401, refusal: opts.badSig };
-  }
+  const key = await deriveBackupCredentialKey(env.IMPROVE_SCORE_SECRET);
+  const expected = await hmacSha256Hex(key, `${signed.timestamp}.${signed.body}`);
+  if (!(await safeEqual(signed.signature.trim().toLowerCase(), expected)))
+    return { ok: false, status: 401, refusal: "backup credential signature does not verify" };
   return { ok: true };
 }
 
@@ -298,48 +276,30 @@ export function parseBackupCredentialRequest(
   return { ok: true, jti: jti.jti, site };
 }
 
-// Verified in a window both directions, with a timing-safe compare, refusing on anything
-// missing, against the backup-specific key, so this key opens nothing else.
-export async function verifyBackupCredentialRequest(
-  env: Pick<Env, "IMPROVE_SCORE_SECRET">,
-  signed: { timestamp: string; signature: string; body: string },
-  now: Date,
-): Promise<{ ok: true } | { ok: false; status: number; refusal: string }> {
-  return verifyHmac(env, signed, now, {
-    deriveKey: deriveBackupCredentialKey,
-    missingSecret: "backup credentials are not configured: IMPROVE_SCORE_SECRET is unset",
-    badSig: "backup credential signature does not verify",
-  });
-}
-
-type Verify = (
-  signed: { timestamp: string; signature: string; body: string },
-  now: Date,
-) => Promise<{ ok: true } | HmacFail>;
-
-// The shared front of the HMAC-signed endpoints (the backup pair in src/routes.ts): a bounded body,
-// the signature over the X-Backup-* header pair, then the parse, then the jti. The jti is spent only once the body is known good.
+// The front of both backup endpoints (src/routes.ts): a bounded body, the signature over the X-Backup-*
+// header pair, the parse, then the jti, spent only once the body is known good.
 export async function signedRequestBody<T extends { jti: string }>(
   request: Request,
+  env: Env,
   opts: {
-    verify: Verify;
-    db: D1Database;
     scope: string;
     event: string;
     parse: (body: string) => ({ ok: true } & T) | { ok: false; refusal: string };
   },
 ): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
-  const bounded = await readBoundedText(request, MAX_REPORT_BYTES);
-  if (!bounded.ok)
+  // Counted as it arrives, so an oversized body is refused before it is in memory or reaches the HMAC.
+  const body = await readCapped(request, MAX_REPORT_BYTES);
+  if (body === null)
     return {
       ok: false,
       response: textResponse(`request too large: exceeds ${MAX_REPORT_BYTES} bytes`, 413),
     };
-  const verdict = await opts.verify(
+  const verdict = await verifyBackupSignature(
+    env,
     {
       timestamp: request.headers.get("X-Backup-Timestamp") ?? "",
       signature: request.headers.get("X-Backup-Signature") ?? "",
-      body: bounded.text,
+      body,
     },
     new Date(),
   );
@@ -347,9 +307,9 @@ export async function signedRequestBody<T extends { jti: string }>(
     logEvent(opts.event, { message: `${opts.event} ${verdict.refusal}` }, { level: "error" });
     return { ok: false, response: textResponse(verdict.refusal, verdict.status) };
   }
-  const parsed = opts.parse(bounded.text);
+  const parsed = opts.parse(body);
   if (!parsed.ok) return { ok: false, response: textResponse(parsed.refusal, 400) };
-  const claim = await claimJti(opts.db, opts.scope, parsed.jti);
+  const claim = await claimJti(env.DB, opts.scope, parsed.jti);
   if (!claim.ok) return { ok: false, response: textResponse(claim.refusal, claim.status) };
   return { ok: true, value: parsed };
 }
