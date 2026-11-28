@@ -72,18 +72,6 @@ A rule document is one sessions follow as rules: every namespace's `core.md` (ca
 - **A stale name** is a `capsid_*` name not in `TOOL_GRANTS`, or an action its tool does not take, in a backtick span or a call.
 - The lint report's `rule_doc_caps` and `stale_tool_names` checks and the daily maintenance pass's `rule-doc` rule list what is already wrong.
 
-## Deleting a namespace
-
-`capsid_admin_manage_namespaces`, admin only, in two calls. `delete_preview` writes nothing: it counts everything that names the namespace and returns a verdict and, when nothing refuses, a token bound to the namespace, `cascade`, `allow_policy_paths`, the counts and the caller, valid for five minutes. `delete_perform` takes the same arguments and the token, reads the counts again, refuses if any moved, and commits one batch whose first statement aborts unless the store still matches the plan.
-
-It refuses, whatever `cascade` says, while any live agent names the namespace in its scopes (revoke it, or `update_scopes` to drop the namespace) and while the namespace is on the roster (`ROSTER` in `src/roster.ts`). It also refuses while live documents exist and `cascade` is not true, and while the namespace holds policy documents (under `policy/`) and `allow_policy_paths` is not true; that flag needs `can_touch_protected`, as on a document delete, and covers only policy documents.
-
-The batch deletes every live document (every path outside `archive/`), each snapshotted to `document_versions` first and removed by the same path helper a document delete uses, which takes every edge touching it; the `ops_sites` row; and the `namespaces` row. One audit row, `namespace-delete`, holds the counts, the deleted paths, the removed edges and the two rows whole.
-
-D1 caps a batch at 100 statements: five fixed plus two per document. A namespace with more than 47 live documents is refused at preview and perform, never half deleted; delete or move documents first.
-
-It keeps history: archived documents and the edges between them, `document_versions`, `audit_log`, revoked agents and the nightly backups. Kept archived documents still carry the deleted name: reads return them under it, writes refuse until the name is registered again, and registering it brings them back into scope.
-
 ## The consolidation loop
 
 Raw material accumulates; the loop compiles it. The server orchestrates and does no reasoning; the driving client does that with the ordinary read and write tools.

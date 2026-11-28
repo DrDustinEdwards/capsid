@@ -19,7 +19,6 @@ export const PORTAL_ACTIONS = [
   "run_job",
   "namespace_add",
   "namespace_edit",
-  "namespace_remove",
   "site_key_rotate",
 ] as const;
 export type PortalAction = (typeof PORTAL_ACTIONS)[number];

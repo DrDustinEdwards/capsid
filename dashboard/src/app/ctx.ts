@@ -113,7 +113,6 @@ const PERFORM_LABEL: Record<ConfirmAction, string | ((p: Record<string, string>)
   site_backup: (p) => (p.namespace ? `Back up ${p.namespace} now` : "Back up every site now"),
   namespace_add: "Add project",
   namespace_edit: "Save changes",
-  namespace_remove: "Delete project",
   site_key_rotate: "Rotate key",
 };
 
@@ -126,7 +125,6 @@ export const ONE_WAY: ReadonlySet<PortalAction> = new Set<PortalAction>([
   "revoke_agent",
   "site_remove",
   "package_remove",
-  "namespace_remove",
   "site_key_rotate",
 ]);
 
@@ -134,7 +132,6 @@ export const DESTRUCTIVE: ReadonlySet<PortalAction> = new Set<PortalAction>([
   "revoke_agent",
   "site_remove",
   "package_remove",
-  "namespace_remove",
 ]);
 
 export const AppCtx = createContext<Ctx | null>(null);
@@ -178,7 +175,11 @@ export function parseRoute(path: string): Route {
   }
   const type = segs[i] as DrawerType | undefined;
   const id = segs[i + 1];
-  return { view, site, drawer: type && DRAWER_TYPES.includes(type) && id ? { type, id } : null };
+  return {
+    view,
+    site,
+    drawer: type && DRAWER_TYPES.includes(type) && id ? { type, id } : null,
+  };
 }
 
 export function placePath(id: string): string {

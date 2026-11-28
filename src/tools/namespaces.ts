@@ -1,14 +1,11 @@
 import { action } from "./tool";
-import { z } from "zod";
-import { POLICY_OVERRIDE_FLAGS } from "../scope";
-import { performNamespaceDelete, previewNamespaceDelete } from "../namespace-delete-perform";
 import { registerNamespace, registerRepos, updateNamespace, updateRepos } from "../namespace-admin";
 import { driverMintInstruction } from "../agents-schema";
-import { bounded, MAX_CONFIRM_TOKEN, MAX_REPO_SELECTOR, MAX_REPOS_JSON, nsName } from "../limits";
+import { bounded, MAX_REPO_SELECTOR, MAX_REPOS_JSON, nsName } from "../limits";
 import { ok, fail, type ToolCtx } from "./docs";
 
 export function namespaceActions(ctx: ToolCtx) {
-  const { env, db, actor } = ctx;
+  const { db, actor } = ctx;
 
   return {
     namespaces: action({}, async () => {
@@ -78,41 +75,5 @@ export function namespaceActions(ctx: ToolCtx) {
         });
       },
     ),
-    // Preview counts everything naming the namespace and signs a token; perform re-plans and commits
-    // one guarded batch.
-    delete_preview: deleteNamespace(false),
-    delete_perform: deleteNamespace(true),
   };
-
-  function deleteNamespace(perform: boolean) {
-    return action(
-      {
-        namespace: nsName,
-        cascade: z.boolean().optional(),
-        allow_policy_paths: z.boolean().optional(),
-        token: bounded(MAX_CONFIRM_TOKEN).optional(),
-      },
-      async ({ namespace, cascade, allow_policy_paths, token }) => {
-        const ns = namespace.trim();
-        if (!ns) return fail("namespace is required");
-        const opts = { cascade: cascade === true, allowPolicyPaths: allow_policy_paths === true };
-        // The policy override is scoped as it is on a document delete: the flag is the
-        // permission, the argument only the caller's intent.
-        if (opts.allowPolicyPaths) {
-          const overrideRefusal = ctx.scope({
-            tool: "capsid_admin_manage_namespaces",
-            action: "delete_perform",
-            namespace: ns,
-            flags: POLICY_OVERRIDE_FLAGS,
-          });
-          if (overrideRefusal) return fail(overrideRefusal);
-        }
-        const now = new Date();
-        const answer = perform
-          ? await performNamespaceDelete(env, actor, ns, opts, token, now)
-          : await previewNamespaceDelete(env, actor, ns, opts, now);
-        return answer.ok ? ok(answer.data) : fail(answer.refusal);
-      },
-    );
-  }
 }

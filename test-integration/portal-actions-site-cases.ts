@@ -84,7 +84,10 @@ export const SITE_CASES: Record<string, Case> = {
       };
     },
     after: async () =>
-      expect(await packageRow("sample-pkg")).toMatchObject({ formerly: "sample-old", revision: 2 }),
+      expect(await packageRow("sample-pkg")).toMatchObject({
+        formerly: "sample-old",
+        revision: 2,
+      }),
   },
   package_remove: {
     params: async () => {
@@ -94,7 +97,10 @@ export const SITE_CASES: Record<string, Case> = {
     after: async () => expect(await packageRow("sample-pkg")).toBeNull(),
   },
   namespace_add: {
-    params: async () => ({ namespace: "sample-added", repo: "example/sample-added" }),
+    params: async () => ({
+      namespace: "sample-added",
+      repo: "example/sample-added",
+    }),
     after: async () => {
       const row = await env.DB.prepare(
         "SELECT repos FROM namespaces WHERE namespace = 'sample-added'",
@@ -122,31 +128,6 @@ export const SITE_CASES: Record<string, Case> = {
       expect(JSON.parse(JSON.parse(audit?.params ?? "{}").old)).toEqual([
         { repo: "example/sample", label: "primary" },
       ]);
-    },
-  },
-  namespace_remove: {
-    params: async () => {
-      await env.DB.prepare("INSERT INTO namespaces (namespace, repos) VALUES ('sample-gone', ?1)")
-        .bind(JSON.stringify([{ repo: "example/sample-gone", label: "primary" }]))
-        .run();
-      await env.DB.prepare(
-        "INSERT INTO documents (namespace, path, title, body) VALUES ('sample-gone', 'notes.md', 'Notes', 'lorem')",
-      ).run();
-      return { namespace: "sample-gone", cascade: "true" };
-    },
-    after: async () => {
-      expect(
-        await env.DB.prepare(
-          "SELECT namespace FROM namespaces WHERE namespace = 'sample-gone'",
-        ).first(),
-      ).toBeNull();
-      expect(
-        await env.DB.prepare("SELECT path FROM documents WHERE namespace = 'sample-gone'").first(),
-      ).toBeNull();
-      const kept = await env.DB.prepare(
-        "SELECT body FROM document_versions WHERE namespace = 'sample-gone' AND path = 'notes.md'",
-      ).first<{ body: string }>();
-      expect(kept?.body, "the document was not snapshotted before it went").toBe("lorem");
     },
   },
   site_key_rotate: {

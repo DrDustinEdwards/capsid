@@ -1,13 +1,7 @@
 import { adminAgentForEmail } from "./agents";
 import { archivedAgentByName } from "./agents-archive";
 import { parseScopes, SCOPE_FLAGS } from "./agents-schema";
-import {
-  type Plan,
-  refused,
-  type Surface,
-  clickAuditAction,
-  deleteOptionsFrom,
-} from "./controls-base";
+import { type Plan, refused, type Surface, clickAuditAction } from "./controls-base";
 import {
   ALREADY_REGISTERED,
   namespaceNameRefusal,
@@ -17,7 +11,6 @@ import {
   reposDigest,
   updateRepos,
 } from "./namespace-admin";
-import { deleteRefusals, planFingerprint, readDeletePlan, summarize } from "./namespace-delete";
 import { planSiteAction } from "./controls-plan-sites";
 import type { Env } from "./env";
 import { resolveRepo } from "./github/client";
@@ -71,25 +64,6 @@ export async function planAction(
         ],
         audit: [`update_namespace by ${actor}`, click],
         bind: { from: await reposDigest(previous) },
-      };
-    }
-    case "namespace_remove": {
-      const bad = namespaceNameRefusal(p.namespace);
-      if (bad) return refused(bad);
-      const options = deleteOptionsFrom(p);
-      if (!options.ok) return refused(options.refusal);
-      const plan = await readDeletePlan(env.DB, p.namespace);
-      const refusals = deleteRefusals(plan, options.opts);
-      if (refusals.length) return refused(refusals.join(" "));
-      const { will_delete, will_keep } = summarize(plan);
-      return {
-        ok: true,
-        changes: [
-          ...will_delete.map((line) => `Deleted: ${line}.`),
-          ...will_keep.map((line) => `Kept: ${line}.`),
-        ],
-        audit: [`namespace-delete by ${actor}`, click],
-        bind: { plan: planFingerprint(plan) },
       };
     }
     case "pr_close": {

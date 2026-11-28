@@ -129,7 +129,7 @@ Capsid serves 15 tools over two MCP servers. The count is derived from `TOOL_GRA
 | Tool                             | Grant      | Function                                                                          |
 | -------------------------------- | ---------- | --------------------------------------------------------------------------------- |
 | `capsid_admin_whats_next`        | admin read | Items awaiting the owner across every namespace.                                  |
-| `capsid_admin_manage_namespaces` | admin      | Register, remap or delete a namespace.                                            |
+| `capsid_admin_manage_namespaces` | admin      | Register or remap a namespace.                                                    |
 | `capsid_admin_manage_agents`     | admin      | Mint, revoke and re-scope agent credentials.                                      |
 | `capsid_admin_read_ops`          | admin read | Watcher state, Cloudflare Access and Email Routing configuration, Workers Builds. |
 | `capsid_admin_run_controls`      | admin      | Preview and perform administrative controls with a single-use token.              |

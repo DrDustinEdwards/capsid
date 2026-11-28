@@ -4,7 +4,6 @@ import {
   type ActionParams,
   type ActionResult,
   clickAuditAction,
-  deleteOptionsFrom,
   type PerformContext,
   required,
   type Surface,
@@ -16,14 +15,12 @@ import {
   updateNamespace,
   updateRepos,
 } from "./namespace-admin";
-import { deleteAsPlanned } from "./namespace-delete-perform";
 import { performSiteAction } from "./controls-perform-sites";
 import type { Env } from "./env";
 import { managePr } from "./github/refs";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import type { PortalAction } from "./ops-types/portal";
 import { auditStatement } from "./store-guards";
-import { plural } from "@drdustinedwards/site-helpers/text";
 
 // One action by the administrator `email`: the shared mutator, then the click's audit row.
 export async function performAction(
@@ -37,7 +34,11 @@ export async function performAction(
 ): Promise<ActionResult> {
   const agent = adminAgentForEmail(email);
   const actor = agent.actor;
-  const state: PerformContext["state"] = { committed: false, summary: "", warning: null };
+  const state: PerformContext["state"] = {
+    committed: false,
+    summary: "",
+    warning: null,
+  };
   // The click's own row: the shared mutators' rows do not always say who asked.
   const auditClick = async (namespace: string | null, detail: object) => {
     await env.DB.batch([
@@ -101,40 +102,6 @@ export async function performAction(
         }
         break;
       }
-      case "namespace_remove": {
-        // deleteAsPlanned reads the plan again, applies every refusal again, and requires the fingerprint
-        // the preview bound: anything counted that moved since refuses it.
-        const namespace = required(params, "namespace") ?? undefined;
-        const bad = namespaceNameRefusal(namespace);
-        if (bad || !namespace)
-          return { ok: false, refusal: bad ?? "namespace_remove needs a namespace." };
-        const options = deleteOptionsFrom(params);
-        if (!options.ok) return { ok: false, refusal: options.refusal };
-        const signedPlan = required(params, "plan");
-        if (!signedPlan)
-          return {
-            ok: false,
-            refusal: "namespace_remove needs the plan its preview read: preview again.",
-          };
-        const done = await deleteAsPlanned(env, actor, namespace, options.opts, signedPlan);
-        if (!done.ok) return { ok: false, refusal: done.refusal };
-        const data = done.data as {
-          documents_deleted: number;
-          edges_removed: number;
-          ops_site_removed: boolean;
-        };
-        state.committed = true;
-        state.summary = `Deleted ${namespace}: ${plural(data.documents_deleted, "live document")} (each snapshotted first), ${plural(data.edges_removed, "link")}${data.ops_site_removed ? ", its site row" : ""} and its registration.`;
-        await auditClick(namespace, {
-          namespace,
-          cascade: options.opts.cascade,
-          allow_policy_paths: options.opts.allowPolicyPaths,
-          documents_deleted: data.documents_deleted,
-          edges_removed: data.edges_removed,
-          ops_site_removed: data.ops_site_removed,
-        });
-        break;
-      }
       case "pr_close": {
         const namespace = required(params, "namespace");
         const number = Number(required(params, "number"));
@@ -173,7 +140,10 @@ export async function performAction(
         if (!name) return { ok: false, refusal: "revoke_agent needs an agent name." };
         const result = await revokeAgent(env.DB, actor, name);
         if (!result.ok)
-          return { ok: false, refusal: result.refusal ?? `revoking ${name} was refused.` };
+          return {
+            ok: false,
+            refusal: result.refusal ?? `revoking ${name} was refused.`,
+          };
         state.committed = true;
         state.summary = `Revoked the agent ${name}.`;
         await auditClick(null, { name });
@@ -184,7 +154,10 @@ export async function performAction(
         if (!name) return { ok: false, refusal: "activate_agent needs an agent name." };
         const result = await activateAgent(env.DB, actor, name);
         if (!result.ok)
-          return { ok: false, refusal: result.refusal ?? `activating ${name} was refused.` };
+          return {
+            ok: false,
+            refusal: result.refusal ?? `activating ${name} was refused.`,
+          };
         state.committed = true;
         state.summary = `Activated the agent ${name}.`;
         await auditClick(null, { name });

@@ -9,12 +9,7 @@ export type ActionParams = Record<string, string | undefined>;
 // The actions planSiteAction and performSiteAction handle.
 export type SiteAction = Exclude<
   PortalAction,
-  | "pr_close"
-  | "revoke_agent"
-  | "activate_agent"
-  | "namespace_add"
-  | "namespace_edit"
-  | "namespace_remove"
+  "pr_close" | "revoke_agent" | "activate_agent" | "namespace_add" | "namespace_edit"
 >;
 
 // Which front door an action came in by: the click's audit row is portal-<action> from the Portal,
@@ -42,31 +37,15 @@ export function revisionOf(raw: string | undefined): number | null {
   return Number(raw);
 }
 
-export function deleteOptionsFrom(
-  params: ActionParams,
-):
-  | { ok: true; opts: { cascade: boolean; allowPolicyPaths: boolean } }
-  | { ok: false; refusal: string } {
-  for (const key of ["cascade", "allow_policy_paths"] as const) {
-    if (params[key] !== undefined && params[key] !== "true")
-      return {
-        ok: false,
-        refusal: `namespace_remove's ${key} is "true" or absent; got '${params[key]}'.`,
-      };
-  }
-  return {
-    ok: true,
-    opts: {
-      cascade: params.cascade === "true",
-      allowPolicyPaths: params.allow_policy_paths === "true",
-    },
-  };
-}
-
 // bind: params the plan itself adds to the token, beside the caller's, so the perform carries out
 // what this preview read (namespace_edit binds its mapping digest this way).
 export type Plan =
-  | { ok: true; changes: string[]; audit: string[]; bind?: Record<string, string> }
+  | {
+      ok: true;
+      changes: string[];
+      audit: string[];
+      bind?: Record<string, string>;
+    }
   | { ok: false; refusal: string };
 
 export const shown = (value: string | null): string => (value === null ? "(none)" : `"${value}"`);

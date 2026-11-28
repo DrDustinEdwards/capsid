@@ -1,6 +1,6 @@
 // capsid/policy/ holds what this Worker reads as authority (capsid/policy/live-checks.md says which
 // live checks run each watcher pass).
-export const POLICY_PREFIX = "policy/";
+const POLICY_PREFIX = "policy/";
 
 // The ordinary write tools refuse a policy document: it decides what this Worker does without a
 // human, so a write there is a ruling.
