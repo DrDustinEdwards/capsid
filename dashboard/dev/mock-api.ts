@@ -35,12 +35,6 @@ function refuse(res: ServerResponse, status: number, text: string): void {
   res.end(text);
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
-  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
-}
-
 const quiet = (req: IncomingMessage) =>
   /(?:^|;\s*)wf-mock=quiet(?:;|$)/.test(req.headers.cookie ?? "");
 
@@ -104,7 +98,12 @@ export function mockHandler(): (
   async function control(req: IncomingMessage, res: ServerResponse, kind: string): Promise<void> {
     if (req.headers["x-capsid-csrf"] !== feed().csrf)
       return refuse(res, 403, "csrf validation failed: reload Capsid Portal and try again.");
-    const body = await readJson(req);
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<
+      string,
+      unknown
+    >;
     if (kind === "preview") {
       const action = String(body.action);
       const params = (body.params ?? {}) as Params;
