@@ -12,7 +12,7 @@
     }
   ],
   "baseline": {
-    "measured_at": "d8591be",
+    "measured_at": "a6be37f",
     "knip (Worker)": {},
     "knip (dashboard)": {},
     "jscpd": {
@@ -32,7 +32,7 @@
       "dashboard/src/views/SiteTraffic.tsx": 605,
       "explorer/src/explorer.css": 1435,
       "explorer/src/pages.mjs": 810,
-      "scripts/verify-live.mjs": 655,
+      "scripts/verify-live.mjs": 627,
       "src/ops-cloudflare.ts": 545,
       "test/fakes.ts": 528
     },
@@ -41,8 +41,8 @@
       "cases": 971
     },
     "comments": {
-      "lines": 4104,
-      "code": 78241,
+      "lines": 4099,
+      "code": 78201,
       "percentage": 4.98
     }
   }

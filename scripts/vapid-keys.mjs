@@ -7,7 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { webcrypto } from "node:crypto";
 
-const pair = /** @type {CryptoKeyPair} */ (
+const pair = /** @type {import("node:crypto").webcrypto.CryptoKeyPair} */ (
   await webcrypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
     "sign",
     "verify",

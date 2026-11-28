@@ -4,7 +4,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { APP_KV, D1, GITHUB_APP_CLIENT_ID, OAUTH_KV, R2 } from "./bindings.mjs";
+import { APP_KV, D1, GITHUB_APP_CLIENT_ID, OAUTH_KV, R2, fillExample } from "./bindings.mjs";
 
 const EXPECTED = {
   d1: D1,
@@ -43,7 +43,6 @@ function die(message) {
   process.exit(1);
 }
 
-// wrangler prints a preamble before JSON on some commands, so take the first well-formed JSON array.
 function parseJsonArray(text, label) {
   const start = text.indexOf("[");
   const end = text.lastIndexOf("]");
@@ -111,7 +110,6 @@ if (appKv.id === oauthKv.id) {
 }
 
 // R2 is asserted against the committed config, not the account: a binding carries only a literal bucket name, so the pin must be set and not a placeholder (a missing bucket fails `wrangler deploy`).
-// The deploy token needs Workers R2 Storage Edit: wrangler checks R2 permission for new bindings and fails with Authentication error 10000 without it.
 if (!EXPECTED.r2.name || EXPECTED.r2.name.startsWith("YOUR_")) {
   die("the R2 MEDIA bucket pin is unset or still a placeholder. Nothing was deployed.");
 }
@@ -119,28 +117,12 @@ console.log(
   `ci-config: R2 MEDIA ${EXPECTED.r2.name} pinned by name, existence is enforced by the deploy step`,
 );
 
-let config = readFileSync("wrangler.jsonc.example", "utf8");
-const substitutions = [
-  ["YOUR_D1_ID", EXPECTED.d1.id],
-  ["YOUR_APP_KV_ID", EXPECTED.appKv.id],
-  ["YOUR_OAUTH_KV_ID", EXPECTED.oauthKv.id],
-  ["YOUR_R2_BUCKET", EXPECTED.r2.name],
-  ["YOUR_GITHUB_APP_CLIENT_ID", EXPECTED.githubAppClientId],
-];
-for (const [placeholder, value] of substitutions) {
-  if (!config.includes(placeholder)) {
-    die(
-      `wrangler.jsonc.example no longer contains the placeholder ${placeholder}. The example and this script have drifted; fix both together.`,
-    );
-  }
-  config = config.split(placeholder).join(value);
-}
-
-// Catch-all: a surviving placeholder is a binding this script does not know, and deploying would send a literal "YOUR_..." to Cloudflare.
-const leftover = config.match(/YOUR_[A-Z0-9_]+/g);
-if (leftover) {
+let config;
+try {
+  config = fillExample(readFileSync("wrangler.jsonc.example", "utf8"));
+} catch (err) {
   die(
-    `unsubstituted placeholders remain: ${[...new Set(leftover)].join(", ")}. The example gained a binding this script does not handle. Nothing was deployed.`,
+    `${err.message}. The example and bindings.mjs have drifted; fix both together. Nothing was deployed.`,
   );
 }
 

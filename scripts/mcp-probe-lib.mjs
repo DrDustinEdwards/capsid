@@ -43,6 +43,7 @@ function envelope(era) {
 
 export function eraSteps(era) {
   const modern = era !== "2025-11-25";
+  /** @type {(p?: object) => any} */
   const params = (p = {}) => (modern ? { ...p, _meta: envelope(era) } : p);
   const headers = (method, name) =>
     modern
