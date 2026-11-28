@@ -42,7 +42,11 @@ const handoff = (i: number, size: number, extra: Partial<DocRow> = {}): DocRow =
   type: "episodic",
   status: "published",
   body: text(size),
-  updated_at: `2026-08-0${i + 1} 00:00:00`,
+  // Inside the 14-day window, newest first by i.
+  updated_at: new Date(Date.now() - (10 - i) * 3600_000)
+    .toISOString()
+    .slice(0, 19)
+    .replace("T", " "),
   ...extra,
 });
 

@@ -9,13 +9,11 @@ import {
   fakeEnv,
   fakeKv,
   fakeR2,
+  insertRows,
   type FakeD1Options,
 } from "./fakes.ts";
 
-// The schema against TABLES, the credential-column check and the dump's file set are test-integration/backup-package on a migrated D1.
-
-// The fake R2 holds real state and records every delete, so "refuses to delete the mirror" cannot pass vacuously. The fake D1's prune batch
-// reports an inflated meta.changes, as the FTS5 triggers inflate it on real D1; the run must not read it.
+// The schema against TABLES, the credential-column check and the dump's file set are test-integration/backup-package.
 
 function makeEnv(
   dbOpts: FakeD1Options,
@@ -24,8 +22,8 @@ function makeEnv(
 ) {
   const r2 = fakeR2(seedR2);
   const kv = fakeKv({ seed: seedKv });
-  const { db, batches } = fakeD1(dbOpts);
-  return { env: fakeEnv({ DB: db, MEDIA: r2.bucket, APP_KV: kv.kv }), r2, kv, batches };
+  const { db, batches, sql } = fakeD1(dbOpts);
+  return { env: fakeEnv({ DB: db, MEDIA: r2.bucket, APP_KV: kv.kv }), r2, kv, batches, sql };
 }
 
 const DOCS = [
@@ -84,7 +82,8 @@ test("an empty documents read refuses the prune, loudly, deletes nothing and doe
 });
 
 test("a failing FTS probe refuses the prune even when documents has rows", async () => {
-  const { env, r2 } = makeEnv({ documents: DOCS, ftsHit: false }, MIRROR);
+  const { env, r2, sql } = makeEnv({ documents: DOCS }, MIRROR);
+  sql.exec("INSERT INTO documents_fts(documents_fts) VALUES('delete-all')");
   const { result, errors: logged } = await captureErrors(() => runBackup(env));
   assert.equal(result.ran, true);
   if (!result.ran) return;
@@ -94,11 +93,10 @@ test("a failing FTS probe refuses the prune even when documents has rows", async
   assert.ok(logged.some((line) => line.includes("BACKUP_PREFLIGHT_REFUSED")));
 });
 
-// The package dumps every table sqlite_master lists. A table no migration creates is
-// one the restore procedure does not know, so the run keeps its dumps as evidence and
-// is refused, never marked complete.
+// A table no migration creates is one the restore procedure does not know.
 test("a live table TABLES does not list refuses the run, keeps the dumps, and marks nothing", async () => {
-  const { env, r2, kv } = makeEnv({ documents: DOCS, extraTables: ["stray"] }, MIRROR);
+  const { env, r2, kv, sql } = makeEnv({ documents: DOCS }, MIRROR);
+  sql.exec("CREATE TABLE stray (id INTEGER PRIMARY KEY)");
   const { result, errors: logged } = await captureErrors(() => runBackup(env));
   assert.equal(result.ran, true);
   if (!result.ran) return;
@@ -149,14 +147,37 @@ test("the lease is released even when the run throws", async () => {
   assert.equal(kv.store.has("backup:lease"), false, "the lease outlived the failed run");
 });
 
-test("versions_pruned, audit_pruned and deploys_pruned come from a COUNT, not meta.changes", async () => {
-  const { env, batches } = makeEnv({ documents: DOCS, dueCounts: [3, 7, 2] }, MIRROR);
+test("versions_pruned, audit_pruned and deploys_pruned count only the rows past retention, by a COUNT", async () => {
+  const { env, batches, sql } = makeEnv({ documents: DOCS }, MIRROR);
+  const old = "2020-01-01 00:00:00";
+  const fresh = new Date().toISOString().slice(0, 19).replace("T", " ");
+  const times = (n: number) => [...Array<string>(n).fill(old), fresh];
+  insertRows(
+    sql,
+    "document_versions",
+    times(3).map((snapshot_at, i) => ({ ...version(i + 1, "v"), snapshot_at })),
+  );
+  insertRows(
+    sql,
+    "audit_log",
+    times(7).map((at, i) => ({ ...auditRow(i + 1), at })),
+  );
+  insertRows(
+    sql,
+    "deploy_outcomes",
+    times(2).map((run_at, i) => ({
+      repo: "sample/site",
+      namespace: "sample",
+      run_id: i,
+      head_sha: "a".repeat(40),
+      outcome: "verified",
+      run_at,
+    })),
+  );
   const result = await runBackup(env);
   assert.equal(result.ran, true);
   if (!result.ran) return;
 
-  // The fake reports meta.changes 999 on every statement, which is what D1 does here
-  // (FTS5 triggers inflate it). Reading it would show 999.
   assert.equal(result.versions_pruned, 3);
   assert.equal(result.audit_pruned, 7);
   assert.equal(result.deploys_pruned, 2);
@@ -212,19 +233,12 @@ test("every table read whole is read at ONE instant, however many writes land be
   const kv = fakeKv({});
   const d1 = fakeD1({ documents: DOCS });
   let generation = 0;
-  // Each write REPLACES the table's array rather than pushing onto it: the fake hands a
-  // read the live array, and a later push would reach into a result already returned.
   const write = () => {
     generation += 1;
     const gen = `gen-${generation}`;
-    const rows = d1.rows;
-    rows.documents = [
-      ...rows.documents,
-      { id: 1000 + generation, namespace: "capsid", path: `${gen}.md`, body: gen },
-    ];
-    rows.namespaces = [...rows.namespaces, { namespace: gen, repos: "[]" }];
-    rows.links = [
-      ...rows.links,
+    insertRows(d1.sql, "documents", [{ namespace: "capsid", path: `${gen}.md`, body: gen }]);
+    insertRows(d1.sql, "namespaces", [{ namespace: gen, repos: "[]" }]);
+    insertRows(d1.sql, "document_links", [
       {
         from_ns: "capsid",
         from_path: `${gen}.md`,
@@ -232,8 +246,10 @@ test("every table read whole is read at ONE instant, however many writes land be
         to_ns: "capsid",
         to_path: "core.md",
       },
-    ];
-    rows.agents = [...rows.agents, { id: gen, name: gen }];
+    ]);
+    insertRows(d1.sql, "agents", [
+      { id: gen, name: gen, kind: "driver", key_hash: gen, scopes: "{}", created_by: "admin" },
+    ]);
   };
   type Stmt = {
     sql: string;
@@ -301,6 +317,7 @@ function auditRow(id: number) {
     action: "write",
     params: "{}",
     at: "2026-09-01 00:00:00",
+    client: null,
   };
 }
 
@@ -384,7 +401,7 @@ test("a version written after the snapshot batch is not in the dump", async () =
     const out = await batch(statements);
     if (first) {
       first = false;
-      d1.rows.versions.push(version(3, "written after the snapshot"));
+      insertRows(d1.sql, "document_versions", [version(3, "written after the snapshot")]);
     }
     return out;
   }) as typeof batch;

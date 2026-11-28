@@ -37,9 +37,9 @@ const PAGED = {
   document_versions: { idColumn: "id", pageRows: 100 },
   audit_log: { idColumn: "id", pageRows: 1000 },
 };
-// wrangler's migration ledger; a restore builds the schema from migrations/. push_subscriptions (0041) is
-// left out: rows are push credentials and a dump leaves the account. A restore leaves it empty.
-export const EXCLUDED = ["d1_migrations", "push_subscriptions"] as const;
+// d1_migrations: a restore builds the schema from migrations/. push_subscriptions: its rows are push
+// credentials, and a dump leaves the account.
+const EXCLUDED = ["d1_migrations", "push_subscriptions"];
 
 // Every real table; test-integration/backup-package.test.ts checks it against the migrated schema. Excluded: documents_fts and
 // its shadow tables (rebuilt by triggers) and sqlite_sequence.

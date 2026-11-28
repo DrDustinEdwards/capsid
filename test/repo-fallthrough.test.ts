@@ -4,34 +4,15 @@ import { REPO_BATCH_MAX_FILES, REPO_FILE_BUDGET, readRepoFiles } from "../src/gi
 import { repoHistory } from "../src/github/history.ts";
 import { deleteBranch, repoRefs } from "../src/github/refs.ts";
 import { CI_LOG_BUDGET, ciStatus } from "../src/github/actions.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { fileBody, repoEnv, withFetch } from "./fakes.ts";
 
 // Real handlers against a stubbed GitHub, because the refusals matter most: a tool that deletes the default
 // branch or bills a rerun it did not start is worse than a missing one.
 
 const ONE_REPO = [{ repo: "o/r", label: "primary" }];
 
-function makeEnv(repos: unknown[] | null = ONE_REPO) {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: () => ({
-          first: async () => (repos === null ? null : { repos: JSON.stringify(repos) }),
-        }),
-      }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
+const makeEnv = () => repoEnv({ ns: ONE_REPO });
 
-const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
-const fileBody = (content: string, sha = "s") => ({
-  type: "file",
-  encoding: "base64",
-  content: b64(content),
-  size: content.length,
-  sha,
-});
 const REPO_META = { body: { default_branch: "main" } };
 
 const BRANCHES = [

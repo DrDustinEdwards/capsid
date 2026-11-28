@@ -1,23 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CI_JOBS_MAX, CI_LOG_BUDGET, ciStatus } from "../src/github/actions.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { repoEnv, withFetch } from "./fakes.ts";
 
 // Drill-in for any run (jobs, job, step) and redaction of every log it returns, through the real ciStatus against a stubbed GitHub.
 // Secret-shaped fixtures are assembled at run time so this public repo holds no string a scanner reads as a credential.
 
 const ONE_REPO = [{ repo: "o/r", label: "primary" }];
 
-function makeEnv() {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: () => ({ first: async () => ({ repos: JSON.stringify(ONE_REPO) }) }),
-      }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
+const makeEnv = () => repoEnv({ ns: ONE_REPO });
 
 const FAKE_TOKEN = "gh" + "s_" + "Sample0Fake1Token2Not3Real4Value5Xy";
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pruneMergedBranches, pruneVerdict } from "../src/github/prune.ts";
 import { deletePruneCandidates, readPrunePlan } from "../src/github/prune.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { repoEnv, withFetch } from "./fakes.ts";
 
 // A branch is pruned only when its latest pull request merged AND its tip is the commit it merged from;
 // every keep is a planted case beside the one branch that must go.
@@ -10,16 +10,7 @@ import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
 const ONE_REPO = [{ repo: "o/r", label: "primary" }];
 const REPO_META = { body: { default_branch: "main" } };
 
-function makeEnv() {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: () => ({ first: async () => ({ repos: JSON.stringify(ONE_REPO) }) }),
-      }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
+const makeEnv = () => repoEnv({ ns: ONE_REPO });
 
 const SAME_REPO = { full_name: "o/r" };
 const pr = (

@@ -14,7 +14,7 @@ import {
 import { opsAgentFrom } from "../src/ops-live.ts";
 import { OPS_SNAPSHOT_KEY } from "../src/ops-snapshot.ts";
 import { watcherTick, WATCHER_LAST_KEY, type Gathered } from "../src/watcher.ts";
-import { captureErrors, FEED, fakeEnv, fakeKv, withPortalSessionEnds } from "./fakes.ts";
+import { captureErrors, FEED, fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
 
 const SECRET = "ops-feed-test-cookie-secret";
 const NOW = new Date("2026-09-28T12:00:00.000Z");
@@ -52,10 +52,10 @@ test("refresh_allowed_at is two minutes after the last on-demand pass, and null 
   assert.equal(refreshAllowedAt(new Date(NOW.getTime() - 120_000).toISOString(), NOW), null);
 });
 
-function env(kv = fakeKv(), db: unknown = recordingDb().db) {
+function env(kv = fakeKv(), db: D1Database = fakeD1().db) {
   return fakeEnv({
     APP_KV: kv.kv,
-    DB: withPortalSessionEnds(db).db,
+    DB: db,
     COOKIE_ENCRYPTION_KEY: SECRET,
     ADMIN_EMAIL: "admin@example.com",
     ACCESS_TEAM_DOMAIN: "https://sample.cloudflareaccess.com",
@@ -63,26 +63,6 @@ function env(kv = fakeKv(), db: unknown = recordingDb().db) {
     ACCESS_SAAS_CLIENT_SECRET: "sample-secret",
     OAUTH_KV: fakeKv().kv,
   });
-}
-
-function recordingDb() {
-  const batches: Array<Array<{ sql: string; params: unknown[] }>> = [];
-  const stmt = (sql: string, params: unknown[] = []) => ({
-    sql,
-    params,
-    bind: (...p: unknown[]) => stmt(sql, p),
-    all: async () => ({ results: [] }),
-    first: async () => null,
-    run: async () => ({}),
-  });
-  const db = {
-    prepare: (sql: string) => stmt(sql),
-    batch: async (list: Array<{ sql: string; params: unknown[] }>) => {
-      batches.push(list.map((s) => ({ sql: s.sql, params: s.params })));
-      return [];
-    },
-  };
-  return { db, batches };
 }
 
 const feed = async () => FEED;
@@ -204,7 +184,8 @@ test("PLANT: the refresh runs a watcher pass even when the cadence says one is n
   const kv = fakeKv({
     seed: { [WATCHER_LAST_KEY]: new Date(NOW.getTime() - 60_000).toISOString() },
   });
-  const { db, batches } = recordingDb();
+  const d1 = fakeD1();
+  const db = d1.db;
   const notDue = await watcherTick(env(kv, db), NOW, gathered);
   assert.equal(
     notDue.ran,
@@ -229,12 +210,11 @@ test("PLANT: the refresh runs a watcher pass even when the cadence says one is n
     "the rate-limit stamp was not written",
   );
 
-  const audit = batches.flat().find((s) => /INSERT INTO audit_log/.test(s.sql));
+  const audit = d1.rows("audit_log").find((r) => r.action === "portal-ops-refresh");
   assert.ok(audit, "the refresh wrote no audit row");
-  assert.equal(audit.params[0], "access:admin@example.com");
-  assert.equal(audit.params[1], "portal-ops-refresh");
-  assert.equal(JSON.parse(String(audit.params[4])).ran, true);
-  assert.equal(JSON.parse(String(audit.params[4])).source_address, "198.51.100.4");
+  assert.equal(audit.actor, "access:admin@example.com");
+  assert.equal(JSON.parse(String(audit.params)).ran, true);
+  assert.equal(JSON.parse(String(audit.params)).source_address, "198.51.100.4");
 });
 
 test("PLANT: a second refresh inside two minutes is refused with 429 and a Retry-After", async () => {

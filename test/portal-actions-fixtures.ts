@@ -11,7 +11,7 @@ import {
   PORTAL_PERFORM_PATH,
   PORTAL_PREVIEW_PATH,
 } from "../src/portal-actions.ts";
-import { FEED, fakeD1, fakeKv, type FakeD1, type FakeKv, withPortalSessionEnds } from "./fakes.ts";
+import { FEED, fakeD1, fakeKv, type FakeD1, type FakeKv } from "./fakes.ts";
 import { fromBase64urlText } from "@dustinedwards/site-runtime/encoding";
 
 const SECRET = "portal-test-cookie-secret";
@@ -69,7 +69,7 @@ export function world(opts: { adminEmail?: string; coOwners?: string } = {}): {
     },
   });
   const env = {
-    DB: withPortalSessionEnds(d1.db).db,
+    DB: d1.db,
     APP_KV: kv.kv,
     OAUTH_KV: fakeKv().kv,
     COOKIE_ENCRYPTION_KEY: SECRET,

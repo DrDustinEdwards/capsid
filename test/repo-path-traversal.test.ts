@@ -4,21 +4,10 @@ import { encodePath, parseReposList, repoTokenOk } from "../src/github/client.ts
 import { readRepoFile } from "../src/github/contents.ts";
 import { deleteBranch } from "../src/github/refs.ts";
 import { repoPathProblem } from "../src/limits.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { repoEnv, withFetch } from "./fakes.ts";
 
 // A path or branch with "../.." escapes /repos/<owner>/<repo>/ once fetch() parses it as a URL, which a fake
 // keyed on the raw string cannot see, so the tests read the recorded call's normalized pathname.
-
-function makeEnv(repos: unknown[]) {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: () => ({ first: async () => ({ repos: JSON.stringify(repos) }) }),
-      }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
 
 const ONE_REPO = [{ repo: "owner/mapped-repo", label: "primary" }];
 
@@ -67,7 +56,8 @@ test("read_repo_file refuses a traversal path and makes no escaping request", as
     },
     async (calls) => {
       await assert.rejects(
-        () => readRepoFile(makeEnv(ONE_REPO), "ns", "../../other-repo/contents/secrets.env"),
+        () =>
+          readRepoFile(repoEnv({ ns: ONE_REPO }), "ns", "../../other-repo/contents/secrets.env"),
         /path segment|escapes \/repos/,
       );
       for (const c of calls) {
@@ -85,7 +75,7 @@ test("read_repo_file refuses a traversal path and makes no escaping request", as
 test("delete_branch refuses a traversal branch and makes no escaping request", async () => {
   await withFetch({}, async (calls) => {
     await assert.rejects(
-      () => deleteBranch(makeEnv(ONE_REPO), "ns", "../../tags/v1"),
+      () => deleteBranch(repoEnv({ ns: ONE_REPO }), "ns", "../../tags/v1"),
       /path segment|escapes \/repos/,
     );
     for (const c of calls) {

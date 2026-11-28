@@ -122,7 +122,7 @@ test("preview writes nothing and describes the change; perform runs exactly it, 
     const done = await call({ action: "perform", token: plan.token });
     assert.equal(done.isError, undefined, done.content[0].text);
     assert.equal(parse(done).action, "revoke_agent");
-    assert.ok(d1.rows.agents[0].revoked_at, "the agent was not revoked");
+    assert.ok(d1.rows("agents")[0].revoked_at, "the agent was not revoked");
 
     const rows = auditRows(d1);
     assert.ok(
@@ -150,7 +150,7 @@ test("PLANT: a confirmation is spent by its first perform, whichever surface run
     assert.equal(d1.recorded.length, rowsAfterFirst, "a replayed confirmation wrote a row");
 
     // A fresh agent to revoke, so the second preview has something to do.
-    d1.rows.agents[0].revoked_at = null;
+    d1.sql.exec("UPDATE agents SET revoked_at = NULL");
     const portal = await previewControl(
       env,
       EMAIL,

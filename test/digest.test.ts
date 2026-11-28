@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DIGEST_LAST_KEY, digestProblem, digestState, digestTick } from "../src/digest.ts";
-import { selectRows, type Row } from "./fake-sql.ts";
-import { fakeKv } from "./fakes.ts";
+import { fakeD1, fakeKv, insertRows } from "./fakes.ts";
 
 const NOON = new Date("2026-10-11T12:05:00.000Z");
 const H = 3_600_000;
+type Row = Record<string, unknown>;
 
 function world(
   opts: {
@@ -23,31 +23,32 @@ function world(
   const kv = fakeKv({
     seed: opts.last ? { [DIGEST_LAST_KEY]: JSON.stringify(opts.last) } : {},
   });
-  const deploys = opts.deploys ?? [];
-  const bound: unknown[][] = [];
-  const db = {
-    prepare: (sql: string) => {
-      let params: unknown[] = [];
-      const st = {
-        bind: (...p: unknown[]) => ((params = p), bound.push(p), st),
-        all: async () => {
-          if (opts.findingsThrow && /FROM watcher_findings/.test(sql)) throw new Error("D1 down");
-          return {
-            results: selectRows(
-              /FROM watcher_findings/.test(sql)
-                ? (opts.findings ?? [])
-                : /FROM push_subscriptions/.test(sql)
-                  ? (opts.devices ?? [])
-                  : deploys,
-              sql,
-              params,
-            ),
-          };
-        },
-      };
-      return st;
-    },
+  const d1 = fakeD1();
+  const deploy = { namespace: "capsid", head_sha: "a".repeat(40), run_at: "2026-10-11 01:00:00" };
+  insertRows(
+    d1.sql,
+    "deploy_outcomes",
+    (opts.deploys ?? []).map((d, i) => ({ ...deploy, run_id: i, ...d })),
+  );
+  insertRows(
+    d1.sql,
+    "watcher_findings",
+    (opts.findings ?? []).map((f) => ({ updated_at: f.last_seen_at, ...f })),
+  );
+  const device = {
+    endpoint: "https://push.example.com/1",
+    p256dh: "k",
+    auth: "a",
+    created_by: "admin",
   };
+  insertRows(
+    d1.sql,
+    "push_subscriptions",
+    (opts.devices ?? []).map((d) => ({ ...device, ...d })),
+  );
+  if (opts.findingsThrow) d1.sql.exec("DROP TABLE watcher_findings");
+  const db = d1.db;
+  const bound = () => d1.reads.map((r) => r.params);
   const env = {
     DB: db,
     APP_KV: kv.kv,
@@ -148,7 +149,7 @@ test("a digest covers the time since the last one sent, or the last day", async 
   const since = async (last?: object) => {
     const w = world(last ? { last } : {});
     await digestTick(w.env, NOON);
-    return w.bound[0]![0];
+    return w.bound()[0]![0];
   };
   assert.deepEqual(
     [
@@ -160,7 +161,7 @@ test("a digest covers the time since the last one sent, or the last day", async 
   );
 });
 
-const FINDING = (fingerprint: string, namespace: string, headline: string): Row => ({
+const FINDING = (fingerprint: string, namespace: string, headline: string) => ({
   fingerprint,
   namespace,
   title: `Watcher: ${headline} [${fingerprint}]`,
