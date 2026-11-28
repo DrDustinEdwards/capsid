@@ -1,7 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The defect these guard: a Preview that did nothing and said nothing. Every path must end in something visible.
-
 const PREVIEW_URL = "**/api/actions/preview";
 const PERFORM_URL = "**/api/actions/perform";
 const AGENT = "sample-d-driver";
@@ -17,7 +15,6 @@ async function openRevokeDialog(page: Page) {
 test("Revoke previews as it opens, performs, and the result stays in the message", async ({
   page,
 }) => {
-  // The perform is answered with the feed unchanged, so the agent stays live for every other spec.
   await page.route(PERFORM_URL, async (route) => {
     const feed = await (await page.request.get("api/ops")).json();
     await route.fulfill({
@@ -35,7 +32,13 @@ test("Revoke previews as it opens, performs, and the result stays in the message
   await expect(page.locator(".cap-message")).toContainText(`Revoked ${AGENT}.`);
 });
 
-test("a refusal from the Worker is shown in the dialog, verbatim", async ({ page }) => {
+test("a request the network drops, then a refusal from the Worker, are shown in the dialog", async ({
+  page,
+}) => {
+  await page.route(PREVIEW_URL, (route) => route.abort("connectionreset"));
+  const dialog = await openRevokeDialog(page);
+  await expect(dialog.getByRole("alert")).toContainText("Could not reach the server");
+  await page.unroute(PREVIEW_URL);
   await page.route(PREVIEW_URL, (route) =>
     route.fulfill({
       status: 403,
@@ -43,17 +46,10 @@ test("a refusal from the Worker is shown in the dialog, verbatim", async ({ page
       body: "csrf validation failed: reload Capsid Portal and try again.",
     }),
   );
-  const dialog = await openRevokeDialog(page);
+  await dialog.getByRole("button", { name: "Try again" }).click();
   await expect(dialog.getByRole("alert")).toContainText(
     "csrf validation failed: reload Capsid Portal and try again.",
   );
-});
-
-test("a request the network drops is shown in the dialog", async ({ page }) => {
-  await page.route(PREVIEW_URL, (route) => route.abort("connectionreset"));
-  const dialog = await openRevokeDialog(page);
-  await expect(dialog.getByRole("alert")).toContainText("Could not reach the server");
-  await expect(dialog.getByRole("button", { name: "Try again" })).toBeEnabled();
 });
 
 test("a preview with no answer ends in a message, not a dialog stuck busy", async ({ page }) => {
@@ -66,7 +62,6 @@ test("a preview with no answer ends in a message, not a dialog stuck busy", asyn
 });
 
 test.describe("on a phone", () => {
-  // A mobile browser widens its layout viewport when a page overflows, so a centered dialog sat off screen (at 390 px the document was 1189 px wide).
   test.use({
     viewport: { width: 390, height: 844 },
     isMobile: true,
