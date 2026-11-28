@@ -25,10 +25,8 @@ import { extractStatements } from "./scripts/sql-statements";
 // test/cloudflare-platform.test.ts). Setting the deploy date here fails at
 // startup with "the newest date supported by this server binary is 2026-08-22",
 // so the suite runs at the newest date its runtime HAS.
-// test/integration-layer.test.ts asserts the direction of the gap: the
-// integration date must be no later than the deploy date, and the day the pool
-// catches up the two are expected to converge. Anything a compatibility date
-// between the two changes is outside what this layer can see.
+// test/cloudflare-platform.test.ts asserts the integration date is no later
+// than the deploy date.
 export const INTEGRATION_COMPAT_DATE = "2026-08-22";
 
 const migrations = await readD1Migrations(path.join(import.meta.dirname, "migrations"));
@@ -107,8 +105,6 @@ export default defineConfig({
           // this root exactly as the Worker does, so a signature that verifies here
           // verifies for the right reason rather than because both sides are stubs.
           IMPROVE_SCORE_SECRET: "integration-root-secret-not-a-real-one",
-          // The bench endpoints' own key (src/bench.ts), not derived from the root.
-          BENCH_SECRET: "integration-bench-secret-not-a-real-one",
           // The tool-call log's signing key. The Worker derives it from COOKIE_ENCRYPTION_KEY (src/audit-key.ts),
           // which this env leaves unbound so the tests can set it per call; bound here, it reaches the log as is.
           AUDIT_SIGNING_KEY: "integration-signing-key-not-a-real-one-0123456789",
