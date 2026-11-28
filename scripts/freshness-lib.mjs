@@ -8,7 +8,7 @@ export const BACKUP_STALE_HOURS = 26;
 const CLOCK_SKEW_TOLERANCE_HOURS = 1;
 
 /**
- * @param {unknown} health the parsed /health body
+ * @param {any} health the parsed /health body
  * @param {{ assert: boolean, now?: number, maxHours?: number }} opts
  * @returns {{ outcome: "fresh"|"stale"|"unknown"|"skipped", passed: boolean, detail: string }}
  */
