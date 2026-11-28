@@ -17,17 +17,11 @@ export const MAX_REF = 255;
 export const MAX_REPO_SELECTOR = 256;
 export const MAX_SHA = 128;
 export const MAX_CI_NAME = 512;
-export const MAX_CONFIRM_TOKEN = 8192;
 
 export const MAX_ROWS = 500;
 export const SEARCH_ROWS = 25;
 export const BRIEF_BUDGET = 40_000;
 export const GATHER_BUDGET = 150_000;
-// D1's ceiling on the statements in one batch, the number the bounds below are sized against.
-// delete_namespace derives its document cap from it.
-export const D1_BATCH_STATEMENTS = 100;
-// Four statements per path plus an audit row: 20 paths is 81, under D1's 100-statement batch
-// ceiling.
 export const LINT_CONSUMED_MAX = 20;
 export const HISTORY_ROWS = 100;
 export const MAX_SCAN_CAP = 200;

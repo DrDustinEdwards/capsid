@@ -6,9 +6,7 @@ import { ConfigForm, useConfigForm, type Editing } from "capsomer/react/config-f
 import "capsomer/config-form.css";
 import "capsomer/field.css";
 import "capsomer/repeater-field.css";
-import { Check, Field, TextField } from "capsomer/react/field";
-import { DangerZone } from "capsomer/react/danger-zone";
-import "capsomer/danger-zone.css";
+import { Field, TextField } from "capsomer/react/field";
 import "./config-form.css";
 
 type RepoDraft = { repo: string; label: string };
@@ -31,7 +29,6 @@ export function ProjectForm({
       ? [draftRow("", "primary")]
       : editing.row.repos.map((r) => draftRow(r.repo, r.label)),
   );
-  const [cascade, setCascade] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
 
   const submit = () => {
@@ -62,17 +59,6 @@ export function ProjectForm({
     });
   };
 
-  const remove = () => {
-    const params: Record<string, string> = { namespace: ns };
-    if (cascade) params.cascade = "true";
-    confirm({
-      action: "namespace_remove",
-      params,
-      title: `Delete the project ${ns}`,
-      onDone: onClose,
-    });
-  };
-
   return (
     <ConfigForm
       f={f}
@@ -81,26 +67,6 @@ export function ProjectForm({
       hint={hint}
       onSubmit={submit}
       onClose={onClose}
-      danger={
-        !adding && (
-          <DangerZone note="Archived documents, versions, and the audit log are kept.">
-            <Check
-              label="Also delete its live documents (each is saved as a version first)"
-              checked={cascade}
-              onChange={(e) => setCascade(e.target.checked)}
-            />
-            <button
-              type="button"
-              className="cap-btn"
-              data-variant="danger"
-              aria-label={`Delete ${ns}`}
-              onClick={remove}
-            >
-              Delete
-            </button>
-          </DangerZone>
-        )
-      }
     >
       <Field label="Project" help="a-z, 0-9 and '-'. Cannot be renamed.">
         <input

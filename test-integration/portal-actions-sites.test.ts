@@ -25,43 +25,6 @@ import {
 
 beforeEach(resetPortal);
 
-describe("the project actions against real D1", () => {
-  it("a project delete keeps the delete tool's refusals, and a project changed after its preview is refused at perform and kept", async () => {
-    await env.DB.prepare("INSERT INTO namespaces (namespace, repos) VALUES ('sample-kept', ?1)")
-      .bind(JSON.stringify([{ repo: "example/sample-kept", label: "primary" }]))
-      .run();
-    await env.DB.prepare(
-      "INSERT INTO documents (namespace, path, title, body) VALUES ('sample-kept', 'notes.md', 'Notes', 'lorem')",
-    ).run();
-    const auditBefore = await auditRows();
-    const refused = await call(PORTAL_PREVIEW_PATH, {
-      method: "POST",
-      body: { action: "namespace_remove", params: { namespace: "sample-kept" } },
-    });
-    expect(refused.status).toBe(400);
-    expect(await refused.text()).toMatch(/Pass cascade: true to delete them/);
-
-    const preview = (await (
-      await call(PORTAL_PREVIEW_PATH, {
-        method: "POST",
-        body: { action: "namespace_remove", params: { namespace: "sample-kept", cascade: "true" } },
-      })
-    ).json()) as PortalPreview;
-    await env.DB.prepare(
-      "INSERT INTO documents (namespace, path, title, body) VALUES ('sample-kept', 'later.md', 'Later', 'ipsum')",
-    ).run();
-    const res = await performToken(preview.token);
-    expect(res.status).toBe(400);
-    expect(await res.text()).toMatch(/changed since the preview/);
-    expect(
-      await env.DB.prepare(
-        "SELECT namespace FROM namespaces WHERE namespace = 'sample-kept'",
-      ).first(),
-    ).not.toBeNull();
-    expect(await auditRows(), "a refused delete wrote a row").toEqual(auditBefore);
-  });
-});
-
 describe("the namespace mapping", () => {
   it("a mapping changed between the read and the write is refused, and the other edit stands", async () => {
     await env.DB.prepare("INSERT INTO namespaces (namespace, repos) VALUES ('sample-race', ?1)")
@@ -107,7 +70,10 @@ describe("the site actions against real D1", () => {
       platform: "cloudflare",
     };
     const preview = (await (
-      await call(PORTAL_PREVIEW_PATH, { method: "POST", body: { action: "site_edit", params } })
+      await call(PORTAL_PREVIEW_PATH, {
+        method: "POST",
+        body: { action: "site_edit", params },
+      })
     ).json()) as PortalPreview;
     await env.DB.prepare(
       "UPDATE ops_sites SET name = 'Foxing (renamed)', revision = revision + 1 WHERE namespace = 'foxing'",
@@ -177,7 +143,10 @@ describe("the site actions against real D1", () => {
         method: "POST",
         body: {
           action: "site_remove",
-          params: { namespace: "julieedwards", revision: String(row?.revision) },
+          params: {
+            namespace: "julieedwards",
+            revision: String(row?.revision),
+          },
         },
       })
     ).json()) as PortalPreview;
@@ -217,7 +186,11 @@ describe("the Portal's reads", () => {
     const response = await call(`${PORTAL_ACTIVITY_PATH}?namespace=sample&actor=agent:sample`);
     expect(response.status).toBe(200);
     const body = (await response.json()) as PortalActivity;
-    expect(body.filter).toEqual({ namespace: "sample", actor: "agent:sample", id: null });
+    expect(body.filter).toEqual({
+      namespace: "sample",
+      actor: "agent:sample",
+      id: null,
+    });
     expect(body.limit).toBe(50);
     expect(body.rows.map((r) => r.path)).toEqual(["a.md"]);
     expect(body.rows[0].at).toMatch(/T.*Z$/);

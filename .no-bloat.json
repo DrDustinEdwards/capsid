@@ -12,13 +12,13 @@
     }
   ],
   "baseline": {
-    "measured_at": "24e19fa",
+    "measured_at": "d676683",
     "knip (Worker)": {},
     "knip (dashboard)": {},
     "jscpd": {
-      "clones": 54,
-      "lines": 420,
-      "percentage": 0.48,
+      "clones": 48,
+      "lines": 373,
+      "percentage": 0.44,
       "unread": 4
     },
     "shared copies": {
@@ -35,12 +35,12 @@
       "test/fakes.ts": 528
     },
     "tests": {
-      "files": 185,
-      "cases": 966
+      "files": 183,
+      "cases": 932
     },
     "comments": {
-      "lines": 3810,
-      "code": 74236,
+      "lines": 3733,
+      "code": 72798,
       "percentage": 4.88
     }
   }

@@ -5,7 +5,3 @@ export const APP_ROSTER = ["capsid", "dustinedwards", "foxhound", "foxing", "ger
 const MAINTENANCE_ONLY_ROSTER = ["carrel", "capsomer"] as const;
 
 export const ROSTER = [...APP_ROSTER, ...MAINTENANCE_ONLY_ROSTER] as const;
-
-export function onRoster(namespace: string): boolean {
-  return (ROSTER as readonly string[]).includes(namespace);
-}

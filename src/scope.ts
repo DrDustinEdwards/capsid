@@ -199,7 +199,7 @@ const STEP_UP_IDLE_MS = 2 * HOUR_MS;
 const STEP_UP_MAX_MS = 12 * HOUR_MS;
 
 export const STEP_UP: Record<string, readonly string[] | "*"> = {
-  capsid_admin_manage_namespaces: ["register", "update", "delete_perform"],
+  capsid_admin_manage_namespaces: ["register", "update"],
   capsid_admin_manage_agents: ["mint", "revoke", "update_scopes"],
   capsid_admin_run_controls: ["perform"],
 };
@@ -283,7 +283,7 @@ const ADMIN_REASON: Record<string, string> = {
   capsid_admin_whats_next:
     "It reads what waits on the seat across every namespace and every mapped repo (open handoffs, open pull requests and their CI, the watcher's findings and failed checks), which is wider than any one caller's scope.",
   capsid_admin_manage_namespaces:
-    "It edits the namespace-to-repo mapping, which is the authorization boundary every repo call resolves through, and its delete removes every live document of a namespace, so a scoped caller that could use it could widen itself or delete the boundary it sits behind.",
+    "It edits the namespace-to-repo mapping, which is the authorization boundary every repo call resolves through, so a scoped caller that could use it could widen itself.",
   capsid_admin_manage_agents:
     "It mints, re-scopes and revokes agents, so a scoped caller that could use it could widen itself.",
   capsid_admin_read_ops:

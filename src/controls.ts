@@ -17,8 +17,8 @@ import {
 
 const TOKEN_TTL_SECONDS = 5 * 60;
 
-// The controls' confirmation key label (auth.ts confirmKeys): its own, so a namespace delete's
-// token never performs a control. A new label retires every outstanding token.
+// The controls' confirmation key label (auth.ts confirmKeys): its own, so no other token
+// performs a control. A new label retires every outstanding token.
 const CONFIRM_LABEL = "capsid-portal-confirm:v2";
 
 function describeAction(action: PortalAction, params: ActionParams): string {
@@ -58,8 +58,6 @@ function describeAction(action: PortalAction, params: ActionParams): string {
       return `Register the project ${ns} with its repo mapping. The repo tools resolve through the mapping, so it is what an agent scoped to ${ns} may reach; its driver agent is minted separately.`;
     case "namespace_edit":
       return `Change the repo mapping of the project ${ns}. The repo tools resolve through it from the next call, so it changes what an agent scoped to ${ns} may reach. The namespace is not renamed and its documents do not move.`;
-    case "namespace_remove":
-      return `Delete the project ${ns}: its live documents (each snapshotted first) and their links, its site row and its registration. Archived documents, versions and the audit log are kept, and registering ${ns} again brings the archived documents back into scope.`;
     case "site_key_rotate":
       return `Mint a new operator key for ${ns}'s site API and set it on the site's Worker, then on Carrel. The old key stops working on each side as it is replaced. The new key is never shown, logged or recorded.`;
   }
@@ -92,8 +90,6 @@ const FIELDS: Record<PortalAction, readonly string[]> = {
   namespace_add: ["namespace", "repo", "label", "repos"],
   // The digest of the mapping its preview read is bound into the token (Plan.bind).
   namespace_edit: ["namespace", "repos"],
-  // The plan's fingerprint is bound into the token (Plan.bind), as the tool's own token binds it.
-  namespace_remove: ["namespace", "cascade", "allow_policy_paths"],
   site_key_rotate: ["namespace"],
 };
 
@@ -177,7 +173,11 @@ export async function previewControl(
   if (!plan.ok) return { ok: false, status: 400, refusal: plan.refusal };
   const { token, expiresAt } = await mintConfirm({
     keys: await confirmKeys(env, CONFIRM_LABEL),
-    claims: { action: control.name, params: { ...parsed.params, ...plan.bind }, email },
+    claims: {
+      action: control.name,
+      params: { ...parsed.params, ...plan.bind },
+      email,
+    },
     ttlSeconds: TOKEN_TTL_SECONDS,
     now: now.getTime(),
   });
@@ -195,7 +195,11 @@ export async function previewControl(
 }
 
 export type Performed =
-  | { ok: true; action: PortalAction; result: Extract<ActionResult, { ok: true }> }
+  | {
+      ok: true;
+      action: PortalAction;
+      result: Extract<ActionResult, { ok: true }>;
+    }
   | { ok: false; status: number; refusal: string };
 
 // The perform step: redeemConfirm spends the token (once, whichever surface took it), then the control runs.
@@ -208,7 +212,11 @@ export async function performControl(
   surface: Surface,
 ): Promise<Performed> {
   if (typeof token !== "string")
-    return { ok: false, status: 400, refusal: "a perform needs the token its preview returned." };
+    return {
+      ok: false,
+      status: 400,
+      refusal: "a perform needs the token its preview returned.",
+    };
   const redeemed = await redeemConfirm({
     keys: await confirmKeys(env, CONFIRM_LABEL),
     token,
