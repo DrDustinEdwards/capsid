@@ -11,7 +11,7 @@ import { DefaultBranches } from "./Ci";
 import { Incidents, ScheduledTasks } from "./Incidents";
 import { Overview } from "./Overview";
 import { UnownedResources } from "./Workers";
-import { PageHead } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
 
 const Maintenance = lazy(() => import("./Maintenance").then((m) => ({ default: m.Maintenance })));
 

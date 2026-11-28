@@ -12,14 +12,6 @@ import { ChartSlot } from "../ui/ChartSlot";
 
 const DeployTimeline = trendChart("DeployTimeline");
 
-export function PageHead({ title }: { title: string }) {
-  return (
-    <div className="pagehead">
-      <h1>{title}</h1>
-    </div>
-  );
-}
-
 export function useNsFilter(): [string, (ns: string) => void] {
   const search = useSearchString();
   const [location, navigate] = useLocation();

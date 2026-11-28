@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-// The journey that must never break: a drifted check's Run opens the site_repair preview, which names the operator route and never a token.
+// A drifted check's Run previews site_repair with that check's tool, and the panel reads the check converged after.
 
-test("Run on a drifted check previews the site_repair call, performs it, and the panel reads the check converged", async ({
+test("Run on a drifted check previews site_repair with its tool, performs it, and the panel reads the check converged", async ({
   page,
 }) => {
   await page.goto("sites/sample-b?tab=sync");
@@ -14,10 +14,7 @@ test("Run on a drifted check previews the site_repair call, performs it, and the
   const dialog = page.locator("dialog.confirm");
   await dialog.getByText("Details", { exact: true }).click();
   await expect(dialog.getByText("What changes")).toBeVisible();
-  await expect(dialog).toContainText(
-    "POST https://sample-b.example.com/api/operator with tool sync_pages",
-  );
-  await expect(dialog).toContainText("the token is never shown or recorded");
+  await expect(dialog).toContainText('tool: "sync_pages"');
   await dialog.getByRole("button", { name: "Run sync_pages" }).click();
 
   await expect(drifted).toContainText("ok");

@@ -3,8 +3,8 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "capsomer/react/dialog";
 import { Missing as NoValue } from "capsomer/react/empty";
 import { Spinner } from "capsomer/react/skeleton";
-import { useApp, type ConfirmRequest, type DrawerType } from "./ctx";
-import { fetchActivity } from "../lib/api";
+import { useApp, type DrawerType } from "./ctx";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { actionWords } from "../lib/audit-words";
 import { KIND_STATUS } from "../lib/derive";
@@ -13,7 +13,7 @@ import { parse } from "capsomer/behavior/time";
 import { Pill } from "capsomer/react/status";
 import { Time } from "capsomer/react/time";
 import { agentState, nsList } from "../lib/agents";
-import type { OpsAgent } from "../types";
+import type { OpsAgent, PortalActivity } from "../types";
 import { DangerZone } from "capsomer/react/danger-zone";
 import "capsomer/danger-zone.css";
 import "capsomer/summary-list.css";
@@ -22,13 +22,11 @@ import "capsomer/detail-panel.css";
 type Ref = { type: DrawerType; id: string };
 
 function Head({
-  label,
   title,
   sub,
   badge,
   onClose,
 }: {
-  label: string;
   title: string;
   sub?: string;
   badge?: ReactNode;
@@ -38,7 +36,6 @@ function Head({
     <>
       <header className="cap-dialog-header" data-divider>
         <div className="cap-detail-heading">
-          <p className="cap-detail-kind">{label}</p>
           <div className="cap-detail-titlerow">
             <h2 className="cap-dialog-title" id="drawerTitle">
               {title}
@@ -63,45 +60,28 @@ function Head({
   );
 }
 
-function ChangeIt({ label, req, hint }: { label: string; req: ConfirmRequest; hint?: string }) {
-  const { confirm } = useApp();
-  return (
-    <div>
-      <p className="section-title">Change it</p>
-      <div className="cap-cluster" data-gap="3">
-        <button
-          type="button"
-          className="cap-btn"
-          data-variant="primary"
-          onClick={() => confirm(req)}
-        >
-          {label}
-        </button>
-      </div>
-      {hint && (
-        <p className="cap-text hint" data-tone="dim" data-size="small">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function AgentControls({ a }: { a: OpsAgent }) {
   const { confirm } = useApp();
   if (a.revoked_at) return null;
   return (
     <div className="cap-stack" data-gap="4">
       {a.pending && (
-        <ChangeIt
-          label="Activate"
-          req={{
-            action: "activate_agent",
-            params: { name: a.name },
-            title: `Activate agent ${a.name}`,
-          }}
-          hint="Its key works only once you activate it. If you did not ask for it, revoke it."
-        />
+        <div className="cap-cluster" data-gap="3">
+          <button
+            type="button"
+            className="cap-btn"
+            data-variant="primary"
+            onClick={() =>
+              confirm({
+                action: "activate_agent",
+                params: { name: a.name },
+                title: `Activate agent ${a.name}`,
+              })
+            }
+          >
+            Activate
+          </button>
+        </div>
       )}
       <DangerZone note="Ends this credential.">
         <button
@@ -126,7 +106,7 @@ function AgentControls({ a }: { a: OpsAgent }) {
 function Missing({ what, onClose }: { what: string; onClose: () => void }) {
   return (
     <>
-      <Head label="Not found" title={what} onClose={onClose} />
+      <Head title={what} onClose={onClose} />
       <div className="cap-dialog-body cap-detail-body">
         <Alert tone="neutral">Not in the current feed.</Alert>
       </div>
@@ -136,13 +116,13 @@ function Missing({ what, onClose }: { what: string; onClose: () => void }) {
 
 function AuditBody({ id, onClose }: { id: string; onClose: () => void }) {
   const { now } = useApp();
-  const load = useAnswer(["activity", "row", id], () => fetchActivity({ id }), {
+  const load = useAnswer(["activity", "row", id], () => get<PortalActivity>("/activity", { id }), {
     keep: false,
   });
   if (!load.data && load.loading) {
     return (
       <>
-        <Head label="Audit row" title={`#${id}`} onClose={onClose} />
+        <Head title={`Audit row #${id}`} onClose={onClose} />
         <div className="cap-dialog-body cap-detail-body">
           <Spinner layout="page" label="Reading the row..." />
         </div>
@@ -152,7 +132,7 @@ function AuditBody({ id, onClose }: { id: string; onClose: () => void }) {
   if (!load.data) {
     return (
       <>
-        <Head label="Audit row" title={`#${id}`} onClose={onClose} />
+        <Head title={`Audit row #${id}`} onClose={onClose} />
         <div className="cap-dialog-body cap-detail-body">
           <Alert tone="crit">Could not read the row: {load.error}</Alert>
         </div>
@@ -163,7 +143,7 @@ function AuditBody({ id, onClose }: { id: string; onClose: () => void }) {
   if (!r) {
     return (
       <>
-        <Head label="Not found" title={`Audit row #${id}`} onClose={onClose} />
+        <Head title={`Audit row #${id}`} onClose={onClose} />
         <div className="cap-dialog-body cap-detail-body">
           <Alert tone="neutral">No audit row with this id.</Alert>
         </div>
@@ -174,21 +154,20 @@ function AuditBody({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <>
       <Head
-        label={`Audit row · ${r.namespace ?? "no namespace"}`}
         title={actionWords(r.action) ?? r.action ?? "no action"}
-        sub={`#${r.id} · ${r.action ?? "no action"} · ${r.actor ?? "no actor"}`}
+        sub={`#${r.id} · ${r.namespace ?? "no namespace"} · ${r.action ?? "no action"} · ${r.actor ?? "no actor"}`}
         onClose={onClose}
       />
       <div className="cap-dialog-body cap-detail-body">
         {d.reason !== null && (
           <div>
-            <p className="section-title">Reason</p>
+            <p className="cap-detail-section-title">Reason</p>
             <Alert tone="neutral">{d.reason}</Alert>
           </div>
         )}
         {d.changes !== null && (
           <div>
-            <p className="section-title">What changed</p>
+            <p className="cap-detail-section-title">What changed</p>
             {d.changes.length === 0 ? (
               <p className="cap-text" data-tone="dim">
                 No field changed.
@@ -221,7 +200,7 @@ function AuditBody({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
         )}
         <div>
-          <p className="section-title">Recorded</p>
+          <p className="cap-detail-section-title">Recorded</p>
           <dl className="cap-detail-record">
             <dt>When</dt>
             <dd>
@@ -273,9 +252,8 @@ function AgentBody({ name, onClose }: { name: string; onClose: () => void }) {
   return (
     <>
       <Head
-        label={`Agent · ${a.kind}`}
         title={a.name}
-        sub={`agent:${a.name}`}
+        sub={`agent:${a.name} · ${a.kind}`}
         badge={<Pill {...KIND_STATUS[st.kind]}>{st.label}</Pill>}
         onClose={onClose}
       />

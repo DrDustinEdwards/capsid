@@ -4,11 +4,13 @@ import { Spinner } from "capsomer/react/skeleton";
 import { Panel } from "capsomer/react/panel";
 import { ReadAgain } from "capsomer/react/read-state";
 import { useApp } from "../app/ctx";
-import { fetchConvergence } from "../lib/api";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { ago } from "../lib/format";
 import { parse } from "capsomer/behavior/time";
-import type { ConvergenceCheck, ConvergenceSite } from "../types";
+import type { ConvergenceCheck, ConvergenceSite, PortalConvergence } from "../types";
+
+const readConvergence = () => get<PortalConvergence>("/convergence");
 import { Status } from "capsomer/react/status";
 import "capsomer/summary-list.css";
 import "capsomer/detail-panel.css";
@@ -16,7 +18,7 @@ import "capsomer/detail-panel.css";
 // Nothing on this panel is a value of a secret; the Worker never sends one.
 
 export function Convergence({ ns }: { ns: string }) {
-  const load = useAnswer(["convergence"], fetchConvergence);
+  const load = useAnswer(["convergence"], readConvergence);
   const { reread } = load;
   const data = load.data;
   const sites = data ? data.sites.filter((s) => s.namespace === ns) : [];
@@ -247,7 +249,7 @@ function Checks({
 }
 
 export function SiteSecrets({ ns }: { ns: string }) {
-  const load = useAnswer(["convergence"], fetchConvergence);
+  const load = useAnswer(["convergence"], readConvergence);
   const site = load.data?.sites.find((s) => s.namespace === ns);
   if (!site?.secrets) return null;
   return (

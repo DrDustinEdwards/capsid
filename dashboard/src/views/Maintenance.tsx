@@ -8,8 +8,8 @@ import { Spinner } from "capsomer/react/skeleton";
 import { Panel } from "capsomer/react/panel";
 import { ReadAgain } from "capsomer/react/read-state";
 import { useApp } from "../app/ctx";
-import { fetchMaintenance } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
+import { get } from "../lib/api";
 import type { Kind } from "../lib/derive";
 import { ago } from "../lib/format";
 import { parse } from "capsomer/behavior/time";
@@ -35,7 +35,7 @@ const ROWS = 8;
 export function Maintenance() {
   const { now } = useApp();
   const [more, setMore] = useState(false);
-  const load = useAnswer<PortalMaintenance>(["maintenance"], fetchMaintenance);
+  const load = useAnswer(["maintenance"], () => get<PortalMaintenance>("/maintenance"));
 
   const data = load.data;
   const items = data

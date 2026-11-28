@@ -1,7 +1,7 @@
 import { QueryClient, dehydrate, type DehydratedState } from "@tanstack/react-query";
 import { createContext, type RouterContextProvider } from "react-router";
 import { answerOf, ask, type Answer } from "capsomer/react/data";
-import { FEED_KEY, LIVE } from "../lib/api";
+import { FEED_KEY, LIVE, apiPath } from "../lib/api";
 import type { FigureSet, OpsFeed } from "../types";
 import { figuresKey } from "../lib/trends";
 import type { ViewId } from "../app/ctx";
@@ -44,11 +44,6 @@ interface Spec {
   path: string;
 }
 
-const qs = (o: Record<string, string>) => {
-  const s = new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
-  return s ? `?${s}` : "";
-};
-
 function specsFor(
   view: ViewId,
   url: URL,
@@ -56,52 +51,48 @@ function specsFor(
   site: string | null,
 ): Spec[] {
   const p = url.searchParams;
+  const tab = p.get("tab");
   const trends: Spec = { key: [LIVE, "trends"], path: "/trends" };
-  const namespaces: Spec = { key: [LIVE, "namespaces"], path: "/namespaces" };
+  const prs: Spec = { key: ["prs"], path: "/prs" };
   const figures = (set: FigureSet): Spec => ({ key: figuresKey(set), path: `/figures?set=${set}` });
   const out: Spec[] = [];
   switch (view) {
     case "board":
-      out.push(namespaces, { key: [LIVE, "board"], path: "/board" });
+      out.push({ key: [LIVE, "board"], path: "/board" }, prs);
       break;
-    case "health": {
-      out.push(trends, { key: ["maintenance"], path: "/maintenance" });
-      const tab = p.get("tab");
+    case "health":
+      if (!tab || tab === "problems") out.push({ key: ["maintenance"], path: "/maintenance" });
+      if (tab === "backups") out.push(trends, { key: ["backups"], path: "/backups" });
+      if (tab === "ci") out.push(trends);
       if (tab === "resources") out.push({ key: ["resources"], path: "/resources" });
       break;
-    }
     case "sites": {
       if (!site) {
-        if (p.get("tab") === "deploys") out.push(trends);
+        if (tab === "deploys") out.push(trends);
         break;
       }
-      out.push(trends);
-      const tab = p.get("tab");
-      if (tab === "sync") out.push({ key: ["convergence"], path: "/convergence" });
-      if (tab === "setup")
-        out.push(
-          { key: ["convergence"], path: "/convergence" },
-          { key: ["resources"], path: "/resources" },
-        );
-      const ns = qs({ namespace: site });
+      if (tab === "sync" || tab === "setup")
+        out.push({ key: ["convergence"], path: "/convergence" });
+      if (tab === "setup") out.push({ key: ["resources"], path: "/resources" });
+      const ns = { namespace: site };
       if (tab === "deploys")
-        out.push({ key: ["workers-builds", site], path: `/workers-builds${ns}` });
+        out.push({ key: ["workers-builds", site], path: apiPath("/workers-builds", ns) });
       if (tab === "traffic") {
         out.push(
-          { key: ["site-search", site], path: `/site-search${ns}` },
-          { key: ["site-traffic", site], path: `/site-traffic${ns}` },
+          { key: ["site-search", site], path: apiPath("/site-search", ns) },
+          { key: ["site-traffic", site], path: apiPath("/site-traffic", ns) },
         );
         if (site === "capsid") out.push({ key: ["not-found"], path: "/not-found" });
       }
       break;
     }
     case "projects":
-      out.push(namespaces);
+      out.push({ key: [LIVE, "namespaces"], path: "/namespaces" });
       break;
     case "prs":
+      out.push(prs);
       break;
     case "agents": {
-      const tab = p.get("tab");
       if (!tab || tab === "roster") out.push(figures("roster"));
       if (tab === "activity") {
         const namespace = p.get("namespace") ?? "";
@@ -110,7 +101,7 @@ function specsFor(
           figures("agents"),
           {
             key: ["activity", namespace, actor],
-            path: `/activity${qs({ namespace, actor })}`,
+            path: apiPath("/activity", { namespace, actor }),
           },
           trends,
         );
@@ -119,19 +110,18 @@ function specsFor(
     }
     case "packages":
       out.push(
-        { key: ["shared-code"], path: "/shared-code" },
-        { key: ["completeness"], path: "/completeness" },
+        tab === "complete"
+          ? { key: ["completeness"], path: "/completeness" }
+          : { key: ["shared-code"], path: "/shared-code" },
       );
       break;
     case "memory": {
       const q = p.get("q")?.trim() || "";
       const doc = parseDocParam(p.get("doc"));
-      const args: Record<string, string> = doc ? { ns: doc.ns, path: doc.path } : q ? { q } : {};
       out.push({
         key: ["library", doc?.ns ?? null, doc?.path ?? null, q],
-        path: `/library${qs(args)}`,
+        path: apiPath("/library", doc ? { ns: doc.ns, path: doc.path } : { q }),
       });
-      const tab = p.get("tab");
       if (!doc && !q && (!tab || tab === "handoffs")) out.push(figures("memory"));
       break;
     }
@@ -140,7 +130,10 @@ function specsFor(
       break;
   }
   if (drawer?.type === "audit")
-    out.push({ key: ["activity", "row", drawer.id], path: `/activity${qs({ id: drawer.id })}` });
+    out.push({
+      key: ["activity", "row", drawer.id],
+      path: apiPath("/activity", { id: drawer.id }),
+    });
   return out;
 }
 

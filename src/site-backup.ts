@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import type { FetchLike } from "./http";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
-import { backupFreshness } from "./health";
+import { BACKUP_STALE_HOURS, backupFreshness } from "./health";
 import { OFFACCOUNT_REPORT_KEY, isOffaccountSite, offaccountSiteOf } from "./offaccount";
 import { readSiteConfig } from "./ops-sites";
 import type { SiteOperator } from "./ops-types/sites";
@@ -12,10 +12,14 @@ import { operatorRefusal } from "./site-jobs";
 import { takeLimit } from "./site-repair";
 import { auditStatement } from "./store-guards";
 import { taskRunStatements } from "./task-runs";
-import { parseDumpStamp, type OffaccountReport } from "./watcher-offaccount";
+import {
+  OFFACCOUNT_LATE_HOURS,
+  OFFACCOUNT_STALE_HOURS,
+  parseDumpStamp,
+  type OffaccountReport,
+} from "./watcher-offaccount";
 
-// BACKUPS FOR EVERY SITE, IN ONE PLACE checking the backups and backing up now are Capsid Admin's,
-// not a tool on each site's own admin MCP.
+// Every site's backups in one place: checking them and backing up now are Capsid Admin's, not each site's own admin MCP.
 
 const BACKUP_AUDIT_ACTION = "site-backup";
 /** The rate limit's key for back up now (src/site-repair.ts takeLimit): two minutes apart per site. */
@@ -27,10 +31,10 @@ interface BackupSite {
   operator: SiteOperator;
 }
 
-/** The sites whose operator configuration sets backup: true, in namespace order. */
 export const NO_BACKUP_SITES =
   "no site sets backup: true in its operator configuration, so there is nothing to back up.";
 
+/** The sites whose operator configuration sets backup: true, in namespace order. */
 export async function backupSites(
   env: Env,
   rows?: Awaited<ReturnType<typeof readSiteConfig>>,
@@ -111,6 +115,11 @@ export async function readSiteBackups(
     amazon_report_at: amazon?.received_at ?? null,
     // Sites with an Amazon copy that Capsid cannot check or back up yet: no backup: true.
     not_configured: unconfigured,
+    windows: {
+      dump_stale: BACKUP_STALE_HOURS,
+      copy_late: OFFACCOUNT_LATE_HOURS,
+      copy_stale: OFFACCOUNT_STALE_HOURS,
+    },
   };
 }
 

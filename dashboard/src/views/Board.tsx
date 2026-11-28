@@ -14,7 +14,7 @@ import { ChartSlot } from "../ui/ChartSlot";
 import { boardChart } from "./charts";
 import { memoryDocHref } from "./memory-links";
 import { Problems } from "./Problems";
-import { PageHead } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
 
 const HandoffsRing = boardChart("HandoffsRing");
 const HandoffsTable = boardChart("HandoffsTable");

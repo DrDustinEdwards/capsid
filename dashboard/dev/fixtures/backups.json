@@ -1,0 +1,23 @@
+{
+  "read_at": "2026-10-01T12:00:00.000Z",
+  "capsid": {
+    "status": { "last_ok": "2026-10-01T07:00:00.000Z", "age_hours": 5 },
+    "amazon": { "newest": "2026-10-01T03:00:00.000Z", "bytes": 4200000 }
+  },
+  "sites": [
+    {
+      "namespace": "sample-b",
+      "origin": "https://sample-b.example.com",
+      "status": {
+        "last_ok": "2026-09-30T05:00:00.000Z",
+        "age_hours": 31,
+        "files": { "media": { "last_ok": "2026-10-01T05:00:00.000Z", "age_hours": 7 } }
+      },
+      "error": null,
+      "amazon": { "newest": "2026-09-30T03:00:00.000Z", "bytes": 1800000 }
+    }
+  ],
+  "amazon_report_at": "2026-10-01T10:00:00.000Z",
+  "not_configured": [],
+  "windows": { "dump_stale": 26, "copy_late": 30, "copy_stale": 36 }
+}

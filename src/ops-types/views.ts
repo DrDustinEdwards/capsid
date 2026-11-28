@@ -259,4 +259,6 @@ export interface PortalBackups {
   sites: SiteBackupRow[];
   amazon_report_at: string | null;
   not_configured: string[];
+  // The Worker's windows, in hours: a dump past dump_stale, an Amazon copy past copy_late or copy_stale.
+  windows: { dump_stale: number; copy_late: number; copy_stale: number };
 }

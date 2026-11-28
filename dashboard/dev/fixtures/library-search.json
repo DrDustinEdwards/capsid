@@ -1,0 +1,35 @@
+{
+  "kind": "search",
+  "generated": "2026-10-01T12:00:00.000Z",
+  "query": "quokka",
+  "rows": [
+    {
+      "namespace": "sample",
+      "path": "decisions.md",
+      "title": "Sample decisions log",
+      "type": "decision",
+      "status": "published",
+      "updated_at": "2026-09-29T12:00:00.000Z",
+      "snippet": "# Sample decisions log\n\n- **\u0002Quokka\u0003 layout** (2026-10-09). The pages follow the \u0002quokka\u0003 layout.\n- **Two themes** (2026-10-08). Every page is checked in light "
+    },
+    {
+      "namespace": "sample",
+      "path": "rulings/quokka-layout.md",
+      "title": "The quokka layout",
+      "type": "note",
+      "status": "published",
+      "updated_at": "2026-09-28T12:00:00.000Z",
+      "snippet": "# The \u0002quokka\u0003 layout\n\nThree columns on a wide screen, one on a phone."
+    },
+    {
+      "namespace": "sample-b",
+      "path": "research/layouts.md",
+      "title": "Layouts compared",
+      "type": "reference",
+      "status": "published",
+      "updated_at": "2026-09-14T12:00:00.000Z",
+      "snippet": "# Layouts compared\n\nThe \u0002quokka\u0003 layout against two others, measured on example.com."
+    }
+  ],
+  "truncated": false
+}

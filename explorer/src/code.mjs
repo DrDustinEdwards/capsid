@@ -9,7 +9,7 @@ const MAX_DRAWN = 40;
 
 /** @param {string} id */
 export const codePath = (id) => `/s/${id}/code/`;
-export const escapePath = (/** @type {string} */ path) =>
+const escapePath = (/** @type {string} */ path) =>
   path.split("/").map(encodeURIComponent).join("/");
 
 // Section 5: CRAP up to 5 ok, 5 to 30 watch, over 30 critical (crap4j's threshold); mutation
@@ -38,12 +38,12 @@ const scoreTone = (score) =>
 const crapText = (/** @type {number} */ crap) => `CRAP ${Math.round(crap * 10) / 10}`;
 
 /** @param {number | null} crap @param {string} reason */
-export function crapStatus(crap, reason) {
+function crapStatus(crap, reason) {
   return crap === null ? status("nodata", "", reason) : status(crapTone(crap), crapText(crap));
 }
 
 /** @param {number | null} score @param {string} reason */
-export function scoreStatus(score, reason) {
+function scoreStatus(score, reason) {
   return score === null ? status("nodata", "", reason) : status(scoreTone(score), `${score}%`);
 }
 
@@ -81,7 +81,6 @@ const reasons = (map) => ({
   stale: "changed since the last mutation run",
 });
 
-// Stale beats no mutants.
 /** @param {any} r @param {any[]} fns */
 const scoreReason = (r, fns) => (fns.some((f) => f.stale) ? r.stale : r.score);
 
@@ -182,10 +181,8 @@ export function codePage(s, maps, asOf) {
   const sections = maps.map((map) => {
     const r = reasons(map);
     const fns = map.modules.flatMap((/** @type {any} */ m) => m.functions);
-    const counts = { crit: 0, warn: 0, ok: 0 };
-    for (const f of fns)
-      if (f.crap !== null)
-        counts[f.crap > CRAP_CRIT ? "crit" : f.crap > CRAP_WATCH ? "warn" : "ok"]++;
+    const counts = { crit: 0, warn: 0, ok: 0, nodata: 0 };
+    for (const f of fns) counts[crapTone(f.crap)]++;
     const folders = new Map();
     for (const m of map.modules)
       folders.set(folderOf(m.path), [...(folders.get(folderOf(m.path)) ?? []), m]);
@@ -301,7 +298,6 @@ function reposOf(model, bySystem) {
   );
 }
 
-// Named after the repo, or else the first to list it.
 /** @param {any} model @param {Map<string, any[]>} bySystem @param {string} id */
 export function codeHome(model, bySystem, id) {
   const repos = (model.systems.find((/** @type {any} */ s) => s.id === id)?.repos ?? []).map(
@@ -323,7 +319,6 @@ const functionsOf = (map) =>
     })),
   );
 
-// Null when there are no maps.
 /** @param {any} model @param {Map<string, any[]>} bySystem */
 export function codeTotals(model, bySystem) {
   const repos = reposOf(model, bySystem);
@@ -331,8 +326,10 @@ export function codeTotals(model, bySystem) {
   const fns = repos.flatMap((r) =>
     functionsOf(r.map).map((/** @type {any} */ f) => ({ ...f, repo: r.repo, system: r.system.id })),
   );
-  const worst = fns.filter((f) => f.crap !== null).sort((a, b) => b.crap - a.crap)[0] ?? null;
+  const ranked = fns.filter((f) => f.crap !== null).sort((a, b) => b.crap - a.crap);
+  const worst = ranked[0] ?? null;
   return {
+    ranked,
     repos: repos.length,
     modules: repos.reduce((n, r) => n + r.map.modules.length, 0),
     functions: fns.length,
@@ -353,7 +350,7 @@ export function codeTotals(model, bySystem) {
 
 /** @param {any} f @param {boolean} [repo] */
 const riskRow = (f, repo = false) =>
-  `<tr><th scope="row"><a href="${f.href}"><code>${escapeHtml(f.name)}</code></a></th>${repo ? `<td>${escapeHtml(f.repo.split("/")[1])}</td>` : ""}<td>${escapeHtml(f.path)}</td><td data-sort="${f.cc}">${f.cc}</td><td data-sort="${f.coverage ?? -1}">${f.coverage === null ? "" : `${Math.round(f.coverage * 100)}%`}</td><td data-sort="${f.crap ?? -1}">${crapStatus(f.crap, "no coverage report in this map")}</td></tr>`;
+  `<tr><th scope="row"><a href="${f.href}"><code>${escapeHtml(f.name)}</code></a></th>${repo ? `<td>${escapeHtml(f.repo.split("/")[1])}</td>` : ""}<td>${escapeHtml(f.path)}</td><td data-sort="${f.cc}">${f.cc}</td><td data-sort="${f.coverage ?? -1}">${f.coverage === null ? "" : `${Math.round(f.coverage * 100)}%`}</td><td data-sort="${f.crap}">${status(crapTone(f.crap), crapText(f.crap))}</td></tr>`;
 
 /** @param {string} id @param {any[]} maps */
 export function riskiest(id, maps) {
@@ -390,9 +387,7 @@ export function codeIndexPage(model, bySystem, totals, asOf) {
   const repoRows = repos
     .map((r) => {
       const fns = functionsOf(r.map);
-      const crit = fns.filter(
-        (/** @type {any} */ f) => f.crap !== null && f.crap > CRAP_CRIT,
-      ).length;
+      const crit = fns.filter((/** @type {any} */ f) => crapTone(f.crap) === "crit").length;
       const covered = fns.filter((/** @type {any} */ f) => f.coverage !== null);
       const coverage = covered.length
         ? covered.reduce((/** @type {number} */ n, /** @type {any} */ f) => n + f.coverage, 0) /
@@ -403,16 +398,10 @@ export function codeIndexPage(model, bySystem, totals, asOf) {
         (/** @type {number} */ n, /** @type {any} */ m) => n + m.loc,
         0,
       );
-      return `<tr><th scope="row"><a href="${codePath(r.system.id)}">${escapeHtml(r.repo.split("/")[1])}</a></th><td data-sort="${loc}">${loc.toLocaleString("en-US")}</td><td data-sort="${r.map.modules.length}">${r.map.modules.length}</td><td data-sort="${fns.length}">${fns.length}</td><td data-sort="${coverage ?? -1}">${coverage === null ? "" : `${Math.round(coverage * 100)}%`}</td><td data-sort="${crit}">${crit}</td><td data-sort="${r.map.cycles.length}">${r.map.cycles.length}</td><td data-sort="${score ?? -1}">${scoreStatus(score, r.map.tools.mutation ? "no mutants in this code" : "mutation testing has not run on this repo yet")}</td></tr>`;
+      return `<tr><th scope="row"><a href="${codePath(r.system.id)}">${escapeHtml(r.repo.split("/")[1])}</a></th><td data-sort="${loc}">${loc.toLocaleString("en-US")}</td><td data-sort="${r.map.modules.length}">${r.map.modules.length}</td><td data-sort="${fns.length}">${fns.length}</td><td data-sort="${coverage ?? -1}">${coverage === null ? "" : `${Math.round(coverage * 100)}%`}</td><td data-sort="${crit}">${crit}</td><td data-sort="${r.map.cycles.length}">${r.map.cycles.length}</td><td data-sort="${score ?? -1}">${scoreStatus(score, reasons(r.map).score)}</td></tr>`;
     })
     .join("");
-  const all = repos.flatMap((r) =>
-    functionsOf(r.map).map((/** @type {any} */ f) => ({ ...f, repo: r.repo, system: r.system.id })),
-  );
-  const worst = all
-    .filter((f) => f.crap !== null)
-    .sort((a, b) => b.crap - a.crap)
-    .slice(0, 25);
+  const worst = totals.ranked.slice(0, 25);
   const weak = repos
     .filter((r) => r.map.tools.mutation)
     .flatMap((r) => r.map.modules.map((/** @type {any} */ m) => ({ m, r, score: moduleScore(m) })))
@@ -432,7 +421,7 @@ export function codeIndexPage(model, bySystem, totals, asOf) {
 ${scroller("repos", `<table class="cap-table code-table" data-sortable><caption>Each public repo's size and health; choose a heading to sort</caption><thead><tr><th scope="col">Repo</th><th scope="col">Lines</th><th scope="col">Modules</th><th scope="col">Functions</th><th scope="col">Covered</th><th scope="col">Critical</th><th scope="col">Cycles</th><th scope="col">Mutation</th></tr></thead><tbody>${repoRows}</tbody></table>`, "Every repo table")}
 </section>
 <section aria-labelledby="worst-title"><h2 id="worst-title">The 25 riskiest functions</h2>
-${scroller("worst", `<table class="cap-table code-table" data-sortable><caption>By CRAP, highest first, across every public repo</caption><thead><tr><th scope="col">Function</th><th scope="col">Repo</th><th scope="col">Module</th><th scope="col">Complexity</th><th scope="col">Covered</th><th scope="col">CRAP</th></tr></thead><tbody>${worst.map((f) => riskRow(f, true)).join("")}</tbody></table>`, "The riskiest functions")}
+${scroller("worst", `<table class="cap-table code-table" data-sortable><caption>By CRAP, highest first, across every public repo</caption><thead><tr><th scope="col">Function</th><th scope="col">Repo</th><th scope="col">Module</th><th scope="col">Complexity</th><th scope="col">Covered</th><th scope="col">CRAP</th></tr></thead><tbody>${worst.map((/** @type {any} */ f) => riskRow(f, true)).join("")}</tbody></table>`, "The riskiest functions")}
 </section>
 ${
   weak.length

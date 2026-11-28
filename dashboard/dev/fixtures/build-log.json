@@ -1,0 +1,18 @@
+{
+  "generated": "2026-10-01T12:00:00.000Z",
+  "build_uuid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "log": {
+    "ok": true,
+    "data": {
+      "lines": [
+        "2026-10-01T09:00:01.000Z Cloning the repository",
+        "2026-10-01T09:00:04.000Z Installing dependencies",
+        "2026-10-01T09:00:31.000Z Building",
+        "2026-10-01T09:00:52.000Z Deployed sample-a"
+      ],
+      "line_count": 4,
+      "truncated": false,
+      "note": null
+    }
+  }
+}

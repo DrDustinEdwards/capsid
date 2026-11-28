@@ -1,4 +1,5 @@
 import { AGENT_TABS, tabOf, useApp } from "../app/ctx";
+import { Link } from "../lib/router";
 import { archiveAgents, nsList } from "../lib/agents";
 import { useFigures } from "../lib/trends";
 import { ChartSlot } from "../ui/ChartSlot";
@@ -9,7 +10,7 @@ import { parse } from "capsomer/behavior/time";
 import { Status } from "capsomer/react/status";
 import { PageTabs, useTabParam } from "../ui/pagetabs";
 import { Panel } from "capsomer/react/panel";
-import { PageHead } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
 import type { OpsAgent } from "../types";
 
 const RosterTable = boardChart("RosterTable");
@@ -34,9 +35,12 @@ export function Agents() {
 }
 
 function AgentName({ a }: { a: OpsAgent }) {
+  const { href } = useApp();
   return (
     <td>
-      <b>{a.name}</b>
+      <Link href={href(`agent:${a.name}`)} data-row="">
+        <b>{a.name}</b>
+      </Link>
       <div className="src">
         {a.kind} · {nsList(a)}
       </div>
@@ -44,7 +48,7 @@ function AgentName({ a }: { a: OpsAgent }) {
   );
 }
 
-// Revoked agents wait 7 days in the live table (docs/auth.md), then are archived. Both are history, so rows open the drawer.
+// Revoked agents wait 7 days in the live table, then are archived. Each name opens its drawer.
 function Archive() {
   const { feed, now } = useApp();
   const rows = archiveAgents(feed.live.agents);
@@ -68,7 +72,7 @@ function Archive() {
               </thead>
               <tbody>
                 {rows.map((a) => (
-                  <tr key={a.name} data-row="" data-open={`agent:${a.name}`} tabIndex={0}>
+                  <tr key={a.name}>
                     <AgentName a={a} />
                     <td data-label="Revoked">{ago(parse(a.revoked_at as string), now)}</td>
                     <td data-label="Archive">

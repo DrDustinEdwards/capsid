@@ -4,7 +4,7 @@ import type { OpsSiteConfig } from "../types";
 import { ConfigForm, useConfigForm, type Editing } from "capsomer/react/config-form";
 import "capsomer/config-form.css";
 import "capsomer/field.css";
-import { Field } from "capsomer/react/field";
+import { Check, Field } from "capsomer/react/field";
 import { DangerZone } from "capsomer/react/danger-zone";
 import "capsomer/danger-zone.css";
 import "capsomer/select.css";
@@ -176,14 +176,11 @@ export function SiteForm({
           onChange={(e) => set({ name: e.target.value })}
         />
       </Field>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={d.noSite}
-          onChange={(e) => set({ noSite: e.target.checked })}
-        />{" "}
-        Serves no site
-      </label>
+      <Check
+        label="Serves no site"
+        checked={d.noSite}
+        onChange={(e) => set({ noSite: e.target.checked })}
+      />
       <Field label="Origin" help="https:// and a hostname only.">
         <input
           id={f("origin")}

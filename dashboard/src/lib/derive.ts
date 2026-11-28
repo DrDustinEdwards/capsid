@@ -9,7 +9,7 @@ import type {
   SiteCloudflare,
   SiteSnapshot,
 } from "../types";
-import { DAY, HOUR, SLOT_MS, age, ago, hostOf } from "./format";
+import { DAY, SLOT_MS, age, ago, hostOf } from "./format";
 import { parse } from "capsomer/behavior/time";
 import { storeAttention } from "./store";
 
@@ -34,7 +34,7 @@ export const PROBE: Record<ProbeState, { kind: Kind; label: string }> = {
   down: { kind: "crit", label: "Down" },
 };
 
-// Site monitoring is optional (capsid/decisions.md, 2026-09-29): read from configuration, not the snapshot, so a stale pass cannot bring the Sites view back.
+// Site monitoring is optional: read from configuration, not the snapshot, so a stale pass cannot bring the Sites view back.
 export function hasSites(feed: OpsFeed): boolean {
   return feed.live.sites.some((s) => s.origin !== null);
 }
@@ -180,7 +180,7 @@ export function attentionItems(feed: OpsFeed, now: number, skipInbox = false): A
     }
     const h = snap.health;
     if (!h) {
-      // A warning, not a notice: an unknown backup is not a quiet fact (audit ruling 3).
+      // A warning, not a notice: an unknown backup is not a quiet fact.
       out.push({
         sev: "warn",
         kind: "Backup",
@@ -212,8 +212,7 @@ export function attentionItems(feed: OpsFeed, now: number, skipInbox = false): A
         });
       }
     }
-    const o = snap.offaccount;
-    if (!o) {
+    if (!snap.offaccount)
       out.push({
         sev: "warn",
         kind: "Backup",
@@ -222,19 +221,6 @@ export function attentionItems(feed: OpsFeed, now: number, skipInbox = false): A
         at: parse(snap.pass_at),
         open: "view:health#backups",
       });
-    } else {
-      const st = offaccountState(o, now);
-      if (st.bad || st.warn) {
-        out.push({
-          sev: st.bad ? "crit" : "warn",
-          kind: "Backup",
-          title: st.headline,
-          sub: st.detail,
-          at: o.reported_at ? parse(o.reported_at) : parse(snap.pass_at),
-          open: "view:health#backups",
-        });
-      }
-    }
     for (const c of snap.ci) {
       const st = ciState(c);
       if (!c.latest)
@@ -326,9 +312,20 @@ export function attentionItems(feed: OpsFeed, now: number, skipInbox = false): A
       at: parse(live.generated),
       open: "view:health#backups",
     });
-  // Watcher findings about an agent acting out of pattern (src/anomaly.ts, OWASP item 6; D4, 2026-10-03: a finding plus an attention item, nothing
-  // more). Warnings only. Waiting PRs live on Needs you (UX audit m2: one count, one place).
+  // Watcher findings about an agent acting out of pattern (src/anomaly.ts): a warning, nothing suspended.
   for (const f of live.findings) {
+    // The Amazon copy's verdict is the Worker's (src/watcher-offaccount.ts): an alert is critical, a late copy a warning.
+    if (f.fingerprint.startsWith("offaccount-")) {
+      out.push({
+        sev: f.class === "alert" ? "crit" : "warn",
+        kind: "Backup",
+        title: f.headline.charAt(0).toUpperCase() + f.headline.slice(1),
+        sub: `First seen ${ago(parse(f.first_seen), now)}`,
+        at: parse(f.last_seen),
+        open: "view:health#backups",
+      });
+      continue;
+    }
     if (f.class !== "attention" || !f.fingerprint.startsWith("anomaly-")) continue;
     out.push({
       sev: "warn",
@@ -407,60 +404,16 @@ export function attentionList(
   return { items, groups };
 }
 
-export const BACKUP_TARGET_HOURS = 26;
-export const BACKUP_STALE_HOURS = 50;
-
-// Windows match src/watcher-detect.ts (warning at 30 hours, alert at 36 for a copy; 13 hours report; 35 days restore drill). worst is the oldest of the sites' newest copies.
-export const OFFACCOUNT_LATE = 30 * HOUR;
-export const OFFACCOUNT_STALE = 36 * HOUR;
-const OFFACCOUNT_REPORT_STALE = 13 * HOUR;
-const OFFACCOUNT_DRILL_STALE = 35 * DAY;
-
-export function offaccountState(o: NonNullable<OpsSnapshot["offaccount"]>, now: number) {
-  const missing = o.sites.filter((s) => !s.newest).map((s) => s.site);
-  const ageOf = (s: { newest: string | null }) => (s.newest ? now - parse(s.newest) : null);
-  const stale = o.sites.filter((s) => (ageOf(s) ?? 0) >= OFFACCOUNT_STALE).map((s) => s.site);
-  const late = o.sites
-    .filter((s) => {
-      const a = ageOf(s);
-      return a != null && a >= OFFACCOUNT_LATE && a < OFFACCOUNT_STALE;
-    })
-    .map((s) => s.site);
-  const ages = o.sites.map(ageOf).filter((a): a is number => a != null);
-  const worst = ages.length ? Math.max(...ages) : null;
-  const reportAge = o.reported_at ? now - parse(o.reported_at) : null;
-  const silent = reportAge == null || reportAge >= OFFACCOUNT_REPORT_STALE;
-  // undefined on a snapshot written before the field: says nothing until the next pass.
-  const drill = o.last_drill;
-  const drillOk =
-    drill === undefined || (drill?.at != null && now - parse(drill.at) < OFFACCOUNT_DRILL_STALE);
-  const bad = missing.length > 0 || stale.length > 0 || silent || !drillOk;
-  const headline =
-    reportAge == null
-      ? "No report of the Amazon backup copy has arrived"
-      : missing.length
-        ? `The Amazon backup copy holds nothing for ${missing.join(", ")}`
-        : stale.length
-          ? `The Amazon backup copy is stale for ${stale.join(", ")}`
-          : silent
-            ? `The Amazon backup copy has not reported in ${(reportAge / HOUR).toFixed(0)} hours`
-            : !drillOk
-              ? "No restore drill from Amazon has passed in 35 days"
-              : late.length
-                ? `The Amazon backup copy is late for ${late.join(", ")}`
-                : "The Amazon backup copy is current";
-  const detail = o.last_run
-    ? `Last copy run ${o.last_run.conclusion ?? "still running"}${o.last_run.at ? ` ${ago(parse(o.last_run.at), now)}` : ""}`
-    : "No copy run recorded";
-  return {
-    missing,
-    stale,
-    late,
-    worst,
-    reportAge,
-    bad,
-    warn: !bad && late.length > 0,
-    headline,
-    detail,
-  };
+// The Worker's verdict on the Amazon copy is its open offaccount-* findings (src/watcher-offaccount.ts).
+export function copyVerdict(feed: OpsFeed) {
+  const found = feed.live.findings.filter((f) => f.fingerprint.startsWith("offaccount-"));
+  const tone: Tone = found.some((f) => f.class === "alert") ? "crit" : found.length ? "warn" : "ok";
+  const site = (name: string) =>
+    found.find(
+      (f) =>
+        /^offaccount-(?:stale|late|no-copy)-/.test(f.fingerprint) &&
+        f.fingerprint.endsWith(`-${name}`),
+    );
+  const said = found.map((f) => f.headline).join("; ");
+  return { found, tone, site, said: said.charAt(0).toUpperCase() + said.slice(1) };
 }

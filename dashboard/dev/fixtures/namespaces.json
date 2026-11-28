@@ -1,0 +1,30 @@
+{
+  "generated": "2026-10-01T12:00:00.000Z",
+  "namespaces": [
+    {
+      "namespace": "sample",
+      "latest_report": { "integrity": 0.93, "generated": "2026-09-30T10:00:00.000Z" },
+      "repos": [{ "repo": "example-org/sample", "label": "primary" }]
+    },
+    {
+      "namespace": "sample-b",
+      "latest_report": null,
+      "repos": [{ "repo": "example-org/sample-b", "label": "primary" }]
+    },
+    {
+      "namespace": "sample-c",
+      "latest_report": { "integrity": null, "generated": "2026-09-28T14:00:00.000Z" },
+      "repos": [{ "repo": "example-org/sample-c", "label": "primary" }]
+    },
+    {
+      "namespace": "sample-d",
+      "latest_report": null,
+      "repos": [{ "repo": "example-org/sample-d", "label": "primary" }]
+    },
+    {
+      "namespace": "sample-f",
+      "latest_report": null,
+      "repos": [{ "repo": "example-org/sample-f", "label": "primary" }]
+    }
+  ]
+}

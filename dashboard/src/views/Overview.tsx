@@ -1,7 +1,7 @@
 import { StatTile, type StatTileProps, StatTiles } from "capsomer/react/stat-tile";
 import { Link } from "../lib/router";
 import { placePath, useApp } from "../app/ctx";
-import { ciState, hasSites, offaccountState } from "../lib/derive";
+import { ciState, copyVerdict, hasSites } from "../lib/derive";
 import { HOUR, ago } from "../lib/format";
 import { parse } from "capsomer/behavior/time";
 import "capsomer/stat-tile.css";
@@ -30,7 +30,9 @@ export function Overview() {
   const snap = feed.snapshot;
   const backup = snap?.health?.backup ?? null;
   const copy = snap?.offaccount ?? null;
-  const copyState = copy ? offaccountState(copy, now) : null;
+  const verdict = copyVerdict(feed);
+  const ages = (copy?.sites ?? []).map((s) => (s.newest ? now - parse(s.newest) : null));
+  const worst = ages.includes(null) || !ages.length ? null : Math.max(...(ages as number[]));
   const findingsOpen = c.findings;
   const sitesOn = hasSites(feed);
   const siteTile: Tile | null = !sitesOn
@@ -86,16 +88,13 @@ export function Overview() {
             reason: "health not read",
             go: "health#backups",
           },
-    copy && copyState
+    copy
       ? {
           label: "Amazon copy",
-          figure: copyState.worst == null ? "No copy" : (copyState.worst / HOUR).toFixed(0),
-          unit: copyState.worst == null ? undefined : "h",
-          detail:
-            copyState.bad || copyState.warn
-              ? copyState.headline
-              : `oldest of ${copy.sites.length} sites · ${copyState.detail.toLowerCase()}`,
-          tone: copyState.bad ? "crit" : copyState.warn ? "warn" : "ok",
+          figure: worst == null ? "No copy" : (worst / HOUR).toFixed(0),
+          unit: worst == null ? undefined : "h",
+          detail: verdict.found.length ? verdict.said : `oldest of ${copy.sites.length} sites`,
+          tone: verdict.tone,
           go: "health#backups",
         }
       : snap
@@ -115,7 +114,7 @@ export function Overview() {
   ];
   return (
     <div className="cap-stack" id="summary">
-      {/* A tile is never narrower than its text, so the row wraps instead of cutting a word (design D3). */}
+      {/* A tile is never narrower than its text, so the row wraps instead of cutting a word. */}
       <StatTiles label="Health figures">
         {tiles.map(({ go, ...t }) => (
           <StatTile

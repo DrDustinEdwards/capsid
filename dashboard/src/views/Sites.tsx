@@ -16,7 +16,8 @@ import { shortCount } from "capsomer/behavior/format";
 import { KIND_STATUS, PROBE, cfOk, cfShort, siteKey } from "../lib/derive";
 import { ErrorSpark, UptimeFoot, UptimeTicks, errorTotals } from "../ui/charts";
 import { Pill, Status } from "capsomer/react/status";
-import { FilterEmpty, NoSnapshot, NsChips, PageHead, useNsFilter } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
+import { FilterEmpty, NoSnapshot, NsChips, useNsFilter } from "./shared";
 
 const SiteForm = lazy(() => import("./SiteConfig").then((m) => ({ default: m.SiteForm })));
 
@@ -248,9 +249,11 @@ function FleetTable({ sites }: { sites: SiteSnapshot[] }) {
           {sites.map((s) => {
             const p = PROBE[s.state];
             return (
-              <tr key={siteKey(s)} data-row="" data-open={`site:${siteKey(s)}`} tabIndex={0}>
+              <tr key={siteKey(s)}>
                 <td className="site">
-                  <b>{s.name}</b>
+                  <Link href={sitePath(s.namespace)} data-row="">
+                    <b>{s.name}</b>
+                  </Link>
                   <span>{hostOf(s.origin)}</span>
                 </td>
                 <td data-label="Status">

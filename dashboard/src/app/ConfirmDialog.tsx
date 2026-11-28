@@ -16,6 +16,7 @@ import { performAction, previewAction } from "../lib/api";
 import { ago } from "../lib/format";
 import { parse, utc } from "capsomer/behavior/time";
 import type { PortalPerformed, PortalPreview } from "../types";
+import "capsomer/detail-panel.css";
 import { DESTRUCTIVE, ONE_WAY, performLabel, type ConfirmRequest } from "./ctx";
 
 interface DialogProps {
@@ -129,7 +130,7 @@ export function ConfirmDialog({ req, csrf, onClose, onSignedOut }: DialogProps) 
           <Disclosure summary="Details">
             <div className="cap-stack" data-gap="4">
               <div>
-                <p className="section-title">What changes</p>
+                <p className="cap-detail-section-title">What changes</p>
                 {preview.changes.length ? (
                   <ul className="plain">
                     {preview.changes.map((c, i) => (
@@ -143,7 +144,7 @@ export function ConfirmDialog({ req, csrf, onClose, onSignedOut }: DialogProps) 
                 )}
               </div>
               <div>
-                <p className="section-title">Audit rows it writes</p>
+                <p className="cap-detail-section-title">Audit rows it writes</p>
                 {preview.audit.length ? (
                   <ul className="plain cap-mono">
                     {preview.audit.map((a, i) => (

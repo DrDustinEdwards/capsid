@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useApp } from "../app/ctx";
+import { sitePath, useApp } from "../app/ctx";
+import { Link } from "../lib/router";
 import type { CfDeploy, SiteSnapshot } from "../types";
 import { cfNoData, cfOk, siteKey } from "../lib/derive";
 import { DAY, ago, shortId } from "../lib/format";
@@ -77,17 +78,14 @@ export function Deploys() {
                 </thead>
                 <tbody>
                   {list.map(({ s, d }) => (
-                    <tr
-                      key={`${siteKey(s)}-${d.id}`}
-                      data-row=""
-                      data-open={`site:${siteKey(s)}`}
-                      tabIndex={0}
-                    >
+                    <tr key={`${siteKey(s)}-${d.id}`}>
                       <td className="cap-num" title={utc(parse(d.created_on))}>
                         {ago(parse(d.created_on), now)}
                       </td>
                       <td>
-                        <b>{s.name}</b>
+                        <Link href={sitePath(s.namespace)} data-row="">
+                          <b>{s.name}</b>
+                        </Link>
                       </td>
                       <td className="cap-mono">
                         {d.version_id ? (

@@ -70,7 +70,7 @@ test("Health: findings with how long each has been open, and the backups' ages a
     has: page.getByRole("heading", { name: "Backup age" }),
   });
   await expect(age.getByRole("meter")).toHaveCount(2);
-  await expect(age.getByText("Past the 26 h target")).toBeVisible();
+  await expect(age.getByText("Past the 26 h window")).toBeVisible();
   await expect(chart(page, "Backup runs, last 14 days").locator("svg[role='img']")).toHaveCount(1);
   await expect(page.getByText("Weekly", { exact: true })).toBeVisible();
 });

@@ -26,7 +26,9 @@ export function DefaultBranches() {
                   <th>Latest run</th>
                   <th>Sha</th>
                   <th>When</th>
-                  <th />
+                  <th>
+                    <span className="cap-sr-only">Run</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>

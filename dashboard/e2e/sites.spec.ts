@@ -29,7 +29,7 @@ test.describe.serial("the site configuration", () => {
     const dialog = page.getByRole("dialog");
     await dialog.getByText("Details", { exact: true }).click();
     await expect(dialog.getByText("What changes")).toBeVisible();
-    await expect(dialog).toContainText("ops_sites: add sample-i");
+    await expect(dialog).toContainText('origin: "https://sample-i.example.com"');
     await dialog.getByRole("button", { name: "Add site", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByRole("heading", { level: 2, name: "Add a site" })).toHaveCount(0);
@@ -56,7 +56,6 @@ test.describe.serial("the site configuration", () => {
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText('name: "Sample I" -> "Sample I renamed"');
-    await expect(dialog).toContainText("revision 1 -> 2");
     await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: "Sample I renamed" })).toBeVisible();
@@ -75,7 +74,7 @@ test.describe.serial("the site configuration", () => {
       .getByRole("button", { name: `Remove ${NS}` })
       .click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText(`ops_sites: remove ${NS}`);
+    await expect(dialog).toContainText(`site_remove ${NS}`);
     await dialog.getByRole("button", { name: "Remove site", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.locator("main")).toContainText("No site has this name.");

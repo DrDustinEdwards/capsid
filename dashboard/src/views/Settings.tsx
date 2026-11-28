@@ -7,7 +7,7 @@ import { Panel } from "capsomer/react/panel";
 import "capsomer/segmented.css";
 import "capsomer/switch.css";
 import "./Settings.css";
-import { PageHead } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
 
 const PhoneAlerts = lazy(() => import("./PhoneAlerts").then((m) => ({ default: m.PhoneAlerts })));
 
@@ -29,7 +29,7 @@ function Display() {
     <Panel flush title="Display" src="this browser only">
       <div className="body cap-stack" data-gap="4">
         <div className="prefrow">
-          <span className="section-title">Theme</span>
+          <span>Theme</span>
           <ThemeSwitch prefKey={THEME_PREF} />
         </div>
         <div className="prefrow">
@@ -39,9 +39,6 @@ function Display() {
             checked={singleKeys}
             onCheckedChange={setSingleKeys}
           />
-          <span className="cap-text" data-tone="dim">
-            Turn off if they clash with a screen reader.
-          </span>
         </div>
       </div>
     </Panel>

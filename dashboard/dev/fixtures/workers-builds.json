@@ -1,0 +1,34 @@
+{
+  "generated": "2026-10-01T12:00:00.000Z",
+  "namespace": "sample",
+  "script": "sample-a",
+  "builds": {
+    "ok": true,
+    "data": {
+      "builds": [
+        {
+          "build_uuid": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+          "status": "stopped",
+          "outcome": "success",
+          "created_on": "2026-10-01T09:00:00.000Z",
+          "stopped_on": "2026-10-01T09:03:00.000Z",
+          "branch": "main",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "commit_message": "Fix the sample protocol page",
+          "source": "push_event"
+        },
+        {
+          "build_uuid": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+          "status": "stopped",
+          "outcome": "fail",
+          "created_on": "2026-09-30T09:00:00.000Z",
+          "stopped_on": "2026-09-30T09:06:00.000Z",
+          "branch": "main",
+          "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "commit_message": "Add the sample feed",
+          "source": "push_event"
+        }
+      ]
+    }
+  }
+}

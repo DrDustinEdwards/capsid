@@ -2,12 +2,12 @@ import "capsomer/row-list.css";
 import "capsomer/time.css";
 import "capsomer/not-found-report.css";
 import { NotFoundReport } from "capsomer/react/not-found-report";
-import { fetchNotFound } from "../lib/api";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import type { PortalNotFound } from "../types";
 
 export function NotFound() {
-  const load = useAnswer<PortalNotFound>(["not-found"], fetchNotFound);
+  const load = useAnswer(["not-found"], () => get<PortalNotFound>("/not-found"));
   const d = load.data;
   const days = d?.days ?? 30;
   return (

@@ -17,7 +17,7 @@ const sentence = (text) =>
     .replace(/:$/, ".") ?? text.split("\n\n")[0];
 
 /** @param {any} t */
-export function kindsOf(t) {
+function kindsOf(t) {
   const kinds = [t.hints.readOnlyHint ? "reads" : t.hints.destructiveHint ? "changes" : "adds"];
   if (t.server === "Capsid Admin") kinds.push("admin");
   if (t.hints.openWorldHint) kinds.push("outside");
@@ -61,7 +61,7 @@ function said(para) {
 }
 
 /** @param {any[]} tools @param {string} asOf */
-export function toolsPage(tools, asOf) {
+function toolsPage(tools, asOf) {
   const servers = ["Capsid", "Capsid Admin"];
   const chips = [
     ["all", "All"],
@@ -108,7 +108,7 @@ ${servers
 }
 
 /** @param {any} t @param {any[]} tools @param {string} asOf */
-export function toolPage(t, tools, asOf) {
+function toolPage(t, tools, asOf) {
   const rest = t.description.split("\n\n");
   const i = tools.indexOf(t);
   const near = [tools[i - 1], tools[i + 1]].filter(Boolean);

@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "read_at": "2026-10-01T07:00:00.000Z",
+  "workers": [
+    {
+      "script": "sample-a",
+      "system": "sample",
+      "error": null,
+      "secrets": ["SAMPLE_API_KEY", "SESSION_SECRET"],
+      "vars": ["DEPLOY_SHA"],
+      "d1": [{ "binding": "DB", "database": "sample" }],
+      "kv": [{ "binding": "APP_KV", "namespace": "sample-app-kv" }],
+      "r2": [{ "binding": "MEDIA", "bucket": "sample-media" }],
+      "durable_objects": [{ "binding": "RATE_LIMITER", "class": "RateLimiter", "script": null }],
+      "queues": [],
+      "services": [],
+      "other": [],
+      "previews": [{ "binding": "MEDIA", "store": "sample-preview-media" }]
+    },
+    {
+      "script": "sample-admin",
+      "system": "sample",
+      "error": null,
+      "secrets": ["OPERATOR_TOKEN"],
+      "vars": [],
+      "d1": [{ "binding": "DB", "database": "sample" }],
+      "kv": [],
+      "r2": [],
+      "durable_objects": [],
+      "queues": [],
+      "services": [{ "binding": "SITE", "service": "sample-a" }],
+      "other": [],
+      "previews": []
+    },
+    {
+      "script": "sample-old",
+      "system": null,
+      "error": null,
+      "secrets": [],
+      "vars": ["DEPLOY_SHA"],
+      "d1": [],
+      "kv": [],
+      "r2": [],
+      "durable_objects": [],
+      "queues": [],
+      "services": [],
+      "other": [],
+      "previews": []
+    }
+  ],
+  "databases": [
+    {
+      "name": "sample",
+      "tables": ["posts", "posts_fts", "media", "cron_runs"],
+      "tables_error": null,
+      "used_by": [
+        { "script": "sample-a", "system": "sample", "binding": "DB" },
+        { "script": "sample-admin", "system": "sample", "binding": "DB" }
+      ]
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "title": "sample-app-kv",
+      "used_by": [{ "script": "sample-a", "system": "sample", "binding": "APP_KV" }]
+    }
+  ],
+  "buckets": [
+    {
+      "name": "sample-media",
+      "used_by": [{ "script": "sample-a", "system": "sample", "binding": "MEDIA" }]
+    },
+    { "name": "sample-old-media", "used_by": [] },
+    {
+      "name": "sample-preview-media",
+      "used_by": [{ "script": "sample-a", "system": "sample", "binding": "MEDIA (preview)" }]
+    }
+  ],
+  "problems": []
+}

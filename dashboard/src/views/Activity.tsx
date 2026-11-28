@@ -1,7 +1,8 @@
 import { Banner } from "capsomer/react/banner";
 import { useUrlFilters } from "capsomer/react/route-hooks";
 import { useApp } from "../app/ctx";
-import { fetchActivity } from "../lib/api";
+import { Link } from "../lib/router";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { actionWords } from "../lib/audit-words";
 import { ago } from "../lib/format";
@@ -37,13 +38,13 @@ function WhoActed() {
 }
 
 export function Activity() {
-  const { feed, now: appNow } = useApp();
+  const { feed, now: appNow, href } = useApp();
   const filters = useUrlFilters(["namespace", "actor"] as const, { fixed: { tab: "activity" } });
   const { namespace, actor } = filters.applied;
   const { namespace: nsInput, actor: actorInput } = filters.input;
 
-  const load = useAnswer<PortalActivity>(["activity", namespace, actor], () =>
-    fetchActivity({ namespace, actor }),
+  const load = useAnswer(["activity", namespace, actor], () =>
+    get<PortalActivity>("/activity", { namespace, actor }),
   );
 
   const data = load.data;
@@ -144,9 +145,11 @@ export function Activity() {
               </thead>
               <tbody>
                 {data.rows.map((r) => (
-                  <tr key={r.id} data-row="" data-open={`audit:${r.id}`} tabIndex={0}>
+                  <tr key={r.id}>
                     <td data-label="When" className="cap-num" title={utc(parse(r.at))}>
-                      {ago(parse(r.at), now)}
+                      <Link href={href(`audit:${r.id}`)} data-row="">
+                        {ago(parse(r.at), now)}
+                      </Link>
                     </td>
                     <td data-label="Who" className="cap-mono">
                       {r.actor ?? <Missing reason="the row names no actor">unrecorded</Missing>}
