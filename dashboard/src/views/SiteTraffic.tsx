@@ -4,7 +4,7 @@ import "capsomer/log-view.css";
 import { Panel } from "capsomer/react/panel";
 import { ReadState, SourceState, type SourceResult } from "capsomer/react/read-state";
 import { useApp } from "../app/ctx";
-import { fetchBuildLog, fetchSiteSearch, fetchSiteTraffic, fetchWorkersBuilds } from "../lib/api";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { ago, pct, shortId } from "../lib/format";
 import { shortCount } from "capsomer/behavior/format";
@@ -27,6 +27,10 @@ import "capsomer/detail-panel.css";
 const NotFound = lazy(() => import("./NotFound").then((m) => ({ default: m.NotFound })));
 
 // The text a source returns (queries, paths, commit messages, logs) is strangers' text, shown as text.
+
+// A site's read, keyed and addressed by the same name.
+const useSiteRead = <T,>(path: string, ns: string) =>
+  useAnswer([path, ns], () => get<T>(`/${path}`, { namespace: ns }));
 
 function Source<T>({ src, children }: { src: SiteSource<T>; children: (data: T) => ReactNode }) {
   const result: SourceResult<T> = src.ok
@@ -60,18 +64,11 @@ function SearchTable({
         <thead>
           <tr>
             <th scope="col">{label}</th>
-            <th scope="col" className="cap-num">
-              Clicks
-            </th>
-            <th scope="col" className="cap-num">
-              Impressions
-            </th>
-            <th scope="col" className="cap-num">
-              CTR
-            </th>
-            <th scope="col" className="cap-num">
-              Position
-            </th>
+            {["Clicks", "Impressions", "CTR", "Position"].map((h) => (
+              <th key={h} scope="col" className="cap-num">
+                {h}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -109,7 +106,7 @@ function Totals({ items }: { items: Array<[string, string]> }) {
 }
 
 function Search({ ns }: { ns: string }) {
-  const load = useAnswer<PortalSiteSearch>(["site-search", ns], () => fetchSiteSearch(ns));
+  const load = useSiteRead<PortalSiteSearch>("site-search", ns);
   const d = load.data;
   return (
     <div className="cap-panes" data-even data-gap="5">
@@ -303,7 +300,7 @@ function Vitals({ v }: { v: TrafficWebVitals }) {
 }
 
 function Traffic({ ns }: { ns: string }) {
-  const load = useAnswer<PortalSiteTraffic>(["site-traffic", ns], () => fetchSiteTraffic(ns));
+  const load = useSiteRead<PortalSiteTraffic>("site-traffic", ns);
   const d = load.data;
   const edge = `${d?.days ?? 7} days`;
   return (
@@ -498,7 +495,7 @@ function buildState(b: { status: string | null; outcome: string | null }): {
 }
 
 function BuildLog({ build }: { build: string }) {
-  const load = useAnswer<PortalBuildLog>(["build-log", build], () => fetchBuildLog(build), {
+  const load = useAnswer(["build-log", build], () => get<PortalBuildLog>("/build-log", { build }), {
     keep: false,
   });
   const d = load.data;
@@ -528,7 +525,7 @@ function BuildLog({ build }: { build: string }) {
 
 export function SiteBuilds({ ns }: { ns: string }) {
   const { now } = useApp();
-  const load = useAnswer<PortalWorkersBuilds>(["workers-builds", ns], () => fetchWorkersBuilds(ns));
+  const load = useSiteRead<PortalWorkersBuilds>("workers-builds", ns);
   const [open, setOpen] = useState<string | null>(null);
   const d = load.data;
   return (

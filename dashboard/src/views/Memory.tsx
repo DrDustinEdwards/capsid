@@ -10,7 +10,7 @@ import "capsomer/filter-bar.css";
 import "./Memory.css";
 import { Link, useLocation, useSearchString } from "../lib/router";
 import { MEMORY_TABS, routePath, tabOf, useApp, type MemoryTab } from "../app/ctx";
-import { fetchLibrary } from "../lib/api";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { ago } from "../lib/format";
 import { parse } from "capsomer/behavior/time";
@@ -21,7 +21,7 @@ import { ChartSlot } from "../ui/ChartSlot";
 import { boardChart } from "./charts";
 import { memoryDocHref } from "./memory-links";
 import { Status } from "capsomer/react/status";
-import { PageHead } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
 
 const SHELVES: Array<{ id: LibraryShelf; title: string; none: string }> = [
   { id: "decisions", title: "Decisions", none: "No decision record yet." },
@@ -50,9 +50,10 @@ export function Memory() {
   const docPath = doc?.path ?? null;
   const tabParam = useTabParam();
   const tab: MemoryTab = q ? "search" : (tabOf(MEMORY_TABS, tabParam) ?? MEMORY_TABS[0].id);
-  const load = useAnswer<PortalLibrary>(["library", docNs, docPath, q], () =>
-    fetchLibrary(
-      docNs !== null && docPath !== null ? { ns: docNs, path: docPath } : q ? { q } : null,
+  const load = useAnswer(["library", docNs, docPath, q], () =>
+    get<PortalLibrary>(
+      "/library",
+      docNs !== null && docPath !== null ? { ns: docNs, path: docPath } : { q },
     ),
   );
   const submit = (e: FormEvent<HTMLFormElement>) => {

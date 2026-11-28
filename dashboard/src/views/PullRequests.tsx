@@ -5,7 +5,7 @@ import { ago } from "../lib/format";
 import { usePrs } from "../lib/trends";
 import { ChartSlot } from "../ui/ChartSlot";
 import { boardChart } from "./charts";
-import { PageHead } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
 
 const PrTable = boardChart("PrTable");
 

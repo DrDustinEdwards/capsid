@@ -27,7 +27,7 @@ function Stale({ error }: { error: string | null }) {
   ) : null;
 }
 
-// First chart on Needs you: this week's minutes, the change on last week, and eight weeks as a line (Dustin's review, 2026-10-11).
+// The Board's first chart: this week's minutes, the change on last week, and eight weeks as a line.
 export function MinutesTile() {
   const { data, error, loading } = useTrends();
   if (loading && !data) return null;

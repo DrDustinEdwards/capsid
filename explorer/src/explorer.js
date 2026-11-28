@@ -15,7 +15,6 @@ startPage();
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
-document.documentElement.classList.add("js");
 enhanceHeader(document, {
   suggest: async (query) =>
     rank(await entriesOf(), query).map(([kind, title, detail, url]) => ({
@@ -167,12 +166,11 @@ enhanceTabs();
 
 // Every circuit lights by the rule the build drew it with (src/rules.mjs reaches, src/scope.ts needFor).
 for (const panel of document.querySelectorAll("[data-board]")) {
-  const breakers = panel;
   const count = panel.querySelector("[data-board-count]");
   const circuits = [...panel.querySelectorAll(".circuit")];
   const apply = () => {
     const h = Object.fromEntries(
-      [...breakers.querySelectorAll("[data-grant]")].map((b) => [
+      [...panel.querySelectorAll("[data-grant]")].map((b) => [
         b.dataset.grant,
         b.getAttribute("aria-pressed") === "true",
       ]),
@@ -187,7 +185,7 @@ for (const panel of document.querySelectorAll("[data-board]")) {
       h,
     );
   };
-  for (const b of breakers.querySelectorAll("[data-grant]")) {
+  for (const b of panel.querySelectorAll("[data-grant]")) {
     b.addEventListener("click", () => {
       b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
       apply();
@@ -430,9 +428,7 @@ if (field) {
 }
 
 if (!reduced.matches && "IntersectionObserver" in window) {
-  const parts = document.querySelectorAll(
-    "main.wide > section:not(.board) > *, main.wide .poster > li",
-  );
+  const parts = document.querySelectorAll("main.wide > section:not(.board) > *");
   const seen = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {

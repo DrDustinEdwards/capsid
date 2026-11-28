@@ -1,9 +1,10 @@
+import { Banner } from "capsomer/react/banner";
 import { Empty, Missing } from "capsomer/react/empty";
 import { Spinner } from "capsomer/react/skeleton";
 import { Panel } from "capsomer/react/panel";
 import { useApp } from "../app/ctx";
-import { fetchResources } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
+import { get } from "../lib/api";
 import { ago } from "../lib/format";
 import { parse } from "capsomer/behavior/time";
 import type { ResourcesDoc } from "../types";
@@ -14,44 +15,26 @@ type User = ResourcesDoc["databases"][number]["used_by"][number];
 
 const names = (list: string[]) =>
   list.length ? <span className="cap-mono">{list.join(", ")}</span> : <Missing />;
-const pairs = (list: Array<{ binding: string; to: string }>) =>
-  list.length ? (
-    <span className="cap-mono">{list.map((p) => `${p.binding} → ${p.to}`).join(", ")}</span>
-  ) : (
-    <Missing />
-  );
 
 function WorkerPanel({ w }: { w: Worker }) {
-  const rows: Array<[string, React.ReactNode, number]> = [
-    ["Secrets", names(w.secrets), w.secrets.length],
-    ["Variables", names(w.vars), w.vars.length],
-    ["D1", pairs(w.d1.map((d) => ({ binding: d.binding, to: d.database }))), w.d1.length],
-    ["KV", pairs(w.kv.map((k) => ({ binding: k.binding, to: k.namespace }))), w.kv.length],
-    ["R2", pairs(w.r2.map((r) => ({ binding: r.binding, to: r.bucket }))), w.r2.length],
+  const rows: Array<[string, string[]]> = [
+    ["Secrets", w.secrets],
+    ["Variables", w.vars],
+    ["D1", w.d1.map((d) => `${d.binding} → ${d.database}`)],
+    ["KV", w.kv.map((k) => `${k.binding} → ${k.namespace}`)],
+    ["R2", w.r2.map((r) => `${r.binding} → ${r.bucket}`)],
     [
       "Durable Objects",
-      pairs(
-        w.durable_objects.map((d) => ({
-          binding: d.binding,
-          to: d.script ? `${d.class} in ${d.script}` : d.class,
-        })),
+      w.durable_objects.map(
+        (d) => `${d.binding} → ${d.script ? `${d.class} in ${d.script}` : d.class}`,
       ),
-      w.durable_objects.length,
     ],
-    ["Queues", pairs(w.queues.map((q) => ({ binding: q.binding, to: q.queue }))), w.queues.length],
-    [
-      "Services",
-      pairs(w.services.map((s) => ({ binding: s.binding, to: s.service }))),
-      w.services.length,
-    ],
-    ["Other", pairs(w.other.map((o) => ({ binding: o.binding, to: o.kind }))), w.other.length],
-    [
-      "Previews",
-      pairs(w.previews.map((p) => ({ binding: p.binding, to: p.store }))),
-      w.previews.length,
-    ],
+    ["Queues", w.queues.map((q) => `${q.binding} → ${q.queue}`)],
+    ["Services", w.services.map((x) => `${x.binding} → ${x.service}`)],
+    ["Other", w.other.map((o) => `${o.binding} → ${o.kind}`)],
+    ["Previews", w.previews.map((p) => `${p.binding} → ${p.store}`)],
   ];
-  const shown = rows.filter(([label, , n]) => n > 0 || label === "Secrets");
+  const shown = rows.filter(([label, items]) => items.length > 0 || label === "Secrets");
   return (
     <Panel
       flush
@@ -67,12 +50,6 @@ function WorkerPanel({ w }: { w: Worker }) {
           <Status tone="warn">No system lists it</Status>
         )
       }
-      footer={
-        <span
-          className="cap-text"
-          data-tone="dim"
-        >{`${w.secrets.length} ${w.secrets.length === 1 ? "secret" : "secrets"} · ${w.d1.length + w.kv.length + w.r2.length} ${w.d1.length + w.kv.length + w.r2.length === 1 ? "store" : "stores"}`}</span>
-      }
     >
       {w.error ? (
         <p className="shared-none">
@@ -86,10 +63,10 @@ function WorkerPanel({ w }: { w: Worker }) {
             <col />
           </colgroup>
           <tbody>
-            {shown.map(([label, value]) => (
+            {shown.map(([label, items]) => (
               <tr key={label}>
                 <th scope="row">{label}</th>
-                <td>{value}</td>
+                <td>{names(items)}</td>
               </tr>
             ))}
           </tbody>
@@ -184,8 +161,20 @@ function StoresPanel({ doc }: { doc: ResourcesDoc }) {
   );
 }
 
-function useResources() {
-  return useAnswer<ResourcesDoc>(["resources"], fetchResources);
+const useResources = () => useAnswer(["resources"], () => get<ResourcesDoc>("/resources"));
+
+// A read that failed after an earlier one leaves that one on screen, so the failure is said above it.
+function Problems({ load, doc }: { load: ReturnType<typeof useResources>; doc: ResourcesDoc }) {
+  return (
+    <>
+      {load.error && <Banner tone="crit">Could not read the Workers again: {load.error}</Banner>}
+      {doc.problems.map((p) => (
+        <p key={p} className="shared-none">
+          <Status tone="nodata">{p}</Status>
+        </p>
+      ))}
+    </>
+  );
 }
 
 function NotRead({ load }: { load: ReturnType<typeof useResources> }) {
@@ -240,12 +229,13 @@ export function SiteWorkers({ scripts }: { scripts: ReadonlyArray<string> }) {
   const workers = doc.workers.filter((w) => owned.has(w.script));
   return (
     <>
+      <Problems load={load} doc={doc} />
       {workers.length === 0 ? (
         <p className="shared-none">
           <Status tone="nodata">
             {scripts.length
               ? `Cloudflare has no Worker named ${scripts.join(" or ")}.`
-              : "No Worker script is known for this site: set one in its settings above."}
+              : "No Worker script is known for this site."}
           </Status>
         </p>
       ) : (
@@ -269,11 +259,7 @@ export function UnownedResources({ siteScripts }: { siteScripts: ReadonlyArray<s
   const rest = doc.workers.filter((w) => !owned.has(w.script));
   return (
     <div className="cap-stack">
-      {doc.problems.map((p) => (
-        <p key={p} className="shared-none">
-          <Status tone="nodata">{p}</Status>
-        </p>
-      ))}
+      <Problems load={load} doc={doc} />
       {rest.map((w) => (
         <WorkerPanel key={w.script} w={w} />
       ))}

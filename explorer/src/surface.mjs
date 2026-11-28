@@ -7,7 +7,7 @@ import {
   registerCapsidTools,
   TOOLS,
 } from "../../src/tools/surface.ts";
-import { TOOL_GRANTS } from "../../src/scope.ts";
+import { requiredGrant } from "../../src/scope.ts";
 
 /**
  * @typedef {{ name: string, type: string, required: boolean, description: string, values: string[] }} Param
@@ -80,7 +80,7 @@ export function servedTools() {
         server: admin.has(name) ? "Capsid Admin" : "Capsid",
         title: config.title,
         description: config.description,
-        grant: TOOL_GRANTS[name] ?? "write",
+        grant: requiredGrant(name),
         hints: config.annotations,
         actions,
         params,

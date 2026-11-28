@@ -55,6 +55,7 @@ import "capsomer/uptime-strip.css";
 import "capsomer/chips.css";
 import "capsomer/message.css";
 import "capsomer/table.css";
+import "capsomer/page-head.css";
 import "capsomer/enarratio.css";
 import "./styles.css";
 import { createQueryClient } from "./lib/api";
@@ -134,7 +135,7 @@ export function ErrorBoundary({ error }: { error: unknown }) {
     <ErrorPage
       error={error}
       home={base ? `${base}/` : "/"}
-      homeLabel="Go to Needs you"
+      homeLabel="Go to the Board"
       className="cap-admin-page"
       dev={import.meta.env.DEV}
     />

@@ -47,12 +47,7 @@ test("at 1024 px and at 390 px, no tab of a site's page scrolls sideways", async
 test("at 1024 px the agent drawer does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await visit(page, "agents");
-  await page
-    .locator(
-      `main :is([data-open^="agent:"], .cap-row-title a[href*="/agent/"], .cap-chart a[href*="/agent/"])`,
-    )
-    .first()
-    .click();
+  await page.locator('main a[href*="/agent/"]').first().click();
   const drawer = page.locator("dialog.drawer[open]");
   await expect(drawer).toBeVisible();
   await expect.poll(() => drawer.evaluate((el) => getComputedStyle(el).transform)).toBe("none");

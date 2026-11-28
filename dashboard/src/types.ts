@@ -19,7 +19,6 @@ export type {
   PortalAction,
   PortalActionRequest,
   PortalActivity,
-  PortalActivityRow,
   PortalNamespace,
   PortalNamespaces,
   PortalPerformed,
@@ -70,6 +69,5 @@ export type {
   SiteSource,
   SearchRow,
   TrafficWebVitals,
-  TrafficAiCrawlers,
   WebVital,
 } from "../../src/ops-types/site-page";

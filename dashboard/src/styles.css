@@ -33,30 +33,6 @@ main {
   min-width: 0;
   position: relative;
 }
-.pagehead {
-  display: flex;
-  align-items: end;
-  gap: var(--space-5);
-  flex-wrap: wrap;
-}
-.pagehead h1 {
-  margin: 0;
-  font-size: var(--fs-h3);
-  font-weight: var(--weight-heading);
-  letter-spacing: var(--tracking-tight);
-  text-wrap: balance;
-}
-@media (max-width: 40rem) {
-  .pagehead:not(:has(> :not(h1))) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 .ns {
   font-family: var(--mono);
   font-size: var(--fs-label);
@@ -215,27 +191,6 @@ table.workers-stores .cap-status {
   list-style: none;
 }
 
-.search {
-  height: 32px;
-  border: var(--line-w) solid var(--line-strong);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  padding: 0 var(--space-3-5);
-  min-width: 220px;
-}
-.search::placeholder {
-  color: var(--dim);
-}
-
-.section-title {
-  font-size: var(--fs-label);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-widest);
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 0 0 var(--space-3);
-}
-
 .uptime-cell {
   width: 30%;
 }
@@ -266,7 +221,12 @@ td.wrap {
   overflow-wrap: anywhere;
 }
 select.search {
-  padding-right: var(--space-2-5);
+  height: 32px;
+  border: var(--line-w) solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  padding: 0 var(--space-2-5) 0 var(--space-3-5);
+  min-width: 220px;
 }
 ul.plain {
   margin: 0;
@@ -274,9 +234,6 @@ ul.plain {
   display: grid;
   gap: var(--space-2);
   font-size: var(--fs-detail);
-}
-[data-open] {
-  cursor: pointer;
 }
 /* Selection is keyboard focus (j and k, App.tsx): the focused row wears the selected look, a ring at 3:1. */
 main [data-row]:focus-visible {
@@ -317,15 +274,6 @@ main .sev-crit[data-row]:focus-visible {
     overflow-wrap: anywhere;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition: none !important;
-    animation: none !important;
-  }
-}
-
 .navicon {
   --icon-size: var(--title-6);
 }

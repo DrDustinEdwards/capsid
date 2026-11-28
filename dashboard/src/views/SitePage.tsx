@@ -3,7 +3,6 @@ import { AwayLink } from "capsomer/react/link";
 import { Suspense, lazy, useState } from "react";
 import { Empty, Missing } from "capsomer/react/empty";
 import { PageHead } from "capsomer/react/page-head";
-import "capsomer/page-head.css";
 import { Panel } from "capsomer/react/panel";
 import { ChartFrame } from "capsomer/react/chart-frame";
 import { uptimeStrip } from "enarratio";

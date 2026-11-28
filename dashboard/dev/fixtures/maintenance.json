@@ -1,0 +1,16 @@
+{
+  "generated": "2026-10-01T09:00:00.000Z",
+  "items": [
+    {
+      "rule": "branch-merged",
+      "namespace": "sample",
+      "line": "3 merged branch(es) in example-org/sample would be pruned; the auto-prune, on by default, is turned off, so none was deleted."
+    },
+    {
+      "rule": "branch-stale",
+      "namespace": "sample-c",
+      "line": "example-org/sample-c branch feat/old-idea has had no commit for 41 days (no pull request): delete it, open its pull request, or keep-list it."
+    }
+  ],
+  "read": { "prs": 6, "branches": 48, "repos": 7, "roster": 7 }
+}

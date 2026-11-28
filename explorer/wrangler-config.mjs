@@ -1,7 +1,4 @@
-// Prints the explorer's Wrangler config, which the deploy writes to a temporary file and passes
-// with --config. Generated, not committed (CLAUDE.md, public repo rule), though it holds no id or
-// secret: static assets with site-runtime's staticSite Worker (worker.mjs) in front of every page,
-// and no binding but the assets, so nothing to keep out of the repo.
+// Prints the explorer's Wrangler config, which the deploy passes with --config. Generated, not committed.
 //
 //   node explorer/wrangler-config.mjs <assets directory> [--local]
 //
@@ -14,9 +11,7 @@ if (!directory)
   throw new Error("usage: node explorer/wrangler-config.mjs <assets directory> [--local]");
 const config = {
   name: "capsid",
-  // The Worker is a few lines a compatibility date barely touches. This is the date the root
-  // wrangler.jsonc.example runs under the same pinned wrangler, so `wrangler dev` (the browser
-  // spec) serves the same config that deploys.
+  // The root wrangler.jsonc.example's date, so `wrangler dev` (the browser spec) serves what deploys.
   compatibility_date: "2026-09-06",
   // request.signal fires on a client disconnect (site-runtime reads it); on by default only from 2026-11-17.
   compatibility_flags: ["enable_request_signal"],

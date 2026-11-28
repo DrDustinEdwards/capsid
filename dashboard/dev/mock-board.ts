@@ -1,12 +1,6 @@
 import * as plot from "enarratio/plot";
 import { whoActed, writesRecent, writesYear } from "../../src/figures.ts";
-import type {
-  FigureSet,
-  LibraryHandoff,
-  PortalBoard,
-  PortalFigures,
-  PortalPrs,
-} from "../src/types.ts";
+import type { FigureSet, PortalBoard, PortalFigures, PortalPrs } from "../src/types.ts";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -59,18 +53,6 @@ const HANDOFFS = [
     open: 0,
   },
 ] as const;
-
-export function mockHandoffDocs(now: number): LibraryHandoff[] {
-  return HANDOFFS.map((h) => ({
-    namespace: h.ns,
-    path: h.path,
-    title: h.title,
-    type: "episodic",
-    status: "published",
-    updated_at: sql(now - h.h * HOUR),
-    open: h.h < 14 * 24,
-  }));
-}
 
 const PROJECTS = ["sample", "sample-b", "sample-c", "sample-d", "sample-e", "sample-f", "sample-g"];
 

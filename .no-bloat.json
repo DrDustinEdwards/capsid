@@ -12,7 +12,7 @@
     }
   ],
   "baseline": {
-    "measured_at": "a0c25f2",
+    "measured_at": "887708f",
     "knip (Worker)": {},
     "knip (dashboard)": {},
     "jscpd": {
@@ -27,11 +27,10 @@
     },
     "legacy": {},
     "size": {
-      "dashboard/dev/mock-api.ts": 2039,
-      "dashboard/src/app/App.tsx": 561,
-      "dashboard/src/views/SiteTraffic.tsx": 605,
-      "explorer/src/explorer.css": 1435,
-      "explorer/src/pages.mjs": 810,
+      "dashboard/src/app/App.tsx": 543,
+      "dashboard/src/views/SiteTraffic.tsx": 602,
+      "explorer/src/explorer.css": 1419,
+      "explorer/src/pages.mjs": 796,
       "scripts/verify-live.mjs": 627,
       "src/ops-cloudflare.ts": 545,
       "test/fakes.ts": 528
@@ -41,8 +40,8 @@
       "cases": 968
     },
     "comments": {
-      "lines": 4017,
-      "code": 76897,
+      "lines": 3897,
+      "code": 74729,
       "percentage": 4.96
     }
   }

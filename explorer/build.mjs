@@ -288,7 +288,7 @@ export async function build({
   const dates = previousSource
     ? await writeSitemapLastmod({ dir: out, origin: ORIGIN, previous: previousSource, today })
     : {};
-  // The workflow deploys only when the hash differs from the live build.json (ruling answer 8). Written last, so the hash cannot cover itself.
+  // The workflow deploys only when the hash differs from the live build.json. Written last, so the hash cannot cover itself.
   await writeIntegrity(out);
   const content = contentHash(out);
   writeFileSync(

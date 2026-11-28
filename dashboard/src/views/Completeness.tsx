@@ -6,7 +6,7 @@ import { Panel } from "capsomer/react/panel";
 import { StatusMatrix } from "capsomer/react/status-matrix";
 import "capsomer/status-matrix.css";
 import { useApp } from "../app/ctx";
-import { fetchCompleteness } from "../lib/api";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { ago } from "../lib/format";
 import { shortCount } from "capsomer/behavior/format";
@@ -49,7 +49,7 @@ type Column = { id: string; name: string };
 
 export function Completeness() {
   const { now } = useApp();
-  const load = useAnswer<CompletenessView>(["completeness"], fetchCompleteness);
+  const load = useAnswer(["completeness"], () => get<CompletenessView>("/completeness"));
   const data = load.data;
   if (load.loading && !data) {
     return <Spinner layout="page" label="Reading the scoreboard" />;

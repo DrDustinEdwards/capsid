@@ -5,7 +5,7 @@ import { PageTabs, useTabParam } from "../ui/pagetabs";
 import { useEditor } from "capsomer/react/config-form";
 import type { OpsPackageConfig } from "../types";
 import { PACKAGE_TABS, tabOf } from "../app/ctx";
-import { PageHead } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
 
 const SharedCode = lazy(() => import("./SharedCode").then((m) => ({ default: m.SharedCode })));
 const Completeness = lazy(() =>

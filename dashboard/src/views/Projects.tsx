@@ -1,7 +1,7 @@
 import { Banner } from "capsomer/react/banner";
 import { Spinner } from "capsomer/react/skeleton";
 import { useApp } from "../app/ctx";
-import { LIVE, fetchNamespaces } from "../lib/api";
+import { LIVE, get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { KIND_STATUS } from "../lib/derive";
 import { agentState, driverOf } from "../lib/agents";
@@ -11,7 +11,7 @@ import { Status } from "capsomer/react/status";
 import type { PortalNamespace, PortalNamespaces } from "../types";
 import { Panel } from "capsomer/react/panel";
 import { ReadAgain } from "capsomer/react/read-state";
-import { PageHead } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
 import { useEditor } from "capsomer/react/config-form";
 import { Suspense, lazy } from "react";
 
@@ -99,7 +99,7 @@ function Row({ n, onEdit }: { n: PortalNamespace; onEdit: () => void }) {
 
 function Roster() {
   const { now } = useApp();
-  const load = useAnswer<PortalNamespaces>([LIVE, "namespaces"], fetchNamespaces);
+  const load = useAnswer([LIVE, "namespaces"], () => get<PortalNamespaces>("/namespaces"));
   const read = load.reread;
   const data = load.data;
   const ed = useEditor<PortalNamespace>(read);

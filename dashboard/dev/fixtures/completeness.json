@@ -1,0 +1,197 @@
+{
+  "read": "2026-10-01T11:55:00.000Z",
+  "as_of": "2026-10-01T06:00:00.000Z",
+  "error": null,
+  "finished": false,
+  "public_token": true,
+  "sites": [
+    { "id": "sample-a", "name": "Sample A", "origin": "https://a.example.com" },
+    { "id": "sample-b", "name": "Sample B", "origin": "https://b.example.com" },
+    { "id": "sample-c", "name": "Sample C", "origin": "https://c.example.com" },
+    { "id": "sample-d", "name": "Sample D", "origin": "https://d.example.com" }
+  ],
+  "areas": [
+    {
+      "id": 1,
+      "name": "Search, sharing and AI answers",
+      "builder": "Build search, sharing and ai answers",
+      "verifier": "Verify search",
+      "lines": { "prs": 3, "added": 420, "removed": 910 },
+      "cells": {
+        "package": {
+          "status": "complete",
+          "reason": "Verify search, 2026-07-01",
+          "evidence": ["https://example.com/pr/1"],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-a": {
+          "status": "complete",
+          "reason": "Verify search, 2026-07-01",
+          "evidence": ["https://example.com/run/1"],
+          "clean_days": 9,
+          "errors": []
+        },
+        "sample-b": {
+          "status": "complete",
+          "reason": "Verify search, 2026-07-01",
+          "evidence": ["https://example.com/run/1"],
+          "clean_days": 9,
+          "errors": []
+        },
+        "sample-c": {
+          "status": "complete",
+          "reason": "Verify search, 2026-07-01",
+          "evidence": ["https://example.com/run/1"],
+          "clean_days": 9,
+          "errors": []
+        },
+        "sample-d": {
+          "status": "partial",
+          "reason": "failed on 2026-07-03, after Verify search signed; needs a fresh verifier",
+          "evidence": [],
+          "clean_days": 2,
+          "errors": []
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "Security headers and CSP",
+      "builder": "Build security headers and csp",
+      "verifier": null,
+      "lines": { "prs": 6, "added": 840, "removed": 1820 },
+      "cells": {
+        "package": {
+          "status": "missing",
+          "reason": "no verifier has checked the package",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-a": {
+          "status": "partial",
+          "reason": "checks pass; no verifier yet",
+          "evidence": [],
+          "clean_days": 4,
+          "errors": []
+        },
+        "sample-b": {
+          "status": "missing",
+          "reason": "header-check: 2 errors",
+          "evidence": [],
+          "clean_days": null,
+          "errors": [
+            {
+              "check": "csp-missing",
+              "detail": "https://b.example.com/ sends no Content-Security-Policy"
+            },
+            { "check": "hsts-short", "detail": "https://b.example.com/ max-age is 300 seconds" }
+          ]
+        },
+        "sample-c": {
+          "status": "partial",
+          "reason": "checks pass; no verifier yet",
+          "evidence": [],
+          "clean_days": 4,
+          "errors": []
+        },
+        "sample-d": {
+          "status": "partial",
+          "reason": "checks pass; no verifier yet",
+          "evidence": [],
+          "clean_days": 4,
+          "errors": []
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Sign-in and access",
+      "builder": "Build sign-in and access",
+      "verifier": null,
+      "lines": { "prs": 0, "added": 0, "removed": 0 },
+      "cells": {
+        "package": {
+          "status": "missing",
+          "reason": "no verifier has checked the package",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-a": {
+          "status": "missing",
+          "reason": "no live check yet",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-b": {
+          "status": "missing",
+          "reason": "no live check yet",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-c": {
+          "status": "missing",
+          "reason": "no live check yet",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-d": {
+          "status": "missing",
+          "reason": "no live check yet",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        }
+      }
+    },
+    {
+      "id": 11,
+      "name": "AI and MCP",
+      "builder": "Build ai and mcp",
+      "verifier": null,
+      "lines": { "prs": 0, "added": 0, "removed": 0 },
+      "cells": {
+        "package": {
+          "status": "missing",
+          "reason": "no verifier has checked the package",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-a": {
+          "status": "n/a",
+          "reason": "no check for a site",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-b": {
+          "status": "n/a",
+          "reason": "no check for a site",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-c": {
+          "status": "n/a",
+          "reason": "no check for a site",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        },
+        "sample-d": {
+          "status": "n/a",
+          "reason": "no check for a site",
+          "evidence": [],
+          "clean_days": null,
+          "errors": []
+        }
+      }
+    }
+  ]
+}

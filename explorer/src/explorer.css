@@ -919,17 +919,6 @@ html:not(.js) .chapter h3::before {
   margin-block-start: var(--space-8);
 }
 
-.links {
-  display: grid;
-  gap: var(--space-3);
-  margin: 0;
-}
-.links dt {
-  color: var(--muted);
-}
-.links dd {
-  margin: 0;
-}
 .wires .verb {
   color: var(--muted);
 }
@@ -1038,9 +1027,6 @@ th[aria-sort="ascending"] .sort::after {
 .scroller {
   position: relative;
   overflow-x: auto;
-}
-.scroller:focus-visible {
-  outline: var(--focus-width) solid var(--ring);
 }
 
 /* A flow's pages list every step themselves, with links, so the map's own list of the same steps
@@ -1222,8 +1208,6 @@ main.wide > .title-block {
   }
 }
 
-/* The hexagon map stands unboxed: its cells move and regroup between views, and a frame would cut them
-   off mid-move. */
 .hero-play {
   display: flex;
   flex-wrap: wrap;

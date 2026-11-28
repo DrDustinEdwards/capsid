@@ -23,11 +23,9 @@ import { toolPath } from "./tools.mjs";
 
 const DESCRIPTION =
   "Capsid is an open-source MCP server for AI coding agents. It gives them a shared memory and limits what each one can do.";
-// A function, because pages.mjs imports this module.
-const siteData = (
-  AUTHOR = { "@type": "Person", "@id": `${SITE}/#person`, name: "Dustin Edwards", url: SITE },
-) =>
-  graph([
+const siteData = () => {
+  const AUTHOR = { "@type": "Person", "@id": `${SITE}/#person`, name: "Dustin Edwards", url: SITE };
+  return graph([
     website({
       origin: ORIGIN,
       name: "Capsid",
@@ -47,6 +45,7 @@ const siteData = (
       author: AUTHOR,
     }),
   ]);
+};
 
 const BREAKERS = [
   ["read", "Read", "Read notes and repos"],
@@ -90,7 +89,7 @@ ${words}
 </div>`;
 }
 
-// canon is the current conventions, core or decisions, which rank first (src/doc-index.ts, isCanon). Fake data, in
+// canon is the current conventions, core or decisions, which rank first (src/canon.ts, isCanonPath). Fake data, in
 // the namespace "sample", as the public repo's fixtures are (CLAUDE.md, public repo rule).
 /** @type {{ q: string, retired: number, rows: [string, string, boolean, boolean, boolean][] }[]} */
 const SEARCHES = [

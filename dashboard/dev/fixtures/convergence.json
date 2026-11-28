@@ -1,0 +1,100 @@
+{
+  "generated": "2026-10-01T12:00:00.000Z",
+  "sites": [
+    {
+      "namespace": "sample-b",
+      "name": "Sample B",
+      "origin": "https://sample-b.example.com",
+      "read_at": "2026-10-01T12:00:00.000Z",
+      "operator": {
+        "path": "/api/operator",
+        "auth_var": "SAMPLE_B_OPERATOR_TOKEN",
+        "secret_set": true,
+        "repairs": {
+          "content-drift": "sync_posts",
+          "pages-drift": "sync_pages",
+          "ask-index-drift": "sync_ask"
+        },
+        "weekly": ["refresh_citations"]
+      },
+      "problem": null,
+      "status": {
+        "ok": true,
+        "error": null,
+        "fields": [
+          { "key": "headSha", "value": "9c1e2f0a7b3d" },
+          { "key": "artifactPosts", "value": "42" },
+          { "key": "d1Posts", "value": "42" },
+          { "key": "d1PubliclyVisible", "value": "40" },
+          { "key": "searchIndexDocs", "value": "42" },
+          { "key": "askConfigured", "value": "true" },
+          { "key": "divergences", "value": "none" }
+        ]
+      },
+      "health": {
+        "ok": false,
+        "http_status": 503,
+        "error": null,
+        "checks": [
+          {
+            "name": "content-drift",
+            "ok": true,
+            "detail": null,
+            "expected": 42,
+            "present": 42,
+            "repair": "sync_posts",
+            "repair_refusal": null
+          },
+          {
+            "name": "pages-drift",
+            "ok": false,
+            "detail": "2 pages differ from their files",
+            "expected": 14,
+            "present": 12,
+            "repair": "sync_pages",
+            "repair_refusal": null
+          },
+          {
+            "name": "ask-index-drift",
+            "ok": true,
+            "detail": null,
+            "expected": 61,
+            "present": 61,
+            "repair": "sync_ask",
+            "repair_refusal": null
+          },
+          {
+            "name": "media-backup-drift",
+            "ok": true,
+            "detail": null,
+            "expected": 120,
+            "present": 120,
+            "repair": null,
+            "repair_refusal": null
+          }
+        ]
+      },
+      "secrets": {
+        "state": "ok",
+        "script": "sample-b",
+        "reason": null,
+        "rows": [
+          { "name": "GITHUB_TOKEN", "set": true, "expected": true },
+          { "name": "OPERATOR_TOKEN", "set": true, "expected": true },
+          { "name": "SMOKE_TOKEN", "set": false, "expected": true },
+          { "name": "LEGACY_KEY", "set": true, "expected": false }
+        ]
+      },
+      "recent": [
+        {
+          "at": "2026-09-30T10:00:00.000Z",
+          "actor": "agent:watcher",
+          "tool": "sync_ask",
+          "via": "watcher",
+          "converged": true,
+          "error": null
+        }
+      ]
+    }
+  ]
+}

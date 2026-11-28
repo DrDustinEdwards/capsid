@@ -6,7 +6,7 @@ import { ConfigForm, useConfigForm, type Editing } from "capsomer/react/config-f
 import "capsomer/config-form.css";
 import "capsomer/field.css";
 import "capsomer/repeater-field.css";
-import { Field, TextField } from "capsomer/react/field";
+import { Check, Field, TextField } from "capsomer/react/field";
 import { DangerZone } from "capsomer/react/danger-zone";
 import "capsomer/danger-zone.css";
 import "./config-form.css";
@@ -84,14 +84,11 @@ export function ProjectForm({
       danger={
         !adding && (
           <DangerZone note="Archived documents, versions, and the audit log are kept.">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={cascade}
-                onChange={(e) => setCascade(e.target.checked)}
-              />{" "}
-              Also delete its live documents (each is saved as a version first)
-            </label>
+            <Check
+              label="Also delete its live documents (each is saved as a version first)"
+              checked={cascade}
+              onChange={(e) => setCascade(e.target.checked)}
+            />
             <button
               type="button"
               className="cap-btn"

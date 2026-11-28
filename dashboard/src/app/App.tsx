@@ -7,8 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import { Spinner } from "capsomer/react/skeleton";
@@ -242,8 +240,8 @@ function PortalApp() {
   );
   const toggleRail = useCallback(() => setRail(!railRef.current), [setRail]);
 
-  // j and k move focus itself among the visible [data-row] elements, so no index goes stale when the feed changes;
-  // a row outside the tab order is made focusable by script only (tabIndex -1).
+  // j and k move focus among the visible [data-row] elements and row links, so no index goes stale when the feed changes;
+  // one outside the tab order is made focusable by script only (tabIndex -1).
   const ROW = "[data-row], .cap-row-title > :is(a, button)";
   const rows = () =>
     Array.from(mainRef.current?.querySelectorAll<HTMLElement>(ROW) ?? []).filter(
@@ -339,18 +337,6 @@ function PortalApp() {
   if (palette && !paletteUsed) setPaletteUsed(true);
   const [drawerUsed, setDrawerUsed] = useState(false);
   if (route.drawer && !drawerUsed) setDrawerUsed(true);
-
-  const onRowActivate = (e: ReactMouseEvent | ReactKeyboardEvent) => {
-    const target = e.target as Element;
-    if ("key" in e && e.key !== "Enter") return;
-    if (target.closest("a, button, input")) return;
-    const el = target.closest<HTMLElement>("[data-open]");
-    if (el?.dataset.open) {
-      // The drawer focuses its Close button as it opens, inside this keydown; without this the same Enter activates it.
-      if ("key" in e) e.preventDefault();
-      open(el.dataset.open);
-    }
-  };
 
   const waiting = useWaiting(feed);
   // What waits on you is counted by the header inbox only, so no menu entry counts it.
@@ -498,11 +484,7 @@ function PortalApp() {
       onCollapsedChange={setRail}
       // Another origin: a plain anchor, since the Portal's Link would put the demo's base in front of it.
       renderLink={(p) => (/^https?:/.test(p.href) ? <a {...p} /> : <Link {...p} />)}
-      mainProps={{
-        ref: mainRef,
-        onClick: onRowActivate,
-        onKeyDown: onRowActivate,
-      }}
+      mainProps={{ ref: mainRef }}
     >
       {demo && <ModeBanner mode="demo" />}
       {content}

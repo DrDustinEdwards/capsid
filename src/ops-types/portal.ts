@@ -56,7 +56,7 @@ export interface PortalNamespaces {
   namespaces: PortalNamespace[];
 }
 
-export interface PortalActivityRow {
+interface PortalActivityRow {
   id: number;
   at: string;
   actor: string | null;
