@@ -1,4 +1,6 @@
 import { median } from "capsomer/behavior/format";
+import { jsonResponse } from "@dustinedwards/site-runtime/http";
+import { behindGate } from "./portal-auth";
 import { mondayOf, weekStarts } from "./trends-days";
 import { readBackups, readCi } from "./trends-outside";
 import type { Env } from "./env";
@@ -6,7 +8,7 @@ import type { TrendDeployRepo, TrendMinutesWeek, PortalTrends } from "./ops-type
 import { MINUTE_MS, isoWeek, timeMs, utcDay } from "./time";
 
 // The series behind the Portal's charts: the feed carries nothing
-// longer than 7 days, so GET /portal/api/trends (src/portal-trends.ts) reads them on demand. Every time is UTC.
+// longer than 7 days, so GET /portal/api/trends (below) reads them on demand. Every time is UTC.
 
 // At most this many activity rows; past it the series says it is cut. Newest are kept, so a cut costs the oldest week.
 const MINUTES_ROW_CAP = 20_000;
@@ -149,3 +151,16 @@ export async function readTrends(env: Env, now: Date, weeks: number): Promise<Po
     ci,
   };
 }
+
+export const PORTAL_TRENDS_PATH = "/portal/api/trends";
+const DEFAULT_WEEKS = 8;
+const MAX_WEEKS = 26;
+
+/** GET /portal/api/trends: every series, the weekly ones over ?weeks= (1 to 26, default 8). */
+export const handlePortalTrends = behindGate(async (request, env, now) => {
+  const raw = new URL(request.url).searchParams.get("weeks")?.trim();
+  const weeks = raw ? Number(raw) : DEFAULT_WEEKS;
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > MAX_WEEKS)
+    return jsonResponse({ error: `weeks must be a whole number from 1 to ${MAX_WEEKS}.` }, 400);
+  return jsonResponse(await readTrends(env, now, weeks));
+});

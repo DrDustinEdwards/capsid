@@ -10,12 +10,16 @@ import {
   type EvidenceEntry,
   type FindingRow,
 } from "../src/watcher-findings.ts";
-import { passDue } from "../src/watcher.ts";
-import { runPass } from "../src/watcher-pass.ts";
+import { passDue, runPass } from "../src/watcher.ts";
 import { readHealth } from "../src/site-watch.ts";
 import { MAX_HEALTH_BYTES } from "../src/ops-snapshot.ts";
 import { newestMigration } from "../src/watcher-gather-platform.ts";
-import { WATCHER_CHECKS, owningCheck, type WatcherCheck } from "../src/watcher-checks.ts";
+import {
+  WATCHER_CHECKS,
+  findingClass,
+  owningCheck,
+  type WatcherCheck,
+} from "../src/watcher-checks.ts";
 import {
   DEPLOY_SETTLE_MINUTES,
   MASTER_CI_WORKFLOW,
@@ -246,7 +250,7 @@ function pass(
   now: Date,
   ran: ReadonlySet<WatcherCheck> = new Set(WATCHER_CHECKS),
 ) {
-  return runPass({ findings: async () => ({ findings: found, ran }), memory: memory.memory }, now);
+  return runPass({ findings: found, ran }, memory.memory, now);
 }
 
 test("EACH FINDING IS ONE ROW: the first pass records it, and a second pass counts a sighting", async () => {
@@ -340,6 +344,7 @@ test("every fingerprint the checks produce has an owning check", () => {
       owningCheck(f.fingerprint),
       `${f.fingerprint} has no owning check, so a failed read would clear it`,
     );
+  assert.equal(findingClass("something-new-entirely"), "alert");
 });
 
 test("clearing runs BEFORE recording, so a finding that flickers starts its quiet period first", async () => {

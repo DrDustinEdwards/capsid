@@ -10,8 +10,7 @@ import type { Env } from "./env";
 import type { PortalPush } from "./ops-types/views";
 import { gateActionRequest } from "./portal-actions";
 import { behindGate } from "./portal-auth";
-import { PORTAL_HOST } from "./portal-host";
-import { MAX_DEVICES, PORTAL_URL, type DeviceRow, type PushPayload } from "./push";
+import { activeDevices, MAX_DEVICES, PORTAL_URL, type PushPayload, vapidSubject } from "./push";
 import { auditStatement } from "./store-guards";
 
 // The Portal's route: GET lists, POST turns a device on or off or sends a test.
@@ -110,12 +109,7 @@ export async function handlePortalPushPost(
   if (body.op === "test") {
     const vapid = readVapidKey(env.VAPID_PRIVATE_KEY);
     if (typeof vapid === "string") return text(vapid, 503);
-    const rows = await env.DB.prepare(
-      `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE status = 'active' ORDER BY id LIMIT ?1`,
-    )
-      .bind(MAX_DEVICES)
-      .all<DeviceRow>();
-    const subject = env.ADMIN_EMAIL ? `mailto:${env.ADMIN_EMAIL}` : `https://${PORTAL_HOST}`;
+    const subject = vapidSubject(env);
     const payload: PushPayload = {
       title: "Capsid test alert",
       body: "Phone alerts reach this device.",
@@ -123,7 +117,7 @@ export async function handlePortalPushPost(
       tag: "test",
     };
     const results = [];
-    for (const d of rows.results ?? [])
+    for (const d of await activeDevices(env))
       results.push({
         id: d.id,
         status: (await sendPush(vapid, subject, d, payload, now, fetcher)).status,

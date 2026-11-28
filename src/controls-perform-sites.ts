@@ -1,7 +1,12 @@
-import { revisionOf } from "./controls-base";
+import {
+  type ActionResult,
+  type PerformContext,
+  required,
+  revisionOf,
+  type SiteAction,
+} from "./controls-base";
 import { namespaceNameRefusal } from "./namespace-admin";
 import { setSiteKey } from "./site-key";
-import { type ActionResult, type PerformContext, required } from "./controls-perform-base";
 import {
   removePackage,
   validatePackage,
@@ -11,35 +16,22 @@ import {
 } from "./ops-package-config";
 import { removeSite, validateSite, addSite, editSite, describeSite } from "./ops-sites";
 import { runSiteRepair } from "./site-repair";
-import { CAPSID_DUMP, runSiteBackups } from "./site-backup";
-import { queueCapsidJob, runSiteJob } from "./site-jobs";
+import { runSiteBackups } from "./site-backup";
+import { CAPSID_NAMESPACE, runSiteJob } from "./site-jobs";
 
 export async function performSiteAction(
   c: PerformContext,
-  action:
-    | "site_key_rotate"
-    | "site_add"
-    | "site_edit"
-    | "site_remove"
-    | "package_add"
-    | "package_edit"
-    | "package_remove"
-    | "site_repair"
-    | "site_backup"
-    | "run_job",
+  action: SiteAction,
 ): Promise<ActionResult | null> {
   const { env, actor, now, params, surface, state, auditClick } = c;
   switch (action) {
     case "site_key_rotate": {
-      // setSiteKey checks the token and the site row again, mints, sets the site then Carrel, and writes
-      // set_site_key. The value never leaves it.
       const namespace = required(params, "namespace") ?? undefined;
       const bad = namespaceNameRefusal(namespace);
       if (bad || !namespace)
         return { ok: false, refusal: bad ?? "site_key_rotate needs a namespace." };
       const result = await setSiteKey(env, actor, namespace);
-      // The site refused: nothing changed, so it is a refusal (its set_site_key row records the
-      // attempt).
+      // The site refused, so nothing changed.
       if (!result.site.set)
         return {
           ok: false,
@@ -133,8 +125,7 @@ export async function performSiteAction(
       return null;
     }
     case "site_repair": {
-      // Every check runs again inside runSiteRepair: the allowlist, token and rate limit can change
-      // before the click.
+      // runSiteRepair checks everything again: it can change between preview and click.
       const namespace = required(params, "namespace");
       const tool = required(params, "tool");
       if (!namespace || !tool)
@@ -155,17 +146,10 @@ export async function performSiteAction(
       return null;
     }
     case "site_backup": {
-      // Every check runs again inside runSiteBackups: the configuration, tokens and rate limit can
-      // change before the click.
       const namespace = params.namespace?.trim() || undefined;
-      if (namespace === CAPSID_DUMP) {
-        const dump = await queueCapsidJob(env, "backup", actor);
-        if (!dump.ok) return { ok: false, refusal: dump.line };
-        state.committed = true;
-        state.summary = `${dump.line}.`;
-        await auditClick(namespace, { dump: true });
-        return null;
-      }
+      // Capsid's own dump is its backup job.
+      if (namespace === CAPSID_NAMESPACE)
+        return performSiteAction({ ...c, params: { ...params, name: "backup" } }, "run_job");
       const outcome = await runSiteBackups(env, { namespace, actor, via: surface }, now);
       if (!outcome.ok) return { ok: false, refusal: outcome.refusal };
       state.committed = outcome.runs.some((r) => r.ran);
@@ -186,8 +170,6 @@ export async function performSiteAction(
       return null;
     }
     case "run_job": {
-      // Every check runs again inside runSiteJob: the configuration, token and rate limit can change
-      // before the click.
       const namespace = required(params, "namespace");
       const name = required(params, "name");
       if (!namespace || !name)

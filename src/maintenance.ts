@@ -1,5 +1,7 @@
 import type { Env } from "./env";
-import type { OpsMaintenanceItem } from "./ops-types/views";
+import { jsonResponse } from "@dustinedwards/site-runtime/http";
+import { behindGate } from "./portal-auth";
+import type { OpsMaintenanceItem, PortalMaintenance } from "./ops-types/views";
 import { ROSTER } from "./roster";
 import { gatherBranchItems, githubBranchReaders, type BranchReaders } from "./maintenance-branches";
 import { gatherPrItems, githubPrReaders, type PrReaders } from "./maintenance-prs";
@@ -122,3 +124,30 @@ export async function readMaintenance(env: Env): Promise<MaintenanceList | null>
     return null;
   }
 }
+
+export const PORTAL_MAINTENANCE_PATH = "/portal/api/maintenance";
+
+const sum = (counts: Record<string, number>): number =>
+  Object.values(counts).reduce((a, b) => a + b, 0);
+
+/** GET /portal/api/maintenance: the last pass's list and what it read, from KV only. */
+export const handlePortalMaintenance = behindGate(async (_request, env) => {
+  const list = await readMaintenance(env);
+  const body: PortalMaintenance = list
+    ? {
+        generated: list.generated,
+        items: list.items,
+        read: {
+          prs: sum(list.prs_read),
+          branches: sum(list.branches_read),
+          repos: Object.keys(list.prs_read).length,
+          roster: ROSTER.length,
+        },
+      }
+    : {
+        generated: null,
+        items: [],
+        read: { prs: 0, branches: 0, repos: 0, roster: ROSTER.length },
+      };
+  return jsonResponse(body);
+});

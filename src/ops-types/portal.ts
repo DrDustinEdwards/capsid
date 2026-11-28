@@ -4,23 +4,25 @@ import type { OpsFeed } from "./feed";
 // POSTs with X-Capsid-CSRF. A refusal is text/plain: 400 refused or invalid, 403 CSRF or
 // cross-site, 410 token expired, 413 body too large.
 
-export type PortalAction =
-  | "pr_close"
-  | "revoke_agent"
-  | "site_add"
-  | "site_edit"
-  | "site_remove"
-  | "package_add"
-  | "package_edit"
-  | "package_remove"
-  | "site_repair"
-  | "site_backup"
-  | "run_job"
-  | "namespace_add"
-  | "namespace_edit"
-  | "namespace_remove"
-  | "activate_agent"
-  | "site_key_rotate";
+export const PORTAL_ACTIONS = [
+  "pr_close",
+  "revoke_agent",
+  "activate_agent",
+  "site_add",
+  "site_edit",
+  "site_remove",
+  "package_add",
+  "package_edit",
+  "package_remove",
+  "site_repair",
+  "site_backup",
+  "run_job",
+  "namespace_add",
+  "namespace_edit",
+  "namespace_remove",
+  "site_key_rotate",
+] as const;
+export type PortalAction = (typeof PORTAL_ACTIONS)[number];
 
 // Params are by action.
 export interface PortalActionRequest {

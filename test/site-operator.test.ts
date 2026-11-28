@@ -8,9 +8,7 @@ import {
 } from "../src/site-operator.ts";
 import { failingChecks, repairPlan } from "../src/site-watch.ts";
 import { limitRefusal, AUTO_PER_DAY } from "../src/site-repair.ts";
-import { convergenceChecks, statusFields } from "../src/site-convergence.ts";
-import { secretPresence } from "../src/secret-presence.ts";
-import { readSecretNames } from "../src/ops-cloudflare.ts";
+import { convergenceChecks, secretPresence, statusFields } from "../src/site-convergence.ts";
 import type { Env } from "../src/env.ts";
 import type { SiteOperator } from "../src/ops-types/sites.ts";
 
@@ -237,7 +235,7 @@ test("the convergence view maps each check to its repair and keeps sync_status's
   );
 });
 
-test("secret presence: each expected name set or not, then the Worker's other names, and a 403 names the permission", async () => {
+test("secret presence: each expected name set or not, then the Worker's other names", () => {
   assert.deepEqual(
     secretPresence(["GITHUB_TOKEN", "SMOKE_TOKEN"], ["OPERATOR_TOKEN", "GITHUB_TOKEN"]),
     [
@@ -245,21 +243,5 @@ test("secret presence: each expected name set or not, then the Worker's other na
       { name: "SMOKE_TOKEN", set: false, expected: true },
       { name: "OPERATOR_TOKEN", set: true, expected: false },
     ],
-  );
-  const listed = async () =>
-    Response.json({
-      success: true,
-      errors: [],
-      result: [{ name: "GITHUB_TOKEN", type: "secret_text", text: "never-read" }],
-    });
-  assert.deepEqual(await readSecretNames(listed, "cf-token", "acct", "sample"), ["GITHUB_TOKEN"]);
-  const denied = async () =>
-    Response.json(
-      { success: false, errors: [{ message: "Authentication error" }] },
-      { status: 403 },
-    );
-  await assert.rejects(
-    readSecretNames(denied, "cf-token", "acct", "sample"),
-    /CF_OPS_TOKEN lacks Account \/ Workers Scripts \/ Read/,
   );
 });

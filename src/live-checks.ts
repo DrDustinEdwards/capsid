@@ -1,6 +1,4 @@
-import type { Env } from "./env";
 import type { FetchLike } from "./http";
-import { ghFetch, getDefaultBranch, getRefSha, resolveRepo } from "./github/client";
 import type { OpsSite } from "./ops-sites";
 import type { SiteProbe } from "./ops-types/sites";
 import type { WebAnalyticsSite } from "./ops-types/views";
@@ -149,24 +147,6 @@ export async function readPage(
       `page is larger than ${MAX_PAGE_BYTES} bytes, so a beacon count over it would be a guess`,
     );
   return { status: res.status, headers: res.headers, html: text, problem: null, gated: false };
-}
-
-export async function defaultBranchHead(
-  env: Env,
-  namespace: string,
-): Promise<{ sha: string; committed_at: string | null }> {
-  const { owner, repo } = await resolveRepo(env, namespace);
-  const branch = await getDefaultBranch(env, owner, repo);
-  const sha = await getRefSha(env, owner, repo, branch);
-  const resp = await ghFetch(
-    env,
-    owner,
-    repo,
-    `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`,
-  );
-  if (!resp.ok) throw new Error(`commit lookup failed for ${sha.slice(0, 7)} (${resp.status})`);
-  const body = (await resp.json()) as { commit?: { committer?: { date?: string } | null } };
-  return { sha, committed_at: body.commit?.committer?.date ?? null };
 }
 
 interface LiveSummary {

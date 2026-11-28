@@ -122,6 +122,27 @@ export interface DeviceRow extends PushSubscriptionKeys {
   id: number;
 }
 
+/** The devices with alerts on, oldest first, at most MAX_DEVICES. */
+export async function activeDevices(env: Env): Promise<DeviceRow[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE status = 'active' ORDER BY id LIMIT ?1`,
+  )
+    .bind(MAX_DEVICES)
+    .all<DeviceRow>();
+  return results ?? [];
+}
+
+/** The VAPID subject a push service may contact. */
+export const vapidSubject = (env: Env): string =>
+  env.ADMIN_EMAIL ? `mailto:${env.ADMIN_EMAIL}` : `https://${PORTAL_HOST}`;
+
+// Drops sent records past SENT_TTL_MS, then writes the state if it changed.
+async function saveState(env: Env, state: PushState, before: string, now: Date): Promise<void> {
+  for (const [k, v] of Object.entries(state.sent))
+    if (now.getTime() - Date.parse(v) > SENT_TTL_MS) delete state.sent[k];
+  if (JSON.stringify(state) !== before) await env.APP_KV.put(STATE_KEY, JSON.stringify(state));
+}
+
 export interface PushReport {
   ran: boolean;
   note: string;
@@ -145,16 +166,11 @@ export async function pushTick(
   const vapid = readVapidKey(env.VAPID_PRIVATE_KEY);
   // No key means no device can be on, so the alerts take the email fallback.
   if (typeof vapid === "string") return emailFallback(env, now, vapid);
-  const devices = await env.DB.prepare(
-    `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE status = 'active' ORDER BY id LIMIT ?1`,
-  )
-    .bind(MAX_DEVICES)
-    .all<DeviceRow>();
-  const live = devices.results ?? [];
+  const live = await activeDevices(env);
   if (live.length === 0) return emailFallback(env, now, "no device has phone alerts on");
 
   const { state, before, urgent, due } = await dueAlerts(env, now);
-  const subject = env.ADMIN_EMAIL ? `mailto:${env.ADMIN_EMAIL}` : `https://${PORTAL_HOST}`;
+  const subject = vapidSubject(env);
   const at = now.toISOString();
   const sent: string[] = [];
   const statements: D1PreparedStatement[] = [];
@@ -199,10 +215,8 @@ export async function pushTick(
     }
   }
 
-  for (const [k, v] of Object.entries(state.sent))
-    if (now.getTime() - Date.parse(v) > SENT_TTL_MS) delete state.sent[k];
   if (statements.length) await env.DB.batch(statements);
-  if (JSON.stringify(state) !== before) await env.APP_KV.put(STATE_KEY, JSON.stringify(state));
+  await saveState(env, state, before, now);
 
   if (due.length === 0) return { ran: false, note: "nothing urgent", sent };
   const failed = due.length - sent.length;
@@ -257,8 +271,6 @@ async function emailFallback(env: Env, now: Date, why: string): Promise<PushRepo
       note = `${why}, and Cloudflare refused the fallback mail: ${mailed.error.slice(0, 200)}; tried again next tick`;
     }
   }
-  for (const [k, v] of Object.entries(state.sent))
-    if (now.getTime() - Date.parse(v) > SENT_TTL_MS) delete state.sent[k];
-  if (JSON.stringify(state) !== before) await env.APP_KV.put(STATE_KEY, JSON.stringify(state));
+  await saveState(env, state, before, now);
   return { ran: due.length > 0, note, sent };
 }

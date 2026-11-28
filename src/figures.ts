@@ -1,4 +1,5 @@
 import type { AgentDaily } from "./ops-types/board";
+import { plural } from "@drdustinedwards/site-helpers/text";
 import { DAY_MS, isoWeek } from "./time";
 import { mondayOf } from "./trends-days";
 
@@ -10,7 +11,6 @@ const WIDE = 1040;
 const NARROW = 360;
 const whole = (v: number) => Math.round(v).toLocaleString("en-US");
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const orNull = (n: number) => (n > 0 ? n : null);
 
 export function heatThresholds(values: number[]): [number, number, number, number] | undefined {

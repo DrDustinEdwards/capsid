@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import type { FetchLike } from "./http";
-import { CF_API, cfGet, cloudflareCredentials, CfReadError } from "./ops-cloudflare";
+import { CF_API, cfRead, cloudflareCredentials } from "./ops-cloudflare";
 import { readSiteRow } from "./ops-sites";
 import { externalFence } from "./provenance";
 import { redactText } from "@dustinedwards/site-runtime/redact";
@@ -19,14 +19,8 @@ function credentials(env: Env) {
   return creds;
 }
 
-function permission(err: unknown): never {
-  if (err instanceof CfReadError && err.status === 403) {
-    throw new Error(
-      `${err.message}. CF_OPS_TOKEN needs the Workers CI Read permission to read Workers Builds.`,
-    );
-  }
-  throw err;
-}
+const SCRIPTS_PERMISSION = "Account / Workers Scripts / Read";
+const BUILDS_PERMISSION = "Account / Workers CI / Read";
 
 /** The Worker a call names: `script`, or the script of the namespace's site row. */
 export async function scriptFor(
@@ -91,37 +85,33 @@ export async function listBuilds(
   const { token, account } = credentials(env);
   const script = await scriptFor(env, args);
   const limit = Math.min(Math.max(args.limit ?? BUILDS_DEFAULT, 1), BUILDS_MAX);
-  try {
-    const scripts = (await cfGet(
-      fetchImpl,
-      token,
-      `${CF_API}/accounts/${account}/workers/scripts`,
-      "the Workers script list",
-    )) as Array<{ id?: string; tag?: string }>;
-    const tag = scripts.find((s) => s.id === script)?.tag;
-    if (!tag) throw new Error(`no Worker named ${script} in the account.`);
-    const url = new URL(`${CF_API}/accounts/${account}/builds/workers/${tag}/builds`);
-    url.searchParams.set("per_page", String(limit));
-    const builds = ((await cfGet(fetchImpl, token, url.toString(), `the builds of ${script}`)) ??
-      []) as RawBuild[];
-    return {
-      script,
-      builds: builds.slice(0, limit).map((b) => ({
-        build_uuid: b.build_uuid ?? null,
-        status: b.status ?? null,
-        outcome: b.build_outcome ?? null,
-        created_on: b.created_on ?? null,
-        stopped_on: b.stopped_on ?? null,
-        branch: b.build_trigger_metadata?.branch ?? b.trigger?.branch ?? null,
-        commit: b.build_trigger_metadata?.commit_hash ?? null,
-        // The commit message is the author's text: data, relayed fenced (src/provenance.ts).
-        commit_message: commitMessage(b, fenced),
-        source: b.build_trigger_metadata?.build_trigger_source ?? null,
-      })),
-    };
-  } catch (err) {
-    permission(err);
-  }
+  const scripts = (await cfRead(fetchImpl, token, `${CF_API}/accounts/${account}/workers/scripts`, {
+    what: "the Workers script list",
+    permission: SCRIPTS_PERMISSION,
+  })) as Array<{ id?: string; tag?: string }>;
+  const tag = scripts.find((s) => s.id === script)?.tag;
+  if (!tag) throw new Error(`no Worker named ${script} in the account.`);
+  const url = new URL(`${CF_API}/accounts/${account}/builds/workers/${tag}/builds`);
+  url.searchParams.set("per_page", String(limit));
+  const builds = ((await cfRead(fetchImpl, token, url.toString(), {
+    what: `the builds of ${script}`,
+    permission: BUILDS_PERMISSION,
+  })) ?? []) as RawBuild[];
+  return {
+    script,
+    builds: builds.slice(0, limit).map((b) => ({
+      build_uuid: b.build_uuid ?? null,
+      status: b.status ?? null,
+      outcome: b.build_outcome ?? null,
+      created_on: b.created_on ?? null,
+      stopped_on: b.stopped_on ?? null,
+      branch: b.build_trigger_metadata?.branch ?? b.trigger?.branch ?? null,
+      commit: b.build_trigger_metadata?.commit_hash ?? null,
+      // The commit message is the author's text: data, relayed fenced (src/provenance.ts).
+      commit_message: commitMessage(b, fenced),
+      source: b.build_trigger_metadata?.build_trigger_source ?? null,
+    })),
+  };
 }
 
 // Secrets a step echoed are redacted. `fenced` false is for the Portal, as for listBuilds.
@@ -134,34 +124,30 @@ export async function buildLogs(
   if (!args.build_uuid || !BUILD_UUID.test(args.build_uuid))
     throw new Error("build_logs needs build_uuid, from action builds.");
   const { token, account } = credentials(env);
-  try {
-    const result = (await cfGet(
-      fetchImpl,
-      token,
-      `${CF_API}/accounts/${account}/builds/builds/${args.build_uuid}/logs`,
-      `the log of build ${args.build_uuid}`,
-    )) as {
-      lines?: unknown;
-      truncated?: unknown;
-    } | null;
-    const raw = Array.isArray(result?.lines) ? result.lines : [];
-    // Each line is [timestamp, text] in the API's answer; anything else is shown as text.
-    const lines = raw.map((l) =>
-      Array.isArray(l) && l.length >= 2 ? `${String(l[0])} ${String(l[1])}` : String(l),
-    );
-    const kept = lines.slice(-LOG_LINES_MAX).map(redactText);
-    return {
-      build_uuid: args.build_uuid,
-      lines: fenced
-        ? externalFence("build-log", args.build_uuid, kept.join("\n"), Infinity).split("\n")
-        : kept,
-      line_count: lines.length,
-      truncated: lines.length > kept.length || result?.truncated === true,
-      ...(lines.length > kept.length
-        ? { note: `The last ${LOG_LINES_MAX} of ${lines.length} lines.` }
-        : {}),
-    };
-  } catch (err) {
-    permission(err);
-  }
+  const result = (await cfRead(
+    fetchImpl,
+    token,
+    `${CF_API}/accounts/${account}/builds/builds/${args.build_uuid}/logs`,
+    { what: `the log of build ${args.build_uuid}`, permission: BUILDS_PERMISSION },
+  )) as {
+    lines?: unknown;
+    truncated?: unknown;
+  } | null;
+  const raw = Array.isArray(result?.lines) ? result.lines : [];
+  // Each line is [timestamp, text] in the API's answer; anything else is shown as text.
+  const lines = raw.map((l) =>
+    Array.isArray(l) && l.length >= 2 ? `${String(l[0])} ${String(l[1])}` : String(l),
+  );
+  const kept = lines.slice(-LOG_LINES_MAX).map(redactText);
+  return {
+    build_uuid: args.build_uuid,
+    lines: fenced
+      ? externalFence("build-log", args.build_uuid, kept.join("\n"), Infinity).split("\n")
+      : kept,
+    line_count: lines.length,
+    truncated: lines.length > kept.length || result?.truncated === true,
+    ...(lines.length > kept.length
+      ? { note: `The last ${LOG_LINES_MAX} of ${lines.length} lines.` }
+      : {}),
+  };
 }

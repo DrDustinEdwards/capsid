@@ -57,12 +57,12 @@ describe("GET /portal/api/shared-code", () => {
     ]);
   });
 
-  it("says the table is missing rather than showing nothing", async () => {
+  it("says why the table could not be read rather than showing nothing", async () => {
     await env.DB.prepare("ALTER TABLE shared_packages RENAME TO shared_packages_away").run();
     try {
       const view = (await (await signedGet(PORTAL_SHARED_CODE_PATH)).json()) as SharedCodeView;
       expect(view.configured).toBe(false);
-      expect(view.error).toMatch(/0036_shared_packages\.sql/);
+      expect(view.error).toMatch(/no such table: shared_packages/);
     } finally {
       await env.DB.prepare("ALTER TABLE shared_packages_away RENAME TO shared_packages").run();
     }

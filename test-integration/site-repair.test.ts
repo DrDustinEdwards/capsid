@@ -5,7 +5,7 @@ import { readSiteConfig } from "../src/ops-sites";
 import type { OpsSiteConfig } from "../src/ops-types/sites";
 import { previewControl, performControl } from "../src/controls";
 import { watchSites } from "../src/site-watch";
-import { handlePortalConvergence } from "../src/portal-convergence";
+import { handlePortalConvergence } from "../src/site-convergence";
 import { readSiteBackups, runSiteBackups } from "../src/site-backup";
 import { portalSessionCookie } from "../src/portal-auth";
 import type { PortalConvergence } from "../src/ops-types/views";

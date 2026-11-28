@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { CONTROLS, performControl, previewControl } from "../src/controls.ts";
-import { PORTAL_ACTIONS } from "../src/controls-base.ts";
+import { PORTAL_ACTIONS } from "../src/ops-types/portal.ts";
 import { buildAdminServer } from "../src/server.ts";
 import { fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
 

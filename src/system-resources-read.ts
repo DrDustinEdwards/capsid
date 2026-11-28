@@ -1,13 +1,6 @@
 import type { Env } from "./env";
 import type { FetchLike } from "./http";
-import {
-  CF_API,
-  CfReadError,
-  cfGet,
-  cfGetAll,
-  cfPostRead,
-  cloudflareCredentials,
-} from "./ops-cloudflare";
+import { CF_API, CfReadError, cfGetAll, cfRead, cloudflareCredentials } from "./ops-cloudflare";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 
 // What the nightly build reads from Cloudflare for the secrets and data model (folded in src/system-resources.ts).
@@ -98,14 +91,13 @@ export interface ResourceFacts {
   r2: string[] | string;
 }
 
-function refused(what: string, permission: string) {
-  return (err: unknown): string => {
-    const reason = errorMessage(err).slice(0, 300);
-    return err instanceof CfReadError && err.status === 403
-      ? `${what} was refused: CF_OPS_TOKEN lacks ${permission}`
-      : `${what} could not be read (${reason})`;
-  };
-}
+// A read that failed, as its reason: Cloudflare's answer (a 403 names the permission), or why there was none.
+const failed =
+  (what: string) =>
+  (err: unknown): string =>
+    err instanceof CfReadError
+      ? err.message.slice(0, 400)
+      : `${what} could not be read (${errorMessage(err).slice(0, 300)})`;
 
 // The tables of one D1 database, by a read of sqlite_master: an FTS5 table's shadow tables
 // (name_data, name_idx, name_content, name_docsize, name_config) are left out.
@@ -128,21 +120,22 @@ async function readPreviewStores(
 ): Promise<Binding[] | string> {
   const at = `${base}/workers/workers/${encodeURIComponent(script)}/previews`;
   try {
-    const list = await cfGet(
-      fetchImpl,
-      token,
-      `${at}?per_page=${PREVIEWS_PER_WORKER}`,
-      `the Previews of ${script}`,
-    );
+    const list = await cfRead(fetchImpl, token, `${at}?per_page=${PREVIEWS_PER_WORKER}`, {
+      what: `the Previews of ${script}`,
+      permission: PERMISSION.scripts,
+    });
     const out: Binding[] = [];
     for (const p of (Array.isArray(list) ? list : []).slice(0, PREVIEWS_PER_WORKER)) {
       const id = str((p as { id?: unknown })?.id);
       if (!id) continue;
-      const deps = await cfGet(
+      const deps = await cfRead(
         fetchImpl,
         token,
         `${at}/${encodeURIComponent(id)}/deployments?per_page=1`,
-        `the deployments of a Preview of ${script}`,
+        {
+          what: `the deployments of a Preview of ${script}`,
+          permission: PERMISSION.scripts,
+        },
       );
       const env = (Array.isArray(deps) ? (deps[0] as { env?: unknown } | undefined) : undefined)
         ?.env;
@@ -165,7 +158,7 @@ async function readPreviewStores(
     }
     return out;
   } catch (err) {
-    return refused(`the Previews of ${script}`, PERMISSION.scripts)(err);
+    return failed(`the Previews of ${script}`)(err);
   }
 }
 
@@ -179,13 +172,9 @@ export async function readResourceFacts(
   if (!c.ok) throw new Error(c.reason);
   const base = `${CF_API}/accounts/${encodeURIComponent(c.account)}`;
 
-  const scripts = await cfGet(
-    fetchImpl,
-    c.token,
-    `${base}/workers/scripts`,
-    "the Workers list",
-  ).catch((err: unknown) => {
-    throw new Error(refused("the Workers list", PERMISSION.scripts)(err));
+  const scripts = await cfRead(fetchImpl, c.token, `${base}/workers/scripts`, {
+    what: "the Workers list",
+    permission: PERMISSION.scripts,
   });
   if (!Array.isArray(scripts)) throw new Error("the Workers list returned no result array");
   const names = scripts
@@ -195,11 +184,11 @@ export async function readResourceFacts(
 
   const workers: ResourceFacts["workers"] = [];
   for (const script of names) {
-    const bindings = await cfGet(
+    const bindings = await cfRead(
       fetchImpl,
       c.token,
       `${base}/workers/scripts/${encodeURIComponent(script)}/settings`,
-      `the settings of ${script}`,
+      { what: `the settings of ${script}`, permission: PERMISSION.scripts },
     ).then(
       (r) =>
         (r as { bindings?: unknown })?.bindings &&
@@ -208,7 +197,7 @@ export async function readResourceFacts(
               .map(bindingOf)
               .filter((b): b is Binding => b !== null)
           : [],
-      refused(`the settings of ${script}`, PERMISSION.scripts),
+      failed(`the settings of ${script}`),
     );
     workers.push({
       script,
@@ -221,43 +210,40 @@ export async function readResourceFacts(
     fetchImpl,
     c.token,
     `${base}/d1/database`,
-    "the D1 database list",
+    { what: "the D1 database list", permission: PERMISSION.d1 },
     100,
-  ).then(
-    async (rows) => {
-      const out: Array<{ id: string; name: string; tables: string[] | string }> = [];
-      for (const r of rows as Array<{ uuid?: unknown; name?: unknown }>) {
-        const id = str(r?.uuid);
-        const name = str(r?.name);
-        if (!id || !name) continue;
-        const tables = await cfPostRead(
-          fetchImpl,
-          c.token,
-          `${base}/d1/database/${encodeURIComponent(id)}/query`,
-          `the tables of ${name}`,
-          { sql: TABLES_SQL },
-        ).then(
-          (res) =>
-            userTables(
-              ((res as Array<{ results?: unknown }>)?.[0]?.results as Array<{
-                name?: unknown;
-                sql?: unknown;
-              }>) ?? [],
-            ),
-          refused(`the tables of ${name}`, PERMISSION.d1),
-        );
-        out.push({ id, name, tables });
-      }
-      return out.sort((a, b) => a.name.localeCompare(b.name));
-    },
-    refused("the D1 database list", PERMISSION.d1),
-  );
+  ).then(async (rows) => {
+    const out: Array<{ id: string; name: string; tables: string[] | string }> = [];
+    for (const r of rows as Array<{ uuid?: unknown; name?: unknown }>) {
+      const id = str(r?.uuid);
+      const name = str(r?.name);
+      if (!id || !name) continue;
+      const tables = await cfRead(
+        fetchImpl,
+        c.token,
+        `${base}/d1/database/${encodeURIComponent(id)}/query`,
+        { what: `the tables of ${name}`, permission: PERMISSION.d1 },
+        { sql: TABLES_SQL },
+      ).then(
+        (res) =>
+          userTables(
+            ((res as Array<{ results?: unknown }>)?.[0]?.results as Array<{
+              name?: unknown;
+              sql?: unknown;
+            }>) ?? [],
+          ),
+        failed(`the tables of ${name}`),
+      );
+      out.push({ id, name, tables });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }, failed("the D1 database list"));
 
   const kv = await cfGetAll(
     fetchImpl,
     c.token,
     `${base}/storage/kv/namespaces`,
-    "the KV namespace list",
+    { what: "the KV namespace list", permission: PERMISSION.kv },
     100,
   ).then(
     (rows) =>
@@ -266,21 +252,19 @@ export async function readResourceFacts(
           str(r?.id) && str(r?.title) ? [{ id: r.id as string, title: r.title as string }] : [],
         )
         .sort((a, b) => a.title.localeCompare(b.title)),
-    refused("the KV namespace list", PERMISSION.kv),
+    failed("the KV namespace list"),
   );
 
   // R2's list pages by cursor, not by page number; one account holds far fewer than 1,000.
-  const r2 = await cfGet(
-    fetchImpl,
-    c.token,
-    `${base}/r2/buckets?per_page=1000`,
-    "the R2 bucket list",
-  ).then(
+  const r2 = await cfRead(fetchImpl, c.token, `${base}/r2/buckets?per_page=1000`, {
+    what: "the R2 bucket list",
+    permission: PERMISSION.r2,
+  }).then(
     (res) =>
       (((res as { buckets?: unknown })?.buckets as Array<{ name?: unknown }>) ?? []).flatMap((b) =>
         str(b?.name) ? [b.name as string] : [],
       ),
-    refused("the R2 bucket list", PERMISSION.r2),
+    failed("the R2 bucket list"),
   );
 
   return { workers, d1, kv, r2 };

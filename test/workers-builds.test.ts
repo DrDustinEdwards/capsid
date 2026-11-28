@@ -151,19 +151,19 @@ test("a build's commit message is relayed inside an external fence", async () =>
   assert.equal(r?.builds[1].commit_message, null);
 });
 
-test("a 403 from the Builds API says CF_OPS_TOKEN needs Workers CI Read, and any other failure is reported as itself", async () => {
+test("a 403 from the Builds API says CF_OPS_TOKEN lacks Workers CI Read, and any other failure is reported as itself", async () => {
   const cf = cloudflare({
     [`${API}/workers/scripts`]: SCRIPTS,
     [`${API}/builds/workers/${TAG}/builds`]: denied,
   });
   await assert.rejects(
     () => listBuilds(fakeEnv(CREDS), { script: "sample-site" }, cf.impl),
-    /403.*CF_OPS_TOKEN needs the Workers CI Read permission/s,
+    /403: CF_OPS_TOKEN lacks Account \/ Workers CI \/ Read/,
   );
   const logs = cloudflare({ [`${API}/builds/builds/${BUILD}/logs`]: denied });
   await assert.rejects(
     () => buildLogs(fakeEnv(CREDS), { build_uuid: BUILD }, logs.impl),
-    /Workers CI Read/,
+    /Workers CI \/ Read/,
   );
   const broken = cloudflare({
     [`${API}/workers/scripts`]: SCRIPTS,
@@ -174,7 +174,7 @@ test("a 403 from the Builds API says CF_OPS_TOKEN needs Workers CI Read, and any
   });
   await assert.rejects(
     () => listBuilds(fakeEnv(CREDS), { script: "sample-site" }, broken.impl),
-    (err: Error) => /500/.test(err.message) && !/Workers CI Read/.test(err.message),
+    (err: Error) => /500/.test(err.message) && !/lacks/.test(err.message),
   );
 });
 

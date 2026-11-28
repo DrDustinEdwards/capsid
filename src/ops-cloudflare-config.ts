@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import type { FetchLike } from "./http";
-import { CF_API, CfReadError, cfGetAll, cloudflareCredentials } from "./ops-cloudflare";
+import { CF_API, cfGetAll, cloudflareCredentials } from "./ops-cloudflare";
 
 // The reads behind capsid_admin_read_ops's Cloudflare actions: Access applications and policies,
 // and Email Routing rules and destination addresses. Only src/tools/cloudflare.ts imports this
@@ -81,28 +81,13 @@ const texts = (v: unknown): string[] =>
     .map(text)
     .filter((s): s is string => s !== null);
 
-// One list read, with a 403 turned into the permission the token lacks. Any other failure keeps
-// Cloudflare's own message.
-async function readAll(
+const readAll = (
   fetchImpl: FetchLike,
   token: string,
   url: string,
   what: string,
   permission: string,
-): Promise<unknown[]> {
-  try {
-    return await cfGetAll(fetchImpl, token, url, what, PER_PAGE);
-  } catch (err) {
-    if (err instanceof CfReadError && err.status === 403) {
-      throw new Error(
-        `${what} was refused with 403: CF_OPS_TOKEN lacks ${permission}. ` +
-          `Add it at dash.cloudflare.com/profile/api-tokens, token capsid-portal-read, Edit (docs/portal.md, "The Cloudflare token"). ` +
-          `Cloudflare said: ${err.message}`,
-      );
-    }
-    throw err;
-  }
-}
+): Promise<unknown[]> => cfGetAll(fetchImpl, token, url, { what, permission }, PER_PAGE);
 
 function toAccessApp(raw: unknown): AccessAppOut {
   const a = obj(raw);

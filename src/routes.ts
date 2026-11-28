@@ -31,10 +31,9 @@ import {
   BACKUP_CREDENTIAL_PATH,
   mintBackupCredential,
   parseBackupCredentialRequest,
-  readBoundedText,
   signedRequestBody,
-  verifyBackupCredentialRequest,
 } from "./signed-requests";
+import { readCapped } from "@dustinedwards/site-runtime/body";
 import { OFFACCOUNT_REPORT_KEY, OFFACCOUNT_REPORT_PATH, parseOffaccountReport } from "./offaccount";
 import type { OffaccountReport } from "./watcher-offaccount";
 import { handleHealth } from "./health";
@@ -74,12 +73,12 @@ import {
   PORTAL_SITE_SEARCH_PATH,
   PORTAL_SITE_TRAFFIC_PATH,
 } from "./portal-site";
-import { handlePortalMaintenance, PORTAL_MAINTENANCE_PATH } from "./portal-maintenance";
-import { handlePortalConvergence, PORTAL_CONVERGENCE_PATH } from "./portal-convergence";
-import { handlePortalBackups, PORTAL_BACKUPS_PATH } from "./portal-backups";
+import { handlePortalMaintenance, PORTAL_MAINTENANCE_PATH } from "./maintenance";
+import { handlePortalConvergence, PORTAL_CONVERGENCE_PATH } from "./site-convergence";
+import { handlePortalBackups, PORTAL_BACKUPS_PATH } from "./site-backup";
 import { handlePortalPushGet, handlePortalPushPost, PORTAL_PUSH_PATH } from "./push-portal";
 import { handlePortalLibrary, PORTAL_LIBRARY_PATH } from "./portal-library";
-import { handlePortalTrends, PORTAL_TRENDS_PATH } from "./portal-trends";
+import { handlePortalTrends, PORTAL_TRENDS_PATH } from "./trends";
 import {
   handlePortalBoard,
   handlePortalPrs,
@@ -101,7 +100,7 @@ import { logEvent } from "@dustinedwards/site-runtime/log";
 import { textResponse } from "@dustinedwards/site-runtime/http";
 import { rateLimiter } from "./http";
 
-// The MCP authorization flow (rule 13): site-runtime's consent page, the Access for SaaS round trip
+// The MCP authorization flow: site-runtime's consent page, the Access for SaaS round trip
 // and the /callback, behind the OAuth provider.
 const login = loginHandler<Env>({
   name: "Capsid",
@@ -190,12 +189,12 @@ async function handleInboxReport(request: Request, env: Env): Promise<Response> 
     return textResponse("unauthorized: the app's own agent key is required", 401, {
       "WWW-Authenticate": 'Bearer realm="capsid-operator"',
     });
-  const bounded = await readBoundedText(request, MAX_INBOX_REPORT_BYTES);
-  if (!bounded.ok)
+  const text = await readCapped(request, MAX_INBOX_REPORT_BYTES);
+  if (text === null)
     return textResponse(`request too large: exceeds ${MAX_INBOX_REPORT_BYTES} bytes`, 413);
   let body: unknown;
   try {
-    body = JSON.parse(bounded.text);
+    body = JSON.parse(text);
   } catch {
     return textResponse("the body must be JSON", 400);
   }
@@ -262,23 +261,10 @@ async function handleCspReport(request: Request, env: Env): Promise<Response> {
   });
 }
 
-// /health lives in src/health.ts: routes.ts pulls cloudflare:workers via the Agents
-// SDK and cannot load under node --test.
-
-// Both backup endpoints read the X-Backup-* pair and verify against the backup key.
-const backupFront = (env: Env) => ({
-  verify: (signed: { timestamp: string; signature: string; body: string }, now: Date) =>
-    verifyBackupCredentialRequest(env, signed, now),
-  db: env.DB,
-});
-
-// The backup-credential mint: an HMAC over timestamp.body with the backup-specific
-// derived key, a bounded body and the jti replay cache, then one hour of
-// object-read-only on backups/json/. The jti cache runs under the literal scope
-// "backup", which is not in ROSTER.
+// The backup-credential mint: one hour of object-read-only on backups/json/. The jti scope
+// "backup" is not in ROSTER.
 async function handleBackupCredential(request: Request, env: Env): Promise<Response> {
-  const front = await signedRequestBody(request, {
-    ...backupFront(env),
+  const front = await signedRequestBody(request, env, {
     scope: "backup",
     event: "BACKUP_CREDENTIAL_REJECTED",
     parse: parseBackupCredentialRequest,
@@ -309,8 +295,7 @@ async function handleBackupCredential(request: Request, env: Env): Promise<Respo
 // as the credential mint, its own jti scope, and the report stored whole for the watcher.
 // It mints nothing and reads nothing back.
 async function handleOffaccountReport(request: Request, env: Env): Promise<Response> {
-  const front = await signedRequestBody(request, {
-    ...backupFront(env),
+  const front = await signedRequestBody(request, env, {
     scope: "backup-report",
     event: "OFFACCOUNT_REPORT_REJECTED",
     parse: parseOffaccountReport,
@@ -323,10 +308,8 @@ async function handleOffaccountReport(request: Request, env: Env): Promise<Respo
 }
 
 export const defaultHandler = {
-  async fetch(original: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    // The Portal host's rewrite has already run, in src/index.ts, before the OAuth
-    // provider: a request here for portal.dustinedwards.info is already a /portal path.
-    const request = original;
+  // The Portal host's rewrite has already run (src/index.ts): a Portal request here is a /portal path.
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/health") return handleHealth(env);
     if (url.pathname === SIGNED_IN_REPORT_PATH && request.method === "GET")
@@ -357,8 +340,6 @@ export const defaultHandler = {
     // The owner page: the same sign-in and admission as consent (site-runtime ./owner-page).
     if (url.pathname === "/owner" || url.pathname.startsWith("/owner/"))
       return handleLogin(request, env);
-    // Capsid Portal. The callback and every /portal/api/ route are matched before the app's
-    // catch-all, and an unknown /portal/api/ path is a 404, never the app's page.
     if (url.pathname === PORTAL_CALLBACK_PATH)
       return handlePortalCallback(request, env, new Date());
     // Every other Portal route goes through the shared idle hour (withPortalIdle, src/portal-auth.ts).
@@ -369,60 +350,41 @@ export const defaultHandler = {
   },
 };
 
-// The Portal's routes behind its callback: every /portal/api/ route is matched before
-// the app's catch-all, and an unknown /portal/api/ path is a 404, never the app's page.
+type Handler = (request: Request, env: Env) => Promise<Response>;
+
+// The Portal's routes behind its callback, by "METHOD path".
+const PORTAL_ROUTES: Record<string, Handler> = {
+  [`GET ${OPS_FEED_PATH}`]: handleOpsFeed,
+  [`POST ${OPS_REFRESH_PATH}`]: handleOpsRefresh,
+  [`POST ${PORTAL_PREVIEW_PATH}`]: handlePortalPreview,
+  [`POST ${PORTAL_PERFORM_PATH}`]: handlePortalPerform,
+  [`GET ${PORTAL_NAMESPACES_PATH}`]: handlePortalNamespaces,
+  [`GET ${PORTAL_ACTIVITY_PATH}`]: handlePortalActivity,
+  [`GET ${PORTAL_SITE_SEARCH_PATH}`]: handlePortalSiteSearch,
+  [`GET ${PORTAL_SITE_TRAFFIC_PATH}`]: handlePortalSiteTraffic,
+  [`GET ${PORTAL_WORKERS_BUILDS_PATH}`]: handlePortalWorkersBuilds,
+  [`GET ${PORTAL_BUILD_LOG_PATH}`]: handlePortalBuildLog,
+  [`GET ${PORTAL_MAINTENANCE_PATH}`]: handlePortalMaintenance,
+  [`GET ${PORTAL_CONVERGENCE_PATH}`]: handlePortalConvergence,
+  [`GET ${PORTAL_BACKUPS_PATH}`]: handlePortalBackups,
+  [`GET ${PORTAL_SHARED_CODE_PATH}`]: handlePortalSharedCode,
+  [`GET ${PORTAL_NOT_FOUND_PATH}`]: handlePortalNotFound,
+  [`GET ${PORTAL_COMPLETENESS_PATH}`]: handlePortalCompleteness,
+  [`GET ${PORTAL_RESOURCES_PATH}`]: handlePortalResources,
+  [`GET ${PORTAL_LIBRARY_PATH}`]: handlePortalLibrary,
+  [`GET ${PORTAL_TRENDS_PATH}`]: handlePortalTrends,
+  [`GET ${PORTAL_BOARD_PATH}`]: handlePortalBoard,
+  [`GET ${PORTAL_PRS_PATH}`]: handlePortalPrs,
+  [`GET ${PORTAL_FIGURES_PATH}`]: handlePortalFigures,
+  [`GET ${PORTAL_PUSH_PATH}`]: handlePortalPushGet,
+  [`POST ${PORTAL_PUSH_PATH}`]: handlePortalPushPost,
+  [`POST ${PORTAL_SIGN_OUT_PATH}`]: handlePortalSignOut,
+};
+
+// An unknown /portal/api/ path is a 404, never the app's page; the app handler gates first.
 function portalRoute(request: Request, env: Env, url: URL): Promise<Response> {
-  if (url.pathname === OPS_FEED_PATH && request.method === "GET")
-    return handleOpsFeed(request, env);
-  if (url.pathname === OPS_REFRESH_PATH && request.method === "POST")
-    return handleOpsRefresh(request, env);
-  if (url.pathname === PORTAL_PREVIEW_PATH && request.method === "POST")
-    return handlePortalPreview(request, env);
-  if (url.pathname === PORTAL_PERFORM_PATH && request.method === "POST")
-    return handlePortalPerform(request, env);
-  if (url.pathname === PORTAL_NAMESPACES_PATH && request.method === "GET")
-    return handlePortalNamespaces(request, env);
-  if (url.pathname === PORTAL_ACTIVITY_PATH && request.method === "GET")
-    return handlePortalActivity(request, env);
-  if (url.pathname === PORTAL_SITE_SEARCH_PATH && request.method === "GET")
-    return handlePortalSiteSearch(request, env);
-  if (url.pathname === PORTAL_SITE_TRAFFIC_PATH && request.method === "GET")
-    return handlePortalSiteTraffic(request, env);
-  if (url.pathname === PORTAL_WORKERS_BUILDS_PATH && request.method === "GET")
-    return handlePortalWorkersBuilds(request, env);
-  if (url.pathname === PORTAL_BUILD_LOG_PATH && request.method === "GET")
-    return handlePortalBuildLog(request, env);
-  if (url.pathname === PORTAL_MAINTENANCE_PATH && request.method === "GET")
-    return handlePortalMaintenance(request, env);
-  if (url.pathname === PORTAL_CONVERGENCE_PATH && request.method === "GET")
-    return handlePortalConvergence(request, env);
-  if (url.pathname === PORTAL_BACKUPS_PATH && request.method === "GET")
-    return handlePortalBackups(request, env);
-  if (url.pathname === PORTAL_SHARED_CODE_PATH && request.method === "GET")
-    return handlePortalSharedCode(request, env);
-  if (url.pathname === PORTAL_NOT_FOUND_PATH && request.method === "GET")
-    return handlePortalNotFound(request, env);
-  if (url.pathname === PORTAL_COMPLETENESS_PATH && request.method === "GET")
-    return handlePortalCompleteness(request, env);
-  if (url.pathname === PORTAL_RESOURCES_PATH && request.method === "GET")
-    return handlePortalResources(request, env);
-  if (url.pathname === PORTAL_LIBRARY_PATH && request.method === "GET")
-    return handlePortalLibrary(request, env);
-  if (url.pathname === PORTAL_TRENDS_PATH && request.method === "GET")
-    return handlePortalTrends(request, env);
-  if (url.pathname === PORTAL_BOARD_PATH && request.method === "GET")
-    return handlePortalBoard(request, env);
-  if (url.pathname === PORTAL_PRS_PATH && request.method === "GET")
-    return handlePortalPrs(request, env);
-  if (url.pathname === PORTAL_FIGURES_PATH && request.method === "GET")
-    return handlePortalFigures(request, env);
-  if (url.pathname === PORTAL_PUSH_PATH && request.method === "GET")
-    return handlePortalPushGet(request, env);
-  if (url.pathname === PORTAL_PUSH_PATH && request.method === "POST")
-    return handlePortalPushPost(request, env);
-  if (url.pathname === PORTAL_SIGN_OUT_PATH && request.method === "POST")
-    return handlePortalSignOut(request, env);
+  const route = `${request.method} ${url.pathname}`;
+  if (Object.hasOwn(PORTAL_ROUTES, route)) return PORTAL_ROUTES[route](request, env);
   if (url.pathname.startsWith(PORTAL_API_PREFIX)) return handlePortalApiNotFound(request, env);
-  // The app and everything under it, every method: the handler gates first.
   return handlePortalApp(request, env, (inner) => portalRoute(inner, env, new URL(inner.url)));
 }

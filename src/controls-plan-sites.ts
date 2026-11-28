@@ -1,7 +1,6 @@
-import { revisionOf } from "./controls-base";
+import { type Plan, refused, revisionOf, shown, type SiteAction } from "./controls-base";
 import { namespaceNameRefusal } from "./namespace-admin";
 import { CARREL_SCRIPT, SITE_SECRET, siteKeyTarget } from "./site-key";
-import { type Plan, refused, shown } from "./controls-plan-base";
 import type { Env } from "./env";
 import { validatePackage, readPackageRow, describePackage } from "./ops-package-config";
 import {
@@ -13,30 +12,14 @@ import {
 } from "./ops-sites";
 import { toolRefusal, tokenSet } from "./site-operator";
 import { limitRefusalFor } from "./site-repair";
-import {
-  BACKUP_LIMIT,
-  backupRefusal,
-  backupSites,
-  CAPSID_DUMP,
-  NO_BACKUP_SITES,
-} from "./site-backup";
+import { BACKUP_LIMIT, backupRefusal, backupSites, NO_BACKUP_SITES } from "./site-backup";
 import { CAPSID_NAMESPACE, jobRefusal } from "./site-jobs";
 
 const SITE_FIELDS = ["name", "origin", "health_path", "platform", "script"] as const;
 
 export async function planSiteAction(
   env: Env,
-  action:
-    | "site_key_rotate"
-    | "site_add"
-    | "site_edit"
-    | "site_remove"
-    | "package_add"
-    | "package_edit"
-    | "package_remove"
-    | "site_repair"
-    | "site_backup"
-    | "run_job",
+  action: SiteAction,
   p: Record<string, string>,
   actor: string,
   click: string,
@@ -237,15 +220,10 @@ export async function planSiteAction(
       };
     }
     case "site_backup": {
+      // Capsid's own dump is its backup job.
+      if (p.namespace === CAPSID_NAMESPACE)
+        return planSiteAction(env, "run_job", { ...p, name: "backup" }, actor, click);
       const now = new Date();
-      if (p.namespace === CAPSID_DUMP)
-        return {
-          ok: true,
-          changes: [
-            "capsid: run Capsid's own D1 dump within five minutes, on the next tick, the same run as the nightly 09:00 UTC cron (d1-dump runCheckedBackup into the backups bucket, then its checks and prunes). It waits for the cron's lease, so it never overlaps a run. One task_runs row (backup) records it.",
-          ],
-          audit: [`site-backup by ${actor}`, click],
-        };
       if (p.namespace) {
         const bad = await backupRefusal(env, p.namespace);
         if (bad) return refused(bad);

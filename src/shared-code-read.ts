@@ -1,4 +1,5 @@
 import { kvCached } from "@dustinedwards/site-runtime/kv-cache";
+import { mapLimit } from "./map-limit";
 import type { FetchLike } from "./http";
 import type { Env } from "./env";
 import { ghFetch } from "./github/client";
@@ -286,7 +287,7 @@ async function readTags(
   }));
 }
 
-/** The view, from the hour's cache unless `fresh`. A missing table says so. */
+/** The view, cached unless `fresh`. An unreadable table is the view's error. */
 export async function readSharedCode(
   env: Env,
   now: Date,
@@ -313,13 +314,10 @@ async function buildSharedCode(
   try {
     config = await readSharedConfig(env.DB);
   } catch (err) {
-    const why = errorMessage(err);
     return {
       generated: now.toISOString(),
       configured: false,
-      error: /no such table/i.test(why)
-        ? "shared_packages does not exist yet: migrations/0036_shared_packages.sql is the seat's to apply"
-        : why,
+      error: errorMessage(err),
       apps_read: 0,
       apps_failed: [],
       packages: [],
@@ -368,14 +366,7 @@ async function buildSharedCode(
   // A few repos at a time: one repo is a few dozen reads, and the nightly build has the
   // tick's four minutes for everything.
   const targets = modelApps(model, namespaceOf);
-  const apps = Array.from<AppRead>({ length: targets.length });
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(APP_CONCURRENCY, targets.length) }, async () => {
-      for (let i = next++; i < targets.length; i = next++)
-        apps[i] = await readApp(env, targets[i], watched);
-    }),
-  );
+  const apps = await mapLimit(targets, APP_CONCURRENCY, (t) => readApp(env, t, watched));
   const tags = new Map<string, string[] | string>();
   const tagShas = new Map<string, Map<string, string>>();
   const failed = (err: unknown) => errorMessage(err);

@@ -47,31 +47,15 @@ export class CfReadError extends Error {
 
 type CfEnvelope = { success?: unknown; errors?: unknown; result?: unknown; result_info?: unknown };
 
+/** What a read is called in its errors and, when named, the token permission a 403 says it lacks. */
+type CfWhat = { what: string; permission?: string };
+
 // A non-2xx or success:false is a failed read; the token is never part of a reason.
-export async function cfGet(
-  fetchImpl: FetchLike,
-  token: string,
-  url: string,
-  what: string,
-): Promise<unknown> {
-  return (await cfEnvelope(fetchImpl, token, url, what)).result;
-}
-
-export async function cfPostRead(
-  fetchImpl: FetchLike,
-  token: string,
-  url: string,
-  what: string,
-  body: unknown,
-): Promise<unknown> {
-  return (await cfEnvelope(fetchImpl, token, url, what, body)).result;
-}
-
 async function cfEnvelope(
   fetchImpl: FetchLike,
   token: string,
   url: string,
-  what: string,
+  { what, permission }: CfWhat,
   post?: unknown,
 ): Promise<CfEnvelope> {
   const res = await fetchImpl(url, {
@@ -89,12 +73,27 @@ async function cfEnvelope(
     `${what} answered ${res.status} with a body that is not JSON`,
   ) as CfEnvelope | null;
   if (!res.ok || body?.success !== true) {
+    const said = `${what} answered ${res.status}: ${messagesOf(body?.errors) || "no error message"}`;
     throw new CfReadError(
-      `${what} answered ${res.status}: ${messagesOf(body?.errors) || "no error message"}`,
+      res.status === 403 && permission
+        ? `${what} was refused with 403: CF_OPS_TOKEN lacks ${permission}. Add it at dash.cloudflare.com/profile/api-tokens, token capsid-portal-read, Edit (docs/portal.md, "The Cloudflare token"). Cloudflare said: ${said}`
+        : said,
       res.status,
     );
   }
   return body;
+}
+
+/** One read's `result`; `post` makes it a POST that only reads (a D1 query). */
+export async function cfRead(
+  fetchImpl: FetchLike,
+  token: string,
+  url: string,
+  what: string | CfWhat,
+  post?: unknown,
+): Promise<unknown> {
+  const named = typeof what === "string" ? { what } : what;
+  return (await cfEnvelope(fetchImpl, token, url, named, post)).result;
 }
 
 // A list read stops here rather than returning part of a list as if it were the whole.
@@ -104,23 +103,24 @@ export async function cfGetAll(
   fetchImpl: FetchLike,
   token: string,
   url: string,
-  what: string,
+  what: string | CfWhat,
   perPage: number,
 ): Promise<unknown[]> {
+  const named = typeof what === "string" ? { what } : what;
   const out: unknown[] = [];
   for (let page = 1; ; page++) {
     const u = new URL(url);
     u.searchParams.set("page", String(page));
     u.searchParams.set("per_page", String(perPage));
-    const body = await cfEnvelope(fetchImpl, token, u.toString(), what);
-    if (!Array.isArray(body.result)) throw new Error(`${what} returned no result array`);
+    const body = await cfEnvelope(fetchImpl, token, u.toString(), named);
+    if (!Array.isArray(body.result)) throw new Error(`${named.what} returned no result array`);
     out.push(...body.result);
     const pages = (body.result_info as { total_pages?: unknown } | null | undefined)?.total_pages;
     const total = typeof pages === "number" && Number.isFinite(pages) ? pages : 1;
     if (page >= total) return out;
     if (page >= CF_MAX_PAGES)
       throw new Error(
-        `${what} has ${total} pages of ${perPage}, more than the ${CF_MAX_PAGES} this read follows`,
+        `${named.what} has ${total} pages of ${perPage}, more than the ${CF_MAX_PAGES} this read follows`,
       );
   }
 }
@@ -153,7 +153,7 @@ async function readCustomDomains(
   token: string,
   account: string,
 ): Promise<Map<string, string>> {
-  const result = await cfGet(
+  const result = await cfRead(
     fetchImpl,
     token,
     `${CF_API}/accounts/${encodeURIComponent(account)}/workers/domains`,
@@ -176,24 +176,13 @@ export async function readWebAnalyticsSites(
   token: string,
   account: string,
 ): Promise<WebAnalyticsSite[]> {
-  const what = "the Web Analytics sites list";
-  let rows: unknown[];
-  try {
-    rows = await cfGetAll(
-      fetchImpl,
-      token,
-      `${CF_API}/accounts/${encodeURIComponent(account)}/rum/site_info/list`,
-      what,
-      50,
-    );
-  } catch (err) {
-    if (err instanceof CfReadError && err.status === 403) {
-      throw new Error(
-        `${what} was refused with 403: CF_OPS_TOKEN lacks ${WEB_ANALYTICS_PERMISSION}. Add it at dash.cloudflare.com/profile/api-tokens, token capsid-portal-read, Edit (docs/portal.md, "The Cloudflare token"). Cloudflare said: ${err.message}`,
-      );
-    }
-    throw err;
-  }
+  const rows = await cfGetAll(
+    fetchImpl,
+    token,
+    `${CF_API}/accounts/${encodeURIComponent(account)}/rum/site_info/list`,
+    { what: "the Web Analytics sites list", permission: WEB_ANALYTICS_PERMISSION },
+    50,
+  );
   const out: WebAnalyticsSite[] = [];
   for (const row of rows as Array<{
     host?: unknown;
@@ -255,7 +244,7 @@ async function readDeploys(
   script: string,
 ): Promise<CfDeploy[]> {
   const url = `${CF_API}/accounts/${encodeURIComponent(account)}/workers/scripts/${encodeURIComponent(script)}/deployments`;
-  const result = await cfGet(fetchImpl, token, url, `the deployments list for ${script}`);
+  const result = await cfRead(fetchImpl, token, url, `the deployments list for ${script}`);
   const list = (result as { deployments?: unknown } | null)?.deployments;
   if (!Array.isArray(list))
     throw new Error(`the deployments list for ${script} returned no deployments array`);
@@ -496,50 +485,4 @@ export async function readCloudflare(
     };
   }
   return { bySite, ran };
-}
-
-// Secret names only: Cloudflare's secrets list cannot return a value, so none reaches Capsid. Read on
-// the watcher's pass only (src/secret-presence.ts).
-const SECRETS_PERMISSION = "Account / Workers Scripts / Read";
-
-// Only each row's `name`; anything else is dropped unread.
-async function readNames(
-  fetchImpl: FetchLike,
-  token: string,
-  url: string,
-  what: string,
-  pageSize: number,
-  permission: string,
-): Promise<string[]> {
-  let rows: unknown[];
-  try {
-    rows = await cfGetAll(fetchImpl, token, url, what, pageSize);
-  } catch (err) {
-    if (err instanceof CfReadError && err.status === 403) {
-      throw new Error(
-        `${what} was refused with 403: CF_OPS_TOKEN lacks ${permission}. Cloudflare said: ${err.message}`,
-      );
-    }
-    throw err;
-  }
-  return rows
-    .map((r) => (r && typeof r === "object" ? (r as { name?: unknown }).name : null))
-    .filter((n): n is string => typeof n === "string" && n.length > 0);
-}
-
-export async function readSecretNames(
-  fetchImpl: FetchLike,
-  token: string,
-  account: string,
-  script: string,
-): Promise<string[]> {
-  if (!SCRIPT_NAME.test(script)) throw new Error(`'${script}' is not a Worker script name`);
-  return readNames(
-    fetchImpl,
-    token,
-    `${CF_API}/accounts/${encodeURIComponent(account)}/workers/scripts/${encodeURIComponent(script)}/secrets`,
-    `the secrets list of ${script}`,
-    100,
-    SECRETS_PERMISSION,
-  );
 }

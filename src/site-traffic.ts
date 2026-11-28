@@ -9,6 +9,7 @@ import {
 } from "@drdustinedwards/site-helpers/robots";
 import { reportSite } from "./site-reports";
 import type { ServerErrors } from "./ops-types/sites";
+import type { TrafficWebVitals } from "./ops-types/site-page";
 import { callSignal } from "./call-signal";
 import { DAY_MS, HOUR_MS } from "./time";
 
@@ -220,7 +221,7 @@ async function webVitals(
         P.map((p) => [p.toLowerCase(), v === "cumulativeLayoutShift" ? at(v, p) : ms(at(v, p))]),
       ),
     ]),
-  );
+  ) as TrafficWebVitals["vitals"];
   return {
     page_views_measured: groups[0]?.count ?? 0,
     unit: "milliseconds, except cumulativeLayoutShift",

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { APP_ROSTER } from "../src/roster";
 import type { PortalPerformed, PortalPreview } from "../src/ops-types/portal";
-import { PORTAL_ACTIONS } from "../src/controls-base";
+import { PORTAL_ACTIONS } from "../src/ops-types/portal";
 import { PORTAL_PREVIEW_PATH } from "../src/portal-actions";
 import { CSRF, ACTOR, call, auditRows, resetPortal, performToken } from "./portal-actions-fixtures";
 import { CASES } from "./portal-actions-cases";

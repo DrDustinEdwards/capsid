@@ -1,22 +1,19 @@
 import type { Env } from "./env";
-import type { PortalAction, PortalPreview } from "./ops-types/portal";
+import { PORTAL_ACTIONS, type PortalAction, type PortalPreview } from "./ops-types/portal";
 import { performAction } from "./controls-perform";
-import type { ActionResult } from "./controls-perform-base";
 import { planAction } from "./controls-plan";
-import type { Plan } from "./controls-plan-base";
 import { confirmKeys } from "./auth";
 import { mintConfirm, redeemConfirm } from "@dustinedwards/site-runtime/confirm-token";
 import {
   type ActionParams,
-  PORTAL_ACTIONS,
+  type ActionResult,
+  type Plan,
   portalOnlyRefusal,
   type Surface,
   UNKNOWN_ACTION,
 } from "./controls-base";
 
-// THE CONTROLS' CORE (capsid/research/design-portal-full-controls.md, section 2): what each admin
-// control is, what it will do, the one dispatch to the shared mutators, and the signed
-// confirmation both surfaces use.
+// What each admin control is, what it will do, and the signed confirmation both surfaces use.
 
 const TOKEN_TTL_SECONDS = 5 * 60;
 
@@ -123,11 +120,7 @@ function paramsFrom(
   return { ok: true, params };
 }
 
-/**
- * One control: its name, the params it takes, and the two steps every
- * surface goes through. plan writes nothing. perform calls the one mutator that exists for the
- * control, then writes the click's audit row.
- */
+// One control: its name, the params it takes, and the two steps every surface goes through.
 export interface Control {
   name: PortalAction;
   fields: readonly string[];
@@ -160,10 +153,7 @@ export type Previewed =
   | { ok: true; preview: PortalPreview }
   | { ok: false; status: number; refusal: string };
 
-/**
- * The preview step for either surface: validate the name and params, plan from the state now (a
- * read, never a write), and sign a confirmation for the email.
- */
+// The preview step for either surface: validate, plan from the state now, sign a confirmation.
 export async function previewControl(
   env: Env,
   email: string,
@@ -208,10 +198,7 @@ export type Performed =
   | { ok: true; action: PortalAction; result: Extract<ActionResult, { ok: true }> }
   | { ok: false; status: number; refusal: string };
 
-/**
- * The perform step for either surface: the token must verify for the email, and redeemConfirm
- * spends it (a confirmation is used once, whichever surface took it), then the control runs.
- */
+// The perform step: redeemConfirm spends the token (once, whichever surface took it), then the control runs.
 export async function performControl(
   env: Env,
   email: string,

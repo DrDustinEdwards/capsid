@@ -110,7 +110,7 @@ The npm package list, `ops_packages`, is edited at the top of the Packages page'
 
 ### Trends
 
-`GET /portal/api/trends?weeks=` (`src/trends.ts`, `src/portal-trends.ts`) serves the series the feed does not carry. Admin only, read-only. `weeks` is 1 to 26, default 8; every time is UTC and weeks start on Monday.
+`GET /portal/api/trends?weeks=` (`src/trends.ts`) serves the series the feed does not carry. Admin only, read-only. `weeks` is 1 to 26, default 8; every time is UTC and weeks start on Monday.
 
 | Series                                                                                                                | Drawn in                             | Read from                                                                                                                                                                                                                                                       |
 | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -194,7 +194,7 @@ A value the feed does not have is shown as **No data** with its reason, never a 
 
 ## The Cloudflare token
 
-`CF_OPS_TOKEN` is a read-only Cloudflare API token. The watcher needs **Account Analytics Read** (requests and errors per Worker per hour) and **Workers Scripts Read** (deployments, the custom-domain list, and the secret names of a site that opted into repairs). More permissions enable more reads; until each is there, that part says the read failed or the action refuses with a 403 naming it:
+`CF_OPS_TOKEN` is a read-only Cloudflare API token. The watcher needs **Account Analytics Read** (requests and errors per Worker per hour) and **Workers Scripts Read** (deployments and the custom-domain list). More permissions enable more reads; until each is there, that part says the read failed or the action refuses with a 403 naming it:
 
 - **Account / Account Settings / Read**: the Web Analytics sites list for the `analytics` live check ([live-checks.md](live-checks.md)); without it the rule files `live-analytics-unread-<site>`.
 - **Zone / SSL and Certificates / Read** and **Zone / Zone / Read**: each zone's certificate packs for the certificate-expiry alert; without them no expiry alert can fire.
@@ -289,8 +289,8 @@ Every route but the callback answers to one gate, `portalGate`: the Access sessi
   - **`GET /portal/api/site-traffic?namespace=&days=`** returns `PortalSiteTraffic`: the `not_found`, `server_errors`, `web_vitals` and `ai_crawlers` reports over the last `days` (1 to 30, default 7; any other is a text 400). Zero 404s or 5xx is a real answer; web vitals with no measured page view is `empty`; a `workers.dev` host is `not_configured`.
   - **`GET /portal/api/workers-builds?namespace=&limit=`** returns `PortalWorkersBuilds`: the Workers Builds of the site row's script, newest first (`limit` 1 to 50, default 10). A Worker deployed from CI with wrangler has no builds, which is `empty`.
   - **`GET /portal/api/build-log?build=<uuid>`** returns `PortalBuildLog`: one build's last 500 lines. An id that is not a lowercase UUID is a text 400.
-- **`GET /portal/api/convergence`** (`src/portal-convergence.ts`) returns `PortalConvergence`, uncached: each opted-in site's `sync_status` and health checks read live, the repair each check maps to, the watcher's last read of its Worker's secret names, and its last five repairs.
-- **`GET /portal/api/maintenance`** (`src/portal-maintenance.ts`) returns `PortalMaintenance` from KV only: the list the daily maintenance pass stored, with `generated` null before the first pass, and `read`, what the pass read.
+- **`GET /portal/api/convergence`** (`src/site-convergence.ts`) returns `PortalConvergence`, uncached: each opted-in site's `sync_status` and health checks read live, the repair each check maps to, its Worker's secret names from the nightly resources build, and its last five repairs.
+- **`GET /portal/api/maintenance`** (`src/maintenance.ts`) returns `PortalMaintenance` from KV only: the list the daily maintenance pass stored, with `generated` null before the first pass, and `read`, what the pass read.
 - **`GET /portal/api/push`** and **`POST /portal/api/push`** (`src/push.ts`): the GET returns `PortalPush` (the VAPID public key, null with the reason when unset; the devices with alerts on, never an endpoint; and the daily digest's state). The POST takes `{op: "on", subscription, label}`, `{op: "off", id}` or `{op: "test"}` behind the preview's checks (same-origin, the body cap, CSRF). Refusals: 400 a bad subscription or op, 409 a device already off or ten already on, 503 no key.
 - **`POST /portal/api/sign-out`**, above. Any other `/portal/api/` path is a JSON 404 behind the gate, never the app's page.
 - **`/portal/`** and everything under it serves the built app from the `ASSETS` binding only after the gate. The page gets `no-store` and its own CSP (scripts, styles and fetches from this origin only); hashed files under `/portal/assets/` are cached privately for a year. A browser loading an unknown path as a page gets the app's page; a missing file stays a 404. With no `ASSETS` binding the admin gets a 503 saying the Portal is not deployed.
