@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { grantAgent } from "../test/grant-agent";
 import { buildServer } from "../src/server";
 
 // write and restore report `snapshotted` from the snapshot's own result, which D1 answers through RETURNING on the
@@ -31,7 +32,7 @@ function deletingDb(db: D1Database, path: string): D1Database {
 }
 
 async function callTool(db: D1Database, name: string, args: Record<string, unknown>) {
-  const server = buildServer({ ...env, DB: db } as never, "write", "test:integration");
+  const server = buildServer({ ...env, DB: db } as never, grantAgent("write", "test:integration"));
   const client = new Client({ name: "snapshotted", version: "1.0.0" });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(s), client.connect(c)]);

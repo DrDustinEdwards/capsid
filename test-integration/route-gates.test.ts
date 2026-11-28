@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { defaultScopes, serializeScopes } from "../src/agents-schema";
-import { ROUTE_GRANTS, UNGATED_ROUTES } from "../src/scope-routes";
+import { UNGATED_ROUTES } from "../src/scope-routes";
 import { sha256Hex } from "@dustinedwards/site-runtime/encoding";
 
 const ORIGIN = "https://capsid.test";
@@ -24,8 +24,8 @@ describe("the route tables are a statement about the Worker that serves them", (
   const isFallback = async (r: Response) =>
     r.status === 404 && (await r.clone().text()) === "not found";
 
-  it("every path in ROUTE_GRANTS and UNGATED_ROUTES is served by some method, so no entry is stale", async () => {
-    const paths = [...Object.keys(ROUTE_GRANTS), ...Object.keys(UNGATED_ROUTES)];
+  it("every path in UNGATED_ROUTES is served by some method, so no entry is stale", async () => {
+    const paths = [...UNGATED_ROUTES];
     expect(paths.length, "the tables are empty, so this proves nothing").toBeGreaterThan(0);
     expect(await isFallback(await SELF.fetch(`${ORIGIN}/not-a-route`))).toBe(true);
     for (const path of paths) {
@@ -36,9 +36,10 @@ describe("the route tables are a statement about the Worker that serves them", (
         body: "",
       });
       const served = !(await isFallback(get)) || !(await isFallback(post));
-      expect(served, `src/scope.ts names route ${path}, which the Worker does not serve`).toBe(
-        true,
-      );
+      expect(
+        served,
+        `src/scope-routes.ts names route ${path}, which the Worker does not serve`,
+      ).toBe(true);
     }
   });
 
@@ -46,7 +47,7 @@ describe("the route tables are a statement about the Worker that serves them", (
   // answers to portalGate, so a route added under /portal without it fails here.
   it("PLANT: every Portal route is behind portalGate: a bearer gets 403 and an anonymous caller the sign-in", async () => {
     const NOT_GATED = new Set(["/portal/callback"]);
-    const portalRoutes = Object.keys(UNGATED_ROUTES).filter(
+    const portalRoutes = [...UNGATED_ROUTES].filter(
       (p) => p.startsWith("/portal") && !NOT_GATED.has(p),
     );
     expect(portalRoutes.length, "no Portal routes found, so this proves nothing").toBeGreaterThan(

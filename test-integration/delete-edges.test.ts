@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server";
+import { grantAgent } from "../test/grant-agent";
 
 // A delete records the edges it removes, including one added just before its batch (the audit row is the only place they survive).
 // The INSERT ... SELECT json_group_array is not evaluated by the node fake; the race is staged by wrapping D1 so the first batch() inserts an edge.
@@ -50,8 +51,7 @@ describe("delete records its edges inside the batch", () => {
 
     const server = buildServer(
       { ...env, DB: racingDb(env.DB) } as never,
-      "write",
-      "test:integration",
+      grantAgent("write", "test:integration"),
     );
     const client = new Client({ name: "delete-edges", version: "1.0.0" });
     const [c, s] = InMemoryTransport.createLinkedPair();

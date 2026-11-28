@@ -10,6 +10,6 @@
     }
   ],
   "sources": ["src"],
-  "min_sources": 194,
+  "min_sources": 190,
   "minimum_checks": 8
 }

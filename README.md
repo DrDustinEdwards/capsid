@@ -107,7 +107,7 @@ D1 Time Travel provides 30-day point-in-time recovery. In addition, the daily ba
 
 ## MCP tools
 
-Capsid serves 15 tools over two MCP servers. The count is derived from `TOOL_GRANTS` by `src/counts.ts`, and the registrations are in `src/tools/surface.ts`. Most tools take an `action` argument that selects one operation.
+Capsid serves 15 tools over two MCP servers. The count is derived from `TOOL_GRANTS` by `src/counts.ts`, and the registrations are in `src/tools/surface.ts`. Most tools take an `action` argument that selects what the call does.
 
 **Capsid** (`/mcp`, `/ops/mcp`): 10 tools for project work.
 

@@ -5,7 +5,6 @@ import {
   SCOPE_FLAGS,
   agentActor,
   parseScopes,
-  type AgentGrant,
   type AgentKind,
   type AgentRow,
   type AgentScopes,
@@ -58,10 +57,6 @@ function unrestrictedScopes(): AgentScopes {
   };
 }
 
-function readEverythingScopes(): AgentScopes {
-  return { namespaces: "*", repos: "*", tools: "*", grants: ["read"], flags: flagsAll(false) };
-}
-
 export function adminAgentForEmail(email: string, signedInAt?: number | null): Agent {
   const actor = `access:${email}`;
   return {
@@ -73,18 +68,6 @@ export function adminAgentForEmail(email: string, signedInAt?: number | null): A
     admin: true,
     row: null,
     ...(signedInAt === undefined ? {} : { signedInAt }),
-  };
-}
-
-export function grantAgent(grant: AgentGrant, actor: string): Agent {
-  return {
-    id: actor,
-    name: actor.includes(":") ? actor.slice(0, actor.indexOf(":")) : actor,
-    kind: "session",
-    actor,
-    scopes: grant === "write" ? unrestrictedScopes() : readEverythingScopes(),
-    admin: grant === "write",
-    row: null,
   };
 }
 

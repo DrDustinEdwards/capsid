@@ -3,12 +3,18 @@ import { describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server";
 import { auditStatement } from "../src/store-guards";
+import { grantAgent } from "../test/grant-agent";
 
 // A write through an OAuth client records the client's name beside the actor, in each statement shape: the plain write,
 // the links and delete INSERT ... SELECT, and a read says who last wrote. A write with no client records null.
 
 async function call(clientName: string | undefined, name: string, args: Record<string, unknown>) {
-  const server = buildServer(env as never, "write", "test:integration", "client-1", clientName);
+  const server = buildServer(
+    env as never,
+    grantAgent("write", "test:integration"),
+    "client-1",
+    clientName,
+  );
   const client = new Client({ name: "client-attribution", version: "1.0.0" });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(s), client.connect(c)]);

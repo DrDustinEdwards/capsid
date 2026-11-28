@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { defaultScopes } from "../src/agents-schema.ts";
-import { actionArgFor, defaultActionFor } from "../src/scope-guard.ts";
+import { actionArgFor } from "../src/scope-guard.ts";
 import { buildAdminServer, buildServer } from "../src/server.ts";
 import { fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
 
@@ -81,7 +81,7 @@ test("PLANT: two actions that share an argument name with different values each 
   assert.equal(wrong.fetches, 0);
 });
 
-test("DERIVED: every action tool whose action argument is optional has a table default", async () => {
+test("DERIVED: every action tool whose action argument is optional declares its default", async () => {
   // Otherwise the registrar passes no action and a narrowed caller is refused the tool's own default.
   const tools = [];
   for (const build of [buildServer, buildAdminServer]) {
@@ -93,10 +93,11 @@ test("DERIVED: every action tool whose action argument is optional has a table d
     await client.close();
   }
   const missing = tools
-    .filter((t) => actionArgFor(t.name) !== undefined)
     .filter((t) => {
+      const key = actionArgFor(t.name);
+      const prop = (t.inputSchema.properties ?? {})[key] as { default?: unknown } | undefined;
       const required = (t.inputSchema.required ?? []) as string[];
-      return !required.includes(actionArgFor(t.name)!) && defaultActionFor(t.name) === undefined;
+      return prop !== undefined && !required.includes(key) && prop.default === undefined;
     })
     .map((t) => t.name);
   assert.deepEqual(missing, []);

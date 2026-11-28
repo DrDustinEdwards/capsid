@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { action } from "./tool";
 import { z } from "zod";
 import {
   bounded,
@@ -12,7 +12,6 @@ import {
   docPath,
 } from "../limits";
 import { ok, fail, type ToolCtx } from "./docs";
-import { toolSurfaceOf } from "./surface";
 import { isConventionsDoc, recordConventionsRead } from "../conventions-read";
 import {
   describePortfolioDocs,
@@ -52,18 +51,14 @@ function boundedRows<T>(rows: T[], limit: number, advice: string) {
   };
 }
 
-export function defineListOperation(server: McpServer, ctx: ToolCtx): void {
+export function listDocs(ctx: ToolCtx) {
   const { db, agent } = ctx;
 
-  ctx.ops.define(
-    "list",
+  return action(
     {
-      description: `List documents with optional namespace, type, and status filters. Returns metadata rows without bodies under \`documents\`: id, namespace, path, title, type, status, tags and timestamps. Bounded to ${MAX_ROWS} rows; when there are more it sets truncated:true with a note.`,
-      inputSchema: {
-        namespace: nsName.optional(),
-        type: z.enum(DOC_TYPE_LIST).optional(),
-        status: z.enum(DOC_STATUS_LIST).optional(),
-      },
+      namespace: nsName.optional(),
+      type: z.enum(DOC_TYPE_LIST).optional(),
+      status: z.enum(DOC_STATUS_LIST).optional(),
     },
     async ({ namespace, type, status }) => {
       // A caller outside capsid sees only the portfolio documents (src/portfolio-docs.ts); the set is small, so read whole and filtered here.
@@ -96,48 +91,36 @@ export function defineListOperation(server: McpServer, ctx: ToolCtx): void {
   );
 }
 
-export function defineReadOperation(server: McpServer, ctx: ToolCtx): void {
+export function readDoc(ctx: ToolCtx) {
   const { db, actor, lastActor, lastClient } = ctx;
 
-  ctx.ops.define(
-    "read",
-    {
-      description:
-        'Read a full document by namespace and path. The response carries last_actor, the actor of the most recent audit_log entry for this document, or null when there is none, and last_client, the MCP client behind that entry ("Grok Bot"), or null.',
-      inputSchema: { namespace: nsName, path: docPath },
-    },
-    async ({ namespace, path }) => {
-      const row = await readDocument(db, namespace, path);
-      if (!row) return fail(`not found: ${namespace}/${path}`);
-      const lastWriter = await lastActor(namespace, path);
-      const lastVia = await lastClient(namespace, path);
-      if (isConventionsDoc(namespace, path))
-        await recordConventionsRead(db, actor, "read", namespace);
-      return ok({ ...row, last_actor: lastWriter, last_client: lastVia });
-    },
-  );
+  return action({ namespace: nsName, path: docPath }, async ({ namespace, path }) => {
+    const row = await readDocument(db, namespace, path);
+    if (!row) return fail(`not found: ${namespace}/${path}`);
+    const lastWriter = await lastActor(namespace, path);
+    const lastVia = await lastClient(namespace, path);
+    if (isConventionsDoc(namespace, path))
+      await recordConventionsRead(db, actor, "read", namespace);
+    return ok({ ...row, last_actor: lastWriter, last_client: lastVia });
+  });
 }
 
-export function defineBriefOperation(server: McpServer, ctx: ToolCtx): void {
+export function startSession(ctx: ToolCtx) {
   const { db, actor } = ctx;
 
   // One-call session start so a session cannot skip part of the read ritual; size-bounded, and says when trimmed.
-  ctx.ops.define(
-    "brief",
+  return action(
     {
-      description: `One-call session start for a namespace. Returns capsid/conventions.md, the namespace core.md, \`portfolio_documents\` (the capsid rule documents every driver reads first, conventions and core, plus the allowlist it may read, which adds Dustin's rulings as reference records, not rules), its open task docs (non-archived and not status closed) as stubs with path, title, updated_at, last_actor and last_client (the MCP client behind it; read one with capsid_read_doc), every open handoff (a document under handoff/ whose status is not closed, written in the last 14 days; an older one counts as archived) newest first, whole while the packet fits and as stubs after, each with its checklist (the done and open counts of the task list it ends with, \`- [ ]\` and \`- [x]\` lines, and the open items), the typed edges on core.md, each with updated_at so staleness shows, and \`working_here\`: the other threads that started a session in this namespace in the last day, with first and last seen (check capsid_inspect_repo action refs for their open pull requests before changing the same files). Close a handoff by setting its status to closed or moving it under archive/. Read-only. Size-bounded near ${Math.round(BRIEF_BUDGET / 1000)}KB; the \`trimmed\` field says how many handoff bodies were cut. When conventions and core.md alone exceed the budget nothing is trimmed and \`floor_exceeds_budget\` carries their sizes.`,
-      inputSchema: {
-        namespace: nsName,
-        thread: z
-          .string()
-          .trim()
-          .min(1)
-          .max(80)
-          .optional()
-          .describe(
-            "Optional name of the thread or session calling, such as its title. Every project thread acts as one login, so this is the only way the audit row can tell threads apart. A name, never a secret.",
-          ),
-      },
+      namespace: nsName,
+      thread: z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .optional()
+        .describe(
+          "Optional name of the thread or session calling, such as its title. Every project thread acts as one login, so this is the only way the audit row can tell threads apart. A name, never a secret.",
+        ),
     },
     async ({ namespace, thread }) => {
       const doc = (ns: string, path: string) =>
@@ -163,7 +146,7 @@ export function defineBriefOperation(server: McpServer, ctx: ToolCtx): void {
           .all<StartDoc>(),
         db
           .prepare(
-            // Every open handoff, not the newest few: a thread picks up any area's handoff (Dustin, 2026-11-28).
+            // Every open handoff: a thread picks up any area's.
             "SELECT namespace, path, title, type, body, updated_at FROM documents WHERE namespace = ?1 AND path LIKE 'handoff/%' AND status != 'closed' AND updated_at >= datetime('now', '-14 days') ORDER BY updated_at DESC",
           )
           .bind(namespace)
@@ -204,7 +187,6 @@ export function defineBriefOperation(server: McpServer, ctx: ToolCtx): void {
       );
       const actors = new Map<string, { actor: string | null; client: string | null }>();
       if (present.length) {
-        // A plain SELECT, no comment inside prepare(), so test-integration/query-plans.test.ts walks this plan too.
         const { results } = await db
           .prepare(
             `SELECT json_extract(w.value, '$[0]') AS ns, json_extract(w.value, '$[1]') AS path,
@@ -309,19 +291,14 @@ export function defineBriefOperation(server: McpServer, ctx: ToolCtx): void {
   );
 }
 
-export function defineHistoryOperation(server: McpServer, ctx: ToolCtx): void {
+export function docVersions(ctx: ToolCtx) {
   const { db } = ctx;
 
-  ctx.ops.define(
-    "history",
+  return action(
     {
-      description:
-        "List the retained versions of a document (newest first) from document_versions, or fetch one body by passing version_id. Every overwrite and delete writes a snapshot, so a deleted document's history is readable. Retention is 90 days. Read-only. A version records title and body only; changes to type, status or tags are in the audit log.",
-      inputSchema: {
-        namespace: nsName,
-        path: docPath,
-        version_id: z.number().int().positive().optional(),
-      },
+      namespace: nsName,
+      path: docPath,
+      version_id: z.number().int().positive().optional(),
     },
     async ({ namespace, path, version_id }) => {
       if (version_id !== undefined) {
@@ -367,42 +344,30 @@ export function defineHistoryOperation(server: McpServer, ctx: ToolCtx): void {
   );
 }
 
-export function defineBacklinksOperation(server: McpServer, ctx: ToolCtx): void {
+export function docLinks(ctx: ToolCtx) {
   const { db } = ctx;
 
-  ctx.ops.define(
-    "backlinks",
-    {
-      description:
-        "Return the typed edges touching a document: outgoing (declared on this doc) and incoming (other docs pointing here). Edges are set by capsid_write_doc's links param. Endpoints may be Capsid documents or repo files addressed as namespace/path. Read-only.",
-      inputSchema: { namespace: nsName, path: docPath },
-    },
-    async ({ namespace, path }) => {
-      const { outgoing, incoming } = await documentEdges(db, namespace, path);
-      // An incoming edge names a document in another namespace, kept only when checkScope lets the caller read it.
-      const readable = incoming.filter(
-        (e) =>
-          ctx.scope({
-            ...toolSurfaceOf("backlinks"),
-            grant: "read",
-            namespace: e.from_ns,
-            path: e.from_path,
-          }) === null,
-      );
-      return ok({ namespace, path, outgoing, incoming: readable });
-    },
-  );
+  return action({ namespace: nsName, path: docPath }, async ({ namespace, path }, at) => {
+    const { outgoing, incoming } = await documentEdges(db, namespace, path);
+    // An incoming edge names a document in another namespace, kept only when checkScope lets the caller read it.
+    const readable = incoming.filter(
+      (e) =>
+        ctx.scope({
+          ...at,
+          grant: "read",
+          namespace: e.from_ns,
+          path: e.from_path,
+        }) === null,
+    );
+    return ok({ namespace, path, outgoing, incoming: readable });
+  });
 }
 
-export function defineFindOperation(server: McpServer, ctx: ToolCtx): void {
+export function globDocs(ctx: ToolCtx) {
   const { db, agent } = ctx;
 
-  ctx.ops.define(
-    "find",
-    {
-      description: `Find documents whose path matches a glob pattern (SQLite GLOB, e.g. 'notes/*.md'). Optional namespace filter. Returns matches under \`documents\`, bounded to ${MAX_ROWS} rows; when there are more it sets truncated:true with a note.`,
-      inputSchema: { namespace: nsName.optional(), glob: bounded(MAX_GLOB) },
-    },
+  return action(
+    { namespace: nsName.optional(), glob: bounded(MAX_GLOB) },
     async ({ namespace, glob }) => {
       const { results } = await db
         .prepare(
@@ -422,20 +387,16 @@ export function defineFindOperation(server: McpServer, ctx: ToolCtx): void {
   );
 }
 
-export function defineSearchOperation(server: McpServer, ctx: ToolCtx): void {
+export function searchDocs(ctx: ToolCtx) {
   const { db, agent } = ctx;
 
-  ctx.ops.define(
-    "search",
+  return action(
     {
-      description: `Full text search across all documents (FTS5, ranked by bm25). Optional namespace and type filters. This is the cross-project search. Returns the top ${SEARCH_ROWS} matches under \`documents\`; when more matched it sets truncated:true. mode defaults to "hybrid", which matches by meaning as well as by keyword, for a question phrased in other words than the document uses; mode "keyword" is the plain FTS5 search; each row says how it matched (\`match\`: keyword, meaning or both), closed and superseded documents are left out unless include_retired is true, and current canon ranks first. When the meaning index cannot answer, it falls back to the keyword search and says why under \`fallback\`.`,
-      inputSchema: {
-        query: bounded(MAX_QUERY),
-        namespace: nsName.optional(),
-        type: z.enum(DOC_TYPE_LIST).optional(),
-        mode: z.enum(["keyword", "hybrid"]).optional(),
-        include_retired: z.boolean().optional(),
-      },
+      query: bounded(MAX_QUERY),
+      namespace: nsName.optional(),
+      type: z.enum(DOC_TYPE_LIST).optional(),
+      mode: z.enum(["keyword", "hybrid"]).optional(),
+      include_retired: z.boolean().optional(),
     },
     async ({ query, namespace, type, mode, include_retired }) => {
       // Outside capsid, narrowed to the portfolio paths so the page is not spent on rows dropped later; every row is rechecked below.

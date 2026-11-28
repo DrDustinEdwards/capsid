@@ -107,27 +107,9 @@ ${servers
   });
 }
 
-// A composite tool's description holds one paragraph per action, opened by its name in quotes; those go with their action.
-/** @param {any} t */
-function split(t) {
-  const names = new Set(t.actions.map((/** @type {any} */ a) => a.name));
-  /** @type {Map<string, string>} */
-  const byAction = new Map();
-  const rest = [];
-  for (const para of t.description.split("\n\n")) {
-    // A paragraph may open with several actions' names: '"merge", "close": ...'.
-    const m = para.match(/^((?:"[a-z_]+"(?:, )?)+): ([\s\S]*)$/);
-    const named = m ? [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]) : [];
-    if (m && named.length && named.every((n) => names.has(n)))
-      for (const n of named) byAction.set(n, m[2]);
-    else if (!para.startsWith("Actions: ")) rest.push(para);
-  }
-  return { byAction, rest };
-}
-
 /** @param {any} t @param {any[]} tools @param {string} asOf */
 export function toolPage(t, tools, asOf) {
-  const { byAction, rest } = split(t);
+  const rest = t.description.split("\n\n");
   const i = tools.indexOf(t);
   const near = [tools[i - 1], tools[i + 1]].filter(Boolean);
   const hint = (/** @type {boolean} */ on, /** @type {string} */ yes, /** @type {string} */ no) =>
@@ -151,7 +133,7 @@ export function toolPage(t, tools, asOf) {
 <dl class="actions">${t.actions
         .map(
           (/** @type {any} */ a) =>
-            `<div class="action" id="action-${escapeHtml(a.name)}"><dt><code>${escapeHtml(a.name)}</code> ${escapeHtml(a.summary)}</dt><dd>${byAction.has(a.name) ? `<p>${prose(byAction.get(a.name) ?? "")}</p>` : ""}<p class="hint">${
+            `<div class="action" id="action-${escapeHtml(a.name)}"><dt><code>${escapeHtml(a.name)}</code> ${escapeHtml(a.summary)}</dt><dd><p class="hint">${
               a.params.length
                 ? `Takes ${a.params.map((/** @type {string} */ p) => `<a href="#arg-${escapeHtml(p)}"><code>${escapeHtml(p)}</code></a>`).join(", ")}.`
                 : "Takes nothing else."

@@ -72,9 +72,8 @@ export const TOOL_HINTS: Record<string, ToolHints> = {
   // Replaces a site's key on the site Worker and on Carrel through the Cloudflare API.
 };
 
-// A tool whose action decides its grant (capsid_lint_namespace) is served to a
-// caller holding only the read grant with its read actions alone (src/tools/surface-composite.ts
-// READ_VIEWS), so for that caller it is read-only in fact and says so (area 11, T7).
+// A tool whose action decides its grant is served to a read-grant caller with its read actions
+// alone (src/tools/surface.ts), so for that caller it is read-only in fact and says so.
 export const READ_VIEW_HINTS: Record<string, ToolHints> = {
   // gather: core.md, the wiki, the unconsolidated documents and their edges.
   capsid_lint_namespace: read({ idempotent: true, openWorld: false }),

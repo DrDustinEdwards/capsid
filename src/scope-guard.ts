@@ -42,8 +42,8 @@ function namespaceRefusal(agent: Agent, tool: string): string | null {
 
 interface RegisteredConfig {
   inputSchema?: Record<string, unknown> | z.ZodObject;
-  // Actions whose operation takes a namespace (src/tools/surface.ts): one that takes none
-  // (capsid_find_docs action namespaces) must not be refused for omitting it.
+  // Actions that take a namespace (src/tools/tool.ts): one that takes none (capsid_find_docs
+  // action namespaces) is not refused for omitting it.
   namespaceActions?: readonly string[];
 }
 
@@ -68,38 +68,6 @@ function toolSucceeded(result: unknown): boolean {
   }
 }
 
-// A tool absent here cannot be narrowed below the tool name.
-const ACTION_ARG: Record<string, string> = {
-  capsid_find_docs: "action",
-  capsid_read_doc: "action",
-  capsid_write_doc: "action",
-  capsid_lint_namespace: "mode",
-  capsid_read_repo: "action",
-  capsid_inspect_repo: "action",
-  capsid_close_pr: "action",
-  capsid_read_status: "action",
-  capsid_admin_manage_namespaces: "action",
-  capsid_admin_manage_agents: "action",
-  capsid_admin_read_ops: "action",
-  capsid_admin_run_controls: "action",
-};
-
-const DEFAULT_ACTION: Record<string, string> = {
-  capsid_find_docs: "list",
-  capsid_read_doc: "read",
-  capsid_write_doc: "write",
-  capsid_lint_namespace: "gather",
-  capsid_read_status: "status",
-};
-
-export function defaultActionFor(tool: string): string | undefined {
-  return Object.hasOwn(DEFAULT_ACTION, tool) ? DEFAULT_ACTION[tool] : undefined;
-}
-
-export function actionArgFor(tool: string): string | undefined {
-  return Object.hasOwn(ACTION_ARG, tool) ? ACTION_ARG[tool] : undefined;
-}
-
 // Read off the tool's own declared argument, so an unrelated property spelled "action" cannot narrow it.
 function declaredShape(config: RegisteredConfig): Record<string, unknown> | undefined {
   const schema = config?.inputSchema;
@@ -107,18 +75,20 @@ function declaredShape(config: RegisteredConfig): Record<string, unknown> | unde
   return schema;
 }
 
+// The argument that names a tool's action, read with the schema's own default.
+export const actionArgFor = (tool: string): string =>
+  tool === "capsid_lint_namespace" ? "mode" : "action";
+
 function actionOf(
   tool: string,
   config: RegisteredConfig,
   args: Record<string, unknown>,
 ): string | undefined {
   const key = actionArgFor(tool);
-  if (!key) return undefined;
-  const shape = declaredShape(config);
-  if (!shape || !Object.hasOwn(shape, key)) return undefined;
-  const value = args[key];
-  if (typeof value === "string") return value;
-  return defaultActionFor(tool);
+  const field = declaredShape(config)?.[key] as z.ZodType | undefined;
+  if (!field) return undefined;
+  const value = typeof args[key] === "string" ? args[key] : field.safeParse(undefined).data;
+  return typeof value === "string" ? value : undefined;
 }
 
 // Wraps the registration method once, before any tool module runs, so a tool cannot forget the gate:

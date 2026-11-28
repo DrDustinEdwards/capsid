@@ -6,6 +6,7 @@ import { GATHER_BUDGET, MAX_ROWS, SEARCH_ROWS } from "../src/limits.ts";
 import { defaultScopes } from "../src/agents-schema.ts";
 import type { Agent } from "../src/agents.ts";
 import { type DocRow, fakeD1, fakeEnv, type FakeD1Options, type Recorded } from "./fakes.ts";
+import { grantAgent } from "./grant-agent.ts";
 
 // Every read says when it cut. Two assertions per site: the response reports truncation, and the query asked the store for a bounded page; only the
 // second protects the isolate, since a handler fetching every row then slicing satisfies the first.
@@ -13,7 +14,9 @@ import { type DocRow, fakeD1, fakeEnv, type FakeD1Options, type Recorded } from 
 async function connect(opts: FakeD1Options = {}, caller?: Agent) {
   const { db, reads } = fakeD1(opts);
   const env = fakeEnv({ DB: db });
-  const server = caller ? buildServer(env, caller) : buildServer(env, "write", "test:bounds");
+  const server = caller
+    ? buildServer(env, caller)
+    : buildServer(env, grantAgent("write", "test:bounds"));
   const client = new Client({ name: "bounds-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

@@ -4,12 +4,13 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server.ts";
 import { BRIEF_BUDGET } from "../src/limits.ts";
 import { type DocRow, fakeD1, fakeEnv, type FakeD1Options } from "./fakes.ts";
+import { grantAgent } from "./grant-agent.ts";
 
 // Which actor each document carries is test-integration/brief on real SQLite.
 
 async function brief(opts: FakeD1Options) {
   const fake = fakeD1(opts);
-  const server = buildServer(fakeEnv({ DB: fake.db }), "write", "test:brief");
+  const server = buildServer(fakeEnv({ DB: fake.db }), grantAgent("write", "test:brief"));
   const client = new Client({ name: "brief-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

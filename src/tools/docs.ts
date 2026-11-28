@@ -1,24 +1,7 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { Env } from "../env";
 import type { Agent } from "../agents";
 import { type ScopeNeed } from "../scope";
-import type { Operations } from "./operations";
-import {
-  defineListOperation,
-  defineReadOperation,
-  defineBriefOperation,
-  defineHistoryOperation,
-  defineBacklinksOperation,
-  defineFindOperation,
-  defineSearchOperation,
-} from "./docs-read";
-import { defineWriteOperation } from "./docs-write";
-import {
-  defineDeleteOperation,
-  defineMoveOperation,
-  defineRestoreOperation,
-} from "./docs-lifecycle";
-import { defineNamespaceOperations } from "./namespaces";
 
 export function ok(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -120,38 +103,17 @@ export async function requireConfirmation(
   return { ok: false, message: verdict === "declined" ? messages.declined : messages.unsupported };
 }
 
-// The grant, not a boolean: `buildServer(env, true, ...)` misreads as "the operator server" when it
-// means "may write", and a read-only ro: key is also an operator.
-export type ToolGrant = "write" | "read";
-
 export interface ToolCtx {
   env: Env;
   db: D1Database;
-  // The principal on every audit_log row; older rows keep "github:<login>", "opkey:<fingerprint>"
-  // or 'operator'.
+  server: McpServer;
+  // The principal on every audit_log row.
   actor: string;
   client?: string;
   agent: Agent;
   // For what only the handler knows (an action tool's action, a repo mutation's flags); the
   // registrar has checked tool, grant, namespace and repo.
   scope: (need: ScopeNeed) => string | null;
-  ops: Operations;
   lastActor: (ns: string, path: string) => Promise<string | null>;
   lastClient: (ns: string, path: string) => Promise<string | null>;
-}
-
-// Registered in this order, which is the order tools/list publishes.
-export function defineDocOperations(server: McpServer, ctx: ToolCtx): void {
-  defineListOperation(server, ctx);
-  defineReadOperation(server, ctx);
-  defineBriefOperation(server, ctx);
-  defineWriteOperation(server, ctx);
-  defineHistoryOperation(server, ctx);
-  defineRestoreOperation(server, ctx);
-  defineBacklinksOperation(server, ctx);
-  defineDeleteOperation(server, ctx);
-  defineMoveOperation(server, ctx);
-  defineFindOperation(server, ctx);
-  defineSearchOperation(server, ctx);
-  defineNamespaceOperations(server, ctx);
 }

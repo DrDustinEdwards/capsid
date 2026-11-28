@@ -1,7 +1,7 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { action } from "./tool";
 import { z } from "zod";
 import { POLICY_OVERRIDE_FLAGS } from "../scope";
-import { toolSurfaceOf } from "./surface";
+import type { Served } from "./tool";
 
 import {
   auditStatement,
@@ -52,7 +52,7 @@ export async function requireRegisteredNamespace(
 // allow_policy_paths is itself scoped (POLICY_OVERRIDE_FLAGS in src/scope.ts).
 export function policyPathsRefusal(
   ctx: ToolCtx,
-  tool: "write" | "restore" | "delete" | "move",
+  at: Served,
   namespace: string,
   allowPolicyPaths: boolean | undefined,
   paths: string[],
@@ -60,7 +60,7 @@ export function policyPathsRefusal(
   const allow = allowPolicyPaths === true;
   if (allow) {
     const overrideRefusal = ctx.scope({
-      ...toolSurfaceOf(tool),
+      ...at,
       namespace,
       flags: POLICY_OVERRIDE_FLAGS,
     });
@@ -75,13 +75,18 @@ export function policyPathsRefusal(
 
 // A supersedes or replaces edge makes the daily pass mark its target superseded (src/supersede.ts),
 // so it asks what a write to the target asks.
-function supersedingEdgeRefusal(ctx: ToolCtx, namespace: string, edges: LinkEdge[]): string | null {
+function supersedingEdgeRefusal(
+  ctx: ToolCtx,
+  at: Served,
+  namespace: string,
+  edges: LinkEdge[],
+): string | null {
   for (const edge of edges) {
     if (edge.type !== "supersedes" && edge.type !== "replaces") continue;
     const target = `${edge.to_ns}/${edge.to_path}`;
     if (edge.to_ns !== namespace) {
       const refusal = ctx.scope({
-        ...toolSurfaceOf("write"),
+        ...at,
         grant: "write",
         namespace: edge.to_ns,
       });
@@ -95,49 +100,47 @@ function supersedingEdgeRefusal(ctx: ToolCtx, namespace: string, edges: LinkEdge
   return null;
 }
 
-export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
+export function writeDoc(ctx: ToolCtx) {
   const { db, actor, client } = ctx;
 
-  ctx.ops.define(
-    "write",
+  return action(
     {
-      description:
-        'Create or update a document. Snapshots the prior version and writes an audit log entry. mode selects how body is applied: \'replace\' (default, full body, needs title and body), \'append\' (body is added to the end; no title or confirmation needed), \'patch\' (needs find and replace_with; find must occur EXACTLY ONCE or the write is refused), or \'meta\' (change type, tags, status or title and leave the body byte-identical). Every response carries sha256 and bytes of the resulting body. Optional if_match: the sha256 of the body you believe is stored; when it does not match, the write is REFUSED and the error carries the current sha256. Overwriting with replace or patch needs confirmation: the server elicits it when the client supports elicitation, otherwise pass confirm: true. Optional links: a JSON array of outgoing edges [{"type":"references","to_path":"conventions.md","to_ns":"capsid"}] (types: governs, references, supersedes, replaces, depends-on; to_ns defaults to this namespace) that replaces this document\'s outgoing edges; omit it to keep them, pass [] to clear them. CANON: a write to capsid/conventions*.md, any namespace\'s core.md, decisions.md and its archived volumes, or a capsid/rulings/ record is REFUSED for an agent key; the admin and the seat write it like any document. Needs the write grant.',
-      inputSchema: {
-        namespace: nsName,
-        path: docPath,
-        // Optional in the schema because append and patch need no title; required for 'replace' and
-        // validated below.
-        title: bounded(MAX_TITLE).optional(),
-        body: bounded(MAX_BODY).optional(),
-        mode: z.enum(["replace", "append", "patch", "meta"]).optional(),
-        find: bounded(MAX_BODY).optional(),
-        replace_with: bounded(MAX_BODY).optional(),
-        type: bounded(MAX_DOC_TYPE).optional(),
-        tags: bounded(MAX_TAGS).optional(),
-        status: bounded(MAX_DOC_STATUS).optional(),
-        confirm: z.boolean().optional(),
-        links: bounded(MAX_LINKS_JSON).optional(),
-        if_match: bounded(MAX_SHA).optional(),
-        allow_policy_paths: z.boolean().optional(),
-      },
+      namespace: nsName,
+      path: docPath,
+      // Optional in the schema because append and patch need no title; required for 'replace' and
+      // validated below.
+      title: bounded(MAX_TITLE).optional(),
+      body: bounded(MAX_BODY).optional(),
+      mode: z.enum(["replace", "append", "patch", "meta"]).optional(),
+      find: bounded(MAX_BODY).optional(),
+      replace_with: bounded(MAX_BODY).optional(),
+      type: bounded(MAX_DOC_TYPE).optional(),
+      tags: bounded(MAX_TAGS).optional(),
+      status: bounded(MAX_DOC_STATUS).optional(),
+      confirm: z.boolean().optional(),
+      links: bounded(MAX_LINKS_JSON).optional(),
+      if_match: bounded(MAX_SHA).optional(),
+      allow_policy_paths: z.boolean().optional(),
     },
-    async ({
-      namespace,
-      path,
-      title,
-      body,
-      mode,
-      find,
-      replace_with,
-      type,
-      tags,
-      status,
-      confirm,
-      links,
-      if_match,
-      allow_policy_paths,
-    }) => {
+    async (
+      {
+        namespace,
+        path,
+        title,
+        body,
+        mode,
+        find,
+        replace_with,
+        type,
+        tags,
+        status,
+        confirm,
+        links,
+        if_match,
+        allow_policy_paths,
+      },
+      at,
+    ) => {
       const writeMode = mode ?? "replace";
       const typeError = type === undefined ? null : validateDocType(type);
       if (typeError) return fail(typeError);
@@ -146,7 +149,7 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
       const parsedLinks = links === undefined ? null : parseLinks(links, namespace);
       if (parsedLinks && "error" in parsedLinks) return fail(parsedLinks.error);
       const edgeRefusal = parsedLinks
-        ? supersedingEdgeRefusal(ctx, namespace, parsedLinks.edges)
+        ? supersedingEdgeRefusal(ctx, at, namespace, parsedLinks.edges)
         : null;
       if (edgeRefusal) return fail(edgeRefusal);
       const nsError = await requireRegisteredNamespace(db, namespace);
@@ -228,7 +231,7 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
         );
       }
 
-      const policyRefusal = policyPathsRefusal(ctx, "write", namespace, allow_policy_paths, [path]);
+      const policyRefusal = policyPathsRefusal(ctx, at, namespace, allow_policy_paths, [path]);
       if (policyRefusal) return fail(policyRefusal);
 
       // A rule document (src/rule-docs.ts) may not be made worse: over its cap and larger than
@@ -243,7 +246,7 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
       // destroys nothing). `elicited` arms the commit-time body guard.
       let elicited = false;
       if (prior && confirm !== true && writeMode !== "append" && writeMode !== "meta") {
-        const refusal = await requireConfirmation(server, confirm, {
+        const refusal = await requireConfirmation(ctx.server, confirm, {
           prompt: `Overwrite ${namespace}/${path}? The current version will be snapshotted to document_versions first.`,
           declined: `overwrite of ${namespace}/${path} declined`,
           unsupported: `confirmation required: ${namespace}/${path} already exists. Re-run capsid_write_doc with confirm: true to overwrite it. The current version will be snapshotted to document_versions first.`,
@@ -350,7 +353,9 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
       const checked =
         parsedLinks && "edges" in parsedLinks
           ? parsedLinks.edges.filter(
-              (edge) => ctx.scope({ ...toolSurfaceOf("read"), namespace: edge.to_ns }) === null,
+              (edge) =>
+                ctx.scope({ tool: "capsid_read_doc", action: "read", namespace: edge.to_ns }) ===
+                null,
             )
           : [];
       if (checked.length > 0) {

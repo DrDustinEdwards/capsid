@@ -2,7 +2,7 @@
 // rule document under 20KB, and none names a tool or action the Worker does not serve.
 
 import { TOOL_GRANTS } from "./scope";
-import { COMPOSITES } from "./tools/surface";
+import { TOOLS } from "./tools/surface";
 import type { OpsMaintenanceItem } from "./ops-types/views";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 
@@ -23,14 +23,16 @@ export function ruleDocCap(namespace: string, path: string): number | null {
 
 const byteLength = (text: string): number => new TextEncoder().encode(text).length;
 
-// The served surface, as tool -> its actions (null: the tool takes none this check knows).
-// Composite actions come from src/tools/surface.ts.
-const SERVED: ReadonlyMap<string, ReadonlySet<string> | null> = (() => {
-  const out = new Map<string, ReadonlySet<string> | null>();
-  for (const tool of Object.keys(TOOL_GRANTS)) out.set(tool, null);
-  for (const spec of COMPOSITES) out.set(spec.name, new Set(Object.keys(spec.actions)));
-  return out;
-})();
+// The served surface, as tool -> its actions (null: the tool takes none this check knows). Read on
+// first use: src/tools/surface.ts imports this module through docs-write.
+let served: ReadonlyMap<string, ReadonlySet<string> | null> | undefined;
+const servedActions = () =>
+  (served ??= new Map(
+    Object.keys(TOOL_GRANTS).map((tool) => {
+      const actions = TOOLS[tool]?.actions;
+      return [tool, actions ? new Set(Object.keys(actions)) : null];
+    }),
+  ));
 
 // A capsid_* name where the text says it is a tool: a call, a dotted action, an action
 // after it, the word tool after it, or "call" before it. A capsid_* field, column or
@@ -71,12 +73,12 @@ export function staleToolNames(text: string): StaleName[] {
         called !== undefined ||
         CALL_BEFORE.test(raw.slice(0, m.index)) ||
         tool.startsWith("capsid_admin_");
-      if (!SERVED.has(tool)) {
+      if (!servedActions().has(tool)) {
         if (said) found.push({ line, text: tool });
         continue;
       }
       const action = dotted ?? named;
-      const actions = SERVED.get(tool);
+      const actions = servedActions().get(tool);
       if (action !== undefined && actions && !actions.has(action))
         found.push({ line, text: `${tool} action ${action}` });
     }
