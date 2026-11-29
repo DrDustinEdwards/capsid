@@ -1,27 +1,13 @@
 // Read at build from the Worker's own registrations (src/tools/surface.ts), against a context that holds nothing: no
 // handler is ever called here. The source is public, so the tools page says no more than the repo does.
-import { defineAdminOperations } from "../../src/tools/admin.ts";
-import { defineAgentOperations } from "../../src/tools/agents.ts";
-import { defineClaimsOperations } from "../../src/tools/claims.ts";
-import { defineCloudflareOperations } from "../../src/tools/cloudflare.ts";
-import { defineControlOperations } from "../../src/tools/controls.ts";
-import { defineDocOperations } from "../../src/tools/docs.ts";
-import { defineJobOperations } from "../../src/tools/jobs.ts";
-import { defineLintOperations } from "../../src/tools/lint.ts";
-import { Operations } from "../../src/tools/operations.ts";
-import { defineOpsSnapshotOperations } from "../../src/tools/ops.ts";
-import { defineRepoOperations } from "../../src/tools/repo.ts";
-import { defineSiteReportOperations } from "../../src/tools/site-reports.ts";
-import { defineStatusOperations } from "../../src/tools/status.ts";
-import { defineSystemOperations } from "../../src/tools/system.ts";
 import {
   CAPSID_ADMIN_TOOLS,
   CAPSID_TOOLS,
-  COMPOSITES,
   registerCapsidAdminTools,
   registerCapsidTools,
+  TOOLS,
 } from "../../src/tools/surface.ts";
-import { TOOL_GRANTS } from "../../src/scope.ts";
+import { requiredGrant } from "../../src/scope.ts";
 
 /**
  * @typedef {{ name: string, type: string, required: boolean, description: string, values: string[] }} Param
@@ -64,49 +50,15 @@ function param(key, type) {
 
 /** @returns {Tool[]} */
 export function servedTools() {
-  const ops = new Operations();
   /** @type {Array<{ name: string, config: any }>} */
   const registered = [];
-  const server = /** @type {any} */ (
-    new Proxy(
-      {},
-      {
-        get: (_t, key) =>
-          key === "registerTool"
-            ? (/** @type {string} */ name, /** @type {any} */ config) =>
-                registered.push({ name, config })
-            : () => undefined,
-      },
-    )
-  );
-  const ctx = /** @type {any} */ ({
-    env: {},
-    db: {},
-    actor: "",
-    agent: {},
-    scope: () => null,
-    lastActor: async () => null,
-    ops,
+  const server = /** @type {any} */ ({
+    registerTool: (/** @type {string} */ name, /** @type {any} */ config) =>
+      registered.push({ name, config }),
   });
-  for (const define of [
-    defineDocOperations,
-    defineLintOperations,
-    defineRepoOperations,
-    defineSiteReportOperations,
-    defineStatusOperations,
-    defineSystemOperations,
-    defineJobOperations,
-    defineAgentOperations,
-    defineClaimsOperations,
-    defineOpsSnapshotOperations,
-    defineCloudflareOperations,
-    defineControlOperations,
-    defineAdminOperations,
-  ])
-    define(server, ctx);
-  registerCapsidTools(server, ops, false);
-  registerCapsidAdminTools(server, ops);
-  const composites = new Map(COMPOSITES.map((c) => [c.name, c]));
+  const ctx = /** @type {any} */ ({ env: {}, db: {}, actor: "", agent: {}, scope: () => null });
+  registerCapsidTools(server, ctx, false);
+  registerCapsidAdminTools(server, ctx);
   const admin = new Set(/** @type {readonly string[]} */ (CAPSID_ADMIN_TOOLS));
   const order = [...CAPSID_TOOLS, ...CAPSID_ADMIN_TOOLS];
   return registered
@@ -115,27 +67,20 @@ export function servedTools() {
         order.indexOf(/** @type {any} */ (a.name)) - order.indexOf(/** @type {any} */ (b.name)),
     )
     .map(({ name, config }) => {
-      const spec = composites.get(name);
-      // A tool's schema is an object schema or its shape, as the SDK takes either.
-      const shape = config.inputSchema.shape ?? config.inputSchema;
-      const params = Object.entries(shape).map(([key, type]) => param(key, type));
-      const actions = spec
-        ? Object.entries(spec.actions).map(([action, a]) => ({
-            name: action,
-            summary: a.summary,
-            params: a.fields
-              ? [...a.fields]
-              : Object.keys(
-                  ops.config(a.op).inputSchema.shape ?? ops.config(a.op).inputSchema,
-                ).filter((k) => !(a.inject && Object.hasOwn(a.inject, k))),
-          }))
-        : [];
+      const params = Object.entries(config.inputSchema.shape).map(([key, type]) =>
+        param(key, type),
+      );
+      const actions = Object.entries(TOOLS[name].actions ?? {}).map(([action, a]) => ({
+        name: action,
+        summary: a.summary,
+        params: Object.keys(a.make(ctx).input.shape),
+      }));
       return {
         name,
         server: admin.has(name) ? "Capsid Admin" : "Capsid",
         title: config.title,
         description: config.description,
-        grant: TOOL_GRANTS[name] ?? "write",
+        grant: requiredGrant(name),
         hints: config.annotations,
         actions,
         params,

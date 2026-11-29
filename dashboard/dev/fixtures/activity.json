@@ -1,0 +1,105 @@
+{
+  "generated": "2026-10-01T12:00:00.000Z",
+  "filter": { "namespace": null, "actor": null, "id": null },
+  "rows": [
+    {
+      "id": 1000,
+      "at": "2026-10-01T11:56:00.000Z",
+      "actor": "agent:sample-driver",
+      "client": "Sample Bot",
+      "action": "write",
+      "namespace": "sample",
+      "path": "sample/notes/run-log.md",
+      "detail": {
+        "reason": null,
+        "changes": null,
+        "fields": [{ "name": "Mode", "value": "append" }],
+        "withheld": 1,
+        "unreadable": false
+      }
+    },
+    {
+      "id": 999,
+      "at": "2026-10-01T10:50:00.000Z",
+      "actor": "admin@example.com",
+      "client": null,
+      "action": "ops-site-edited",
+      "namespace": "sample-b",
+      "path": null,
+      "detail": {
+        "reason": null,
+        "changes": [
+          {
+            "field": "Origin",
+            "before": "https://sample-b.example.com",
+            "after": "https://www.sample-b.example.com"
+          },
+          { "field": "Health path", "before": "none", "after": "/health" },
+          { "field": "Revision", "before": "3", "after": "4" }
+        ],
+        "fields": [],
+        "withheld": 0,
+        "unreadable": false
+      }
+    },
+    {
+      "id": 998,
+      "at": "2026-10-01T10:25:00.000Z",
+      "actor": "agent:sample-b-driver",
+      "client": null,
+      "action": "write",
+      "namespace": "sample-b",
+      "path": "sample-b/core.md",
+      "detail": {
+        "reason": null,
+        "changes": null,
+        "fields": [{ "name": "Mode", "value": "overwrite" }],
+        "withheld": 1,
+        "unreadable": false
+      }
+    },
+    {
+      "id": 997,
+      "at": "2026-10-01T08:00:00.000Z",
+      "actor": "agent:reviewer",
+      "client": null,
+      "action": "read",
+      "namespace": "sample-c",
+      "path": "sample-c/decisions.md",
+      "detail": {
+        "reason": null,
+        "changes": null,
+        "fields": [],
+        "withheld": 0,
+        "unreadable": false
+      }
+    },
+    {
+      "id": 996,
+      "at": "2026-10-01T05:20:00.000Z",
+      "actor": null,
+      "client": null,
+      "action": "lint",
+      "namespace": "sample",
+      "path": "sample/archive/old-note.md",
+      "detail": { "reason": null, "changes": null, "fields": [], "withheld": 0, "unreadable": true }
+    },
+    {
+      "id": 995,
+      "at": "2026-10-01T00:00:00.000Z",
+      "actor": "agent:sample-c-driver",
+      "client": null,
+      "action": "write",
+      "namespace": "sample-c",
+      "path": "sample-c/notes/run-log.md",
+      "detail": {
+        "reason": null,
+        "changes": null,
+        "fields": [{ "name": "Mode", "value": "append" }],
+        "withheld": 0,
+        "unreadable": false
+      }
+    }
+  ],
+  "limit": 50
+}

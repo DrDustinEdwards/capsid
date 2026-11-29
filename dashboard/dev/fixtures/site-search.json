@@ -1,0 +1,60 @@
+{
+  "generated": "2026-10-01T12:00:00.000Z",
+  "namespace": "sample",
+  "google": {
+    "ok": true,
+    "data": {
+      "origin": "https://sample-a.example.com",
+      "property": "sc-domain:sample-a.example.com",
+      "start_date": "2026-09-01",
+      "end_date": "2026-09-28",
+      "totals": { "clicks": 412, "impressions": 18240, "ctr": 0.0226, "position": 14.2 },
+      "queries": [
+        {
+          "key": "sample phage protocol",
+          "clicks": 96,
+          "impressions": 2310,
+          "ctr": 0.0416,
+          "position": 6.1
+        },
+        {
+          "key": "example assay steps",
+          "clicks": 41,
+          "impressions": 1880,
+          "ctr": 0.0218,
+          "position": 9.4
+        },
+        {
+          "key": "sample lab notes",
+          "clicks": 12,
+          "impressions": 940,
+          "ctr": 0.0128,
+          "position": 17.8
+        }
+      ],
+      "pages": [
+        {
+          "key": "https://sample-a.example.com/protocols/sample",
+          "clicks": 151,
+          "impressions": 4020,
+          "ctr": 0.0376,
+          "position": 7.3
+        },
+        {
+          "key": "https://sample-a.example.com/",
+          "clicks": 88,
+          "impressions": 3550,
+          "ctr": 0.0248,
+          "position": 11
+        }
+      ],
+      "queries_truncated": false,
+      "pages_truncated": false
+    }
+  },
+  "bing": {
+    "ok": false,
+    "kind": "not_configured",
+    "reason": "Bing Webmaster Tools is not configured: the secret BING_WEBMASTER_API_KEY is not set on Capsid (docs/bing-webmaster.md)."
+  }
+}

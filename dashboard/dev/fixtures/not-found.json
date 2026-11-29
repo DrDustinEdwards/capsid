@@ -1,0 +1,16 @@
+{
+  "days": 30,
+  "generated": "2026-11-28T20:36:58.043Z",
+  "pages": [
+    {
+      "path": "/old-page",
+      "hits": 4,
+      "referrers": [
+        { "host": "example.com", "hits": 3 },
+        { "host": "", "hits": 1 }
+      ]
+    }
+  ],
+  "probes": 12,
+  "error": null
+}

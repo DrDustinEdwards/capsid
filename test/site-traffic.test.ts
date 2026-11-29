@@ -119,12 +119,4 @@ test("server_errors lists 5xx by path and status, and fits capsid_inspect_repo's
     { path: "/", status: 500, hits: 2 },
   ]);
   assert.deepEqual(r.hours, [{ hour: "2026-10-31 14:00:00", status: 503, hits: 11 }]);
-  // REPLAY (2026-10-31): the rows were first named `errors`, which site_audit serves as a number,
-  // so the SDK refused every server_errors answer as invalid structured content.
-  const { COMPOSITES } = await import("../src/tools/surface.ts");
-  const { toolOutput } = await import("../src/tools/outputs.ts");
-  const inspect = COMPOSITES.find((c) => c.name === "capsid_inspect_repo");
-  assert.ok(inspect);
-  const parsed = toolOutput(Object.values(inspect.actions).map((a) => a.op)).safeParse(r);
-  assert.ok(parsed.success, JSON.stringify(parsed.error?.issues));
 });

@@ -1,93 +1,33 @@
-import type { JobRow } from "./jobs-schema";
-import type { PortalAction } from "./ops-types/portal";
-import { prUrlsFromJob } from "./outcome-prs";
+import type { Agent } from "./agents";
+import type { Env } from "./env";
+import { PORTAL_ACTIONS, type PortalAction } from "./ops-types/portal";
 
-// The admin controls' shared vocabulary (src/controls.ts is the core): the action list, the audit
-// row names, and the helpers both the plan and the perform read.
-
-export const PORTAL_ACTIONS: readonly PortalAction[] = [
-  "overnight",
-  "resume_job",
-  "fail_job",
-  "release_job",
-  "close_shipped",
-  "supersede_job",
-  "park_job",
-  "unpark_job",
-  "pr_close",
-  "approve_pr",
-  "revoke_agent",
-  "activate_agent",
-  "site_add",
-  "site_edit",
-  "site_remove",
-  "reset_breaker",
-  "package_add",
-  "package_edit",
-  "package_remove",
-  "site_repair",
-  "site_backup",
-  "run_job",
-  "sign_policy_change",
-  "sign_policy_from_repo",
-  "unit_resume",
-  "automerge_resume",
-  "namespace_add",
-  "namespace_edit",
-  "namespace_remove",
-  "site_key_rotate",
-];
+// What the admin controls' plan and perform share (src/controls.ts is the core).
 
 export type ActionParams = Record<string, string | undefined>;
 
-// The click's own audit row is `<prefix><action>`. Rows written before the move to /portal say
-// console-<action>; a query across that date names both (docs/schema.md).
-const CLICK_AUDIT_PREFIX = "portal-";
+// The actions planSiteAction and performSiteAction handle.
+export type SiteAction = Exclude<
+  PortalAction,
+  "pr_close" | "revoke_agent" | "activate_agent" | "namespace_add" | "namespace_edit"
+>;
 
-// The automation switch (overnight) takes a reason in both directions, and an Undo from the
-// Portal's result message sends the reverse change with undo: "true". Its click row is then
-// `portal-undo-<action>`, so an undo reads as its own row, never as a fresh decision.
-export const SWITCHES: ReadonlySet<PortalAction> = new Set<PortalAction>(["overnight"]);
-const UNDO_INFIX = "undo-";
-
-// Which front door an action came in by. A click in the Portal and a call to the controls tool are
-// the same control; the audit row says which (controls design, section 2): portal-<action> from
-// the Portal as it always was, control-<action> from chat.
+// Which front door an action came in by: the click's audit row is portal-<action> from the Portal,
+// control-<action> from chat.
 export type Surface = "portal" | "chat";
-const CHAT_AUDIT_PREFIX = "control-";
-// Every project thread is the admin, so chat could be talked into either by text it read; a click
+// Every project thread is the admin, so chat could be talked into any of these by text it read; a click
 // in a signed-in browser is a person.
 const PORTAL_ONLY: ReadonlySet<PortalAction> = new Set<PortalAction>([
-  "sign_policy_change",
-  "sign_policy_from_repo",
   "site_key_rotate",
   "activate_agent",
 ]);
 export const portalOnlyRefusal = (action: PortalAction, surface: Surface): string | null =>
   surface === "chat" && PORTAL_ONLY.has(action)
-    ? `'${action}' runs only from a click in the Portal (https://portal.dustinedwards.info: the Pull requests page for the auto-merge policy, a site's Setup tab for its key, an agent's drawer to activate it), so text a session read can never sign the policy, set a key or activate one. Nothing was done.`
+    ? `'${action}' runs only from a click in the Portal (https://portal.dustinedwards.info: a site's Setup tab for its key, an agent's drawer to activate it), so text a session read can never set a key or activate one. Nothing was done.`
     : null;
 
-export const auditPrefix = (surface: Surface) =>
-  surface === "portal" ? CLICK_AUDIT_PREFIX : CHAT_AUDIT_PREFIX;
-
-export function clickAuditAction(
-  action: PortalAction,
-  params: ActionParams,
-  surface: Surface = "portal",
-): string {
-  return `${auditPrefix(surface)}${params.undo === "true" ? UNDO_INFIX : ""}${action}`;
-}
-
-/** What a switch without a reason is told, at preview and again at perform. */
-export function switchReasonRefusal(action: PortalAction): string {
-  switch (action) {
-    case "overnight":
-      return "overnight needs a reason: why the overnight run goes on, off, or changes what it runs on. It is recorded in the audit row with the change.";
-    default:
-      return `${action} needs a reason, recorded in the audit row with the change.`;
-  }
-}
+export const clickAuditAction = (action: PortalAction, surface: Surface): string =>
+  `${surface === "portal" ? "portal-" : "control-"}${action}`;
 
 export const UNKNOWN_ACTION = (action: string) =>
   `unknown Portal action '${action}'. The Portal does: ${PORTAL_ACTIONS.join(", ")}. Merging a pull request and minting a credential are deliberately not among them: a merge can start a deploy and stays behind can_merge, and a mint hands out a key.`;
@@ -97,43 +37,42 @@ export function revisionOf(raw: string | undefined): number | null {
   return Number(raw);
 }
 
-export function deleteOptionsFrom(
-  params: ActionParams,
-):
-  | { ok: true; opts: { cascade: boolean; allowImprovePaths: boolean } }
-  | { ok: false; refusal: string } {
-  for (const key of ["cascade", "allow_improve_paths"] as const) {
-    if (params[key] !== undefined && params[key] !== "true")
-      return {
-        ok: false,
-        refusal: `namespace_remove's ${key} is "true" or absent; got '${params[key]}'.`,
-      };
-  }
-  return {
-    ok: true,
-    opts: {
-      cascade: params.cascade === "true",
-      allowImprovePaths: params.allow_improve_paths === "true",
-    },
-  };
+// bind: params the plan itself adds to the token, beside the caller's, so the perform carries out
+// what this preview read (namespace_edit binds its mapping digest this way).
+export type Plan =
+  | {
+      ok: true;
+      changes: string[];
+      audit: string[];
+      bind?: Record<string, string>;
+    }
+  | { ok: false; refusal: string };
+
+export const shown = (value: string | null): string => (value === null ? "(none)" : `"${value}"`);
+
+export const refused = (refusal: string): Plan => ({ ok: false, refusal });
+
+export function required(params: ActionParams, field: string): string | null {
+  const value = params[field];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-export const UNIT_RESUME_REASON =
-  "unit_resume needs a reason: why the rollback that suspended the unit is answered. It is recorded in the audit row.";
-export const AUTOMERGE_RESUME_REASON =
-  "automerge_resume needs a reason: why the rollbacks or reverts that paused the namespace are answered. It is recorded in the audit row.";
-// close_shipped's complete (stale jobs D4: the existing admin_complete path, crediting the
-// holder). The pull requests the job names, from result_ref and the summary, become the evidence
-// the outcome verifies, at most the 10 the capsid_work_jobs tool takes.
-const CLOSE_SHIPPED_MAX_PRS = 10;
-export function shippedEvidence(job: JobRow): { result_ref?: string; prs: string[]; more: number } {
-  const all = prUrlsFromJob(job);
-  const prs = all.slice(0, CLOSE_SHIPPED_MAX_PRS);
-  const ref = job.result_ref && prs.includes(job.result_ref) ? job.result_ref : prs[0];
-  return { ...(ref ? { result_ref: ref } : {}), prs, more: all.length - prs.length };
-}
+export type ActionResult =
+  | { ok: true; summary: string; warning: string | null }
+  | { ok: false; refusal: string };
 
-export const CLOSE_SHIPPED_NEEDS_REASON =
-  "close_shipped needs a reason: what shipped, and how you know. It is the job's result summary.";
-export const SUPERSEDE_NEEDS_REASON =
-  "supersede_job needs a reason: what replaced this job, or why it was withdrawn.";
+/**
+ * One action in flight: the caller, the click's audit writer, and `state`, which a mutator sets
+ * once it has run so the catch knows whether the action happened. `warning` is a done action's
+ * caveat the Portal shows beside the success.
+ */
+export type PerformContext = {
+  env: Env;
+  agent: Agent;
+  actor: string;
+  now: Date;
+  params: ActionParams;
+  surface: Surface;
+  state: { committed: boolean; summary: string; warning: string | null };
+  auditClick: (namespace: string | null, detail: object) => Promise<void>;
+};

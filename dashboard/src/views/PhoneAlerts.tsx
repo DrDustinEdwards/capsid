@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { PUSH_KEY } from "../lib/keys";
 import { useApp } from "../app/ctx";
-import { fetchPush, postPush, type PushOp } from "../lib/api";
+import { get, postPush, type PushOp } from "../lib/api";
 import { useAnswer, type Answer } from "capsomer/react/data";
 import { BASE } from "../lib/base";
 import { ago } from "../lib/format";
@@ -15,7 +15,7 @@ import "capsomer/web-push.css";
 
 export function PhoneAlerts() {
   const { feed, now, signOut } = useApp();
-  const load = useAnswer(PUSH_KEY, fetchPush);
+  const load = useAnswer(PUSH_KEY, () => get<PortalPush>("/push"));
   const queryClient = useQueryClient();
   const data = load.data;
   const [busy, setBusy] = useState(false);

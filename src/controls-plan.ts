@@ -1,14 +1,7 @@
 import { adminAgentForEmail } from "./agents";
 import { archivedAgentByName } from "./agents-archive";
-import { agentActor, parseScopes, SCOPE_FLAGS } from "./agents-schema";
-import {
-  type Surface,
-  AUTOMERGE_RESUME_REASON,
-  UNIT_RESUME_REASON,
-  clickAuditAction,
-  deleteOptionsFrom,
-  switchReasonRefusal,
-} from "./controls-base";
+import { parseScopes, SCOPE_FLAGS } from "./agents-schema";
+import { type Plan, refused, type Surface, clickAuditAction } from "./controls-base";
 import {
   ALREADY_REGISTERED,
   namespaceNameRefusal,
@@ -18,47 +11,15 @@ import {
   reposDigest,
   updateRepos,
 } from "./namespace-admin";
-import { deleteRefusals, planFingerprint, readDeletePlan, summarize } from "./namespace-delete";
-import { type Plan, refused } from "./controls-plan-base";
-import { planJobAction } from "./controls-plan-jobs";
 import { planSiteAction } from "./controls-plan-sites";
 import type { Env } from "./env";
-import { resolveRepo } from "./github";
-import { breakerState } from "./job-breaker";
-import { planResume } from "./merge-safety";
-import { planLift } from "./merge-units";
+import { resolveRepo } from "./github/client";
 import type { PortalAction } from "./ops-types/portal";
-import {
-  overnightValueRefusal,
-  overnightState,
-  type OvernightMode,
-  decisionFor,
-  OVERNIGHT_MODE_KEY,
-} from "./overnight";
-import { planPolicyChange } from "./policy-sign-change";
-import { planPolicyFromRepo } from "./policy-sign-repo";
-import { planApproval } from "./pr-approvals";
-import { APP_ROSTER } from "./roster";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
-import { plural } from "@drdustinedwards/site-helpers/text";
-// A control's preview (src/controls.ts is the core): reads the current state, writes nothing, and
-// returns what will change and the audit rows it will write.
 
-function rosterRefusal(action: "reset_breaker", namespace: string | undefined): string | null {
-  if (!namespace) return `${action} needs a namespace.`;
-  if (namespace === "all") {
-    return `the Portal acts on one namespace at a time, so "all" is refused here. Do each of ${APP_ROSTER.join(", ")} in turn.`;
-  }
-  if (!(APP_ROSTER as readonly string[]).includes(namespace))
-    return `'${namespace}' is not on the roster (${APP_ROSTER.join(", ")}).`;
-  return null;
-}
-
-/**
- * What the action will change, read from the state now. Reads only: no D1 write and no KV put,
- * which test/portal-actions.test.ts asserts for every action.
- */
+// A control's preview: what the action will change and the audit rows it will write, read from the
+// state now. Reads only: no D1 write and no KV put.
 export async function planAction(
   env: Env,
   email: string,
@@ -67,113 +28,8 @@ export async function planAction(
   surface: Surface = "portal",
 ): Promise<Plan> {
   const actor = adminAgentForEmail(email).actor;
-  const click = `${clickAuditAction(action, p, surface)} by ${actor}`;
-  if (p.undo !== undefined && p.undo !== "true")
-    return refused(`${action}'s undo is "true" or absent; got '${p.undo}'.`);
+  const click = `${clickAuditAction(action, surface)} by ${actor}`;
   switch (action) {
-    case "reset_breaker": {
-      const bad = rosterRefusal(action, p.namespace);
-      if (bad) return refused(bad);
-      const state = await breakerState(env, p.namespace, new Date());
-      return {
-        ok: true,
-        changes: [
-          state.open
-            ? `The breaker for ${p.namespace} is OPEN: ${state.failed} holder fails since ${state.since} UTC, at or over the threshold of ${state.threshold}. After the reset only failures from now count, and ${p.namespace} hands out work again.`
-            : `The breaker for ${p.namespace} is closed (${state.failed} of ${state.threshold} holder fails since ${state.since} UTC). The reset moves its window to now.`,
-        ],
-        audit: [`job-breaker-reset by ${actor}`, click],
-      };
-    }
-    case "overnight": {
-      const bad = overnightValueRefusal(p.value);
-      if (bad) return refused(bad);
-      if (!p.reason) return refused(switchReasonRefusal(action));
-      const state = await overnightState(env);
-      const value = p.value as OvernightMode;
-      const decision = decisionFor(value, actor, new Date(), p.reason);
-      return {
-        ok: true,
-        changes: [
-          state.mode === value
-            ? `${OVERNIGHT_MODE_KEY} is already ${value}; it is written again unchanged.`
-            : `${OVERNIGHT_MODE_KEY}: ${state.mode} -> ${value}.`,
-          ...(decision
-            ? [
-                `Recorded with the switch: the decision of ${decision.decided_by} on ${decision.decided_on}, "${decision.ruling}".`,
-                `Reasoning recorded: ${decision.reasoning}`,
-                "Hand-started VS Code tabs are unaffected and stay the default.",
-              ]
-            : value === "api"
-              ? [
-                  "The scheduler will refuse to start a run unless it authenticates with ANTHROPIC_API_KEY and no subscription token is in use.",
-                ]
-              : ["No scheduled run starts. Hand-started VS Code tabs are unaffected."]),
-        ],
-        audit: [`overnight-set by ${actor}`, click],
-      };
-    }
-    case "resume_job":
-    case "release_job":
-    case "fail_job":
-    case "close_shipped":
-    case "supersede_job":
-    case "park_job":
-    case "unpark_job":
-    case "run_job":
-      return planJobAction(env, action, p, actor, click);
-    case "approve_pr": {
-      const plan = await planApproval(env, actor, p, surface, click);
-      return plan.ok
-        ? { ok: true, changes: plan.changes, audit: plan.audit }
-        : refused(plan.refusal);
-    }
-    case "sign_policy_change": {
-      const plan = await planPolicyChange(env, p.change, p.unit);
-      return plan.ok
-        ? { ok: true, changes: plan.changes, audit: [`policy-changed by ${actor}`, click] }
-        : refused(plan.error);
-    }
-    case "sign_policy_from_repo": {
-      const plan = await planPolicyFromRepo(env);
-      // A typed version, when one comes with the preview, is checked now and bound into the token.
-      if (plan.ok && p.confirm && p.confirm !== plan.to)
-        return refused(
-          `${p.confirm} is not the version in docs/policy/auto-merge.md, which says ${plan.to}. Type ${plan.to} to sign it. Nothing was signed.`,
-        );
-      return plan.ok
-        ? {
-            ok: true,
-            changes: plan.changes,
-            audit: [`policy-loaded-from-repo by ${actor}`, click],
-            bind: { source_sha: plan.newSha },
-          }
-        : refused(plan.error);
-    }
-    case "unit_resume": {
-      if (!p.reason) return refused(UNIT_RESUME_REASON);
-      const plan = await planLift(env.APP_KV, p.unit);
-      if (!plan.ok) return refused(plan.refusal);
-      return {
-        ok: true,
-        changes: [
-          `${plan.unit}: suspended since ${plan.suspension.since} ("${plan.suspension.reason}") -> lifted. The tick may merge its pull requests unattended again; a rollback after now suspends it again.`,
-        ],
-        audit: [`merge-unit-resumed by ${actor}`, click],
-      };
-    }
-    case "automerge_resume": {
-      if (!p.reason) return refused(AUTOMERGE_RESUME_REASON);
-      const plan = await planResume(env.APP_KV, p.namespace);
-      if (!plan.ok) return refused(plan.refusal);
-      return {
-        ok: true,
-        changes: [
-          `${plan.namespace}: auto-merge paused since ${plan.paused.since} ("${plan.paused.reason}") -> lifted. The tick may merge its pull requests unattended again; new bad merges pause it again.`,
-        ],
-        audit: [`auto-merge-resumed by ${actor}`, click],
-      };
-    }
     case "namespace_add": {
       const bad = namespaceNameRefusal(p.namespace);
       if (bad) return refused(bad);
@@ -210,35 +66,6 @@ export async function planAction(
         bind: { from: await reposDigest(previous) },
       };
     }
-    case "namespace_remove": {
-      const bad = namespaceNameRefusal(p.namespace);
-      if (bad) return refused(bad);
-      const options = deleteOptionsFrom(p);
-      if (!options.ok) return refused(options.refusal);
-      const plan = await readDeletePlan(env.DB, p.namespace);
-      const refusals = deleteRefusals(plan, options.opts);
-      if (refusals.length) return refused(refusals.join(" "));
-      const { will_delete, will_keep } = summarize(plan);
-      return {
-        ok: true,
-        changes: [
-          ...will_delete.map((line) => `Deleted: ${line}.`),
-          ...will_keep.map((line) => `Kept: ${line}.`),
-        ],
-        audit: [`namespace-delete by ${actor}`, click],
-        bind: { plan: planFingerprint(plan) },
-      };
-    }
-    case "site_key_rotate":
-    case "site_add":
-    case "site_edit":
-    case "site_remove":
-    case "package_add":
-    case "package_edit":
-    case "package_remove":
-    case "site_repair":
-    case "site_backup":
-      return planSiteAction(env, action, p, actor, click);
     case "pr_close": {
       if (!p.namespace)
         return refused("pr_close needs the namespace whose repo holds the pull request.");
@@ -258,7 +85,7 @@ export async function planAction(
         ok: true,
         changes: [
           `${full}#${p.number}: open -> closed, not merged. GitHub refuses it at perform if it is already closed or merged, and nothing is written then.`,
-          "Its head branch is deleted as capsid_close_pr action close deletes it: never the default branch, a loop branch or a fork's.",
+          "Its head branch is deleted as capsid_close_pr action close deletes it: never the default branch or a fork's.",
         ],
         audit: [`pr-closed by ${actor}`, click],
       };
@@ -280,22 +107,10 @@ export async function planAction(
       }
       if (agent.revoked_at)
         return refused(`'${p.name}' was already revoked at ${agent.revoked_at}.`);
-      // Bounded: the limit is a guard, not a page.
-      const { results } = await env.DB.prepare(
-        `SELECT id, title, namespace, status FROM jobs WHERE claimed_by = ?1 AND status IN ('claimed', 'blocked') ORDER BY id LIMIT 50`,
-      )
-        .bind(agentActor(p.name))
-        .all<{ id: string; title: string; namespace: string; status: string }>();
-      const held = results ?? [];
       return {
         ok: true,
         changes: [
           `agent ${p.name} (${agent.kind}): live -> revoked. Its key stops resolving on the next request, and the name can never be minted again.`,
-          held.length === 0
-            ? `It holds no claimed or blocked job.`
-            : `It holds ${plural(held.length, "job")}, which stay as they are until released or failed: ${held
-                .map((j) => `${j.id} (${j.status}, '${j.title}' in ${j.namespace})`)
-                .join("; ")}.`,
         ],
         audit: [`agent-revoked by ${actor}`, click],
       };
@@ -326,5 +141,7 @@ export async function planAction(
         audit: [`agent-activated by ${actor}`, click],
       };
     }
+    default:
+      return planSiteAction(env, action, p, actor, click);
   }
 }

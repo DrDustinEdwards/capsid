@@ -7,8 +7,6 @@ import "capsomer/config-form.css";
 import "capsomer/field.css";
 import "capsomer/repeater-field.css";
 import { Field, TextField } from "capsomer/react/field";
-import { DangerZone } from "capsomer/react/danger-zone";
-import "capsomer/danger-zone.css";
 import "./config-form.css";
 
 type RepoDraft = { repo: string; label: string };
@@ -31,8 +29,6 @@ export function ProjectForm({
       ? [draftRow("", "primary")]
       : editing.row.repos.map((r) => draftRow(r.repo, r.label)),
   );
-  const [cascade, setCascade] = useState(false);
-  const [policies, setPolicies] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
 
   const submit = () => {
@@ -63,18 +59,6 @@ export function ProjectForm({
     });
   };
 
-  const remove = () => {
-    const params: Record<string, string> = { namespace: ns };
-    if (cascade) params.cascade = "true";
-    if (policies) params.allow_improve_paths = "true";
-    confirm({
-      action: "namespace_remove",
-      params,
-      title: `Delete the project ${ns}`,
-      onDone: onClose,
-    });
-  };
-
   return (
     <ConfigForm
       f={f}
@@ -83,37 +67,6 @@ export function ProjectForm({
       hint={hint}
       onSubmit={submit}
       onClose={onClose}
-      danger={
-        !adding && (
-          <DangerZone note="Archived documents, versions, the audit log and finished jobs are kept.">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={cascade}
-                onChange={(e) => setCascade(e.target.checked)}
-              />{" "}
-              Also delete its live documents (each is saved as a version first)
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={policies}
-                onChange={(e) => setPolicies(e.target.checked)}
-              />{" "}
-              Also delete its signed policy documents
-            </label>
-            <button
-              type="button"
-              className="cap-btn"
-              data-variant="danger"
-              aria-label={`Delete ${ns}`}
-              onClick={remove}
-            >
-              Delete
-            </button>
-          </DangerZone>
-        )
-      }
     >
       <Field label="Project" help="a-z, 0-9 and '-'. Cannot be renamed.">
         <input

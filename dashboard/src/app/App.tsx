@@ -7,13 +7,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import { Spinner } from "capsomer/react/skeleton";
 import { useNow, useRemembered } from "capsomer/react/hooks";
-import { copyText } from "capsomer/behavior/copy";
 import { Freshness } from "capsomer/react/freshness";
 import { shareLeft } from "capsomer/behavior/freshness";
 import "capsomer/freshness.css";
@@ -24,14 +21,7 @@ import "capsomer/mode-banner.css";
 import { useScrollToHash } from "capsomer/react/route-hooks";
 import { Outlet } from "react-router";
 import { Link, useDemo, useLocation, useSearchString } from "../lib/router";
-import {
-  APP_URL,
-  POLL_MS,
-  requestRefresh,
-  runAction,
-  signOutRequest,
-  useOpsFeed,
-} from "../lib/api";
+import { APP_URL, POLL_MS, requestRefresh, signOutRequest, useOpsFeed } from "../lib/api";
 import { attentionItems, hasSites, passStale } from "../lib/derive";
 import { ago } from "../lib/format";
 import { useWaiting } from "../lib/waiting";
@@ -44,13 +34,10 @@ import {
   AppCtx,
   VIEWS,
   parseRoute,
-  placePath,
   routePath,
   refPath,
   type ConfirmRequest,
   type Ctx,
-  type Filters,
-  type UndoRequest,
   type ViewId,
 } from "./ctx";
 import type { OpsFeed, PortalPerformed } from "../types";
@@ -68,13 +55,13 @@ const ShortcutSheet = lazy(() =>
   import("./ShortcutSheet").then((m) => ({ default: m.ShortcutSheet })),
 );
 
-const TABS: ViewId[] = ["needs", "health", "prs"];
+const TABS: ViewId[] = ["board", "health", "prs"];
 
 const GROUPS: Array<{ label?: string; views: ViewId[] }> = [
-  { label: "Now", views: ["needs", "health"] },
-  { label: "Sites", views: ["sites"] },
-  { label: "Work", views: ["prs", "projects"] },
-  { label: "Records", views: ["activity", "queue", "agents", "packages", "library"] },
+  { label: "Now", views: ["board", "health"] },
+  { label: "Work", views: ["memory", "prs", "projects"] },
+  { label: "Network", views: ["sites", "packages"] },
+  { label: "Access", views: ["agents"] },
   { views: ["settings"] },
 ];
 
@@ -110,8 +97,6 @@ function FeedFreshness({
   );
 }
 
-let latestCsrf = "";
-
 export function App() {
   const singleKeys = useSingleKeys();
   return (
@@ -138,7 +123,6 @@ function PortalApp() {
     if (feed) setSkew(parse(feed.live.generated) - Date.now());
   }, [feed]);
   const now = serverNow(tick, skew, feed ? parse(feed.live.generated) : 0);
-  const [filters, setFiltersState] = useState<Filters>({ q: "", range: "7d" });
   const [palette, setPalette] = useState(false);
   const [help, setHelp] = useState(false);
   const [helpUsed, setHelpUsed] = useState(false);
@@ -155,41 +139,12 @@ function PortalApp() {
 
   const confirm = useCallback((r: ConfirmRequest) => setConfirmReq(r), [setConfirmReq]);
 
-  // Undo is the reverse change as its own action (params.undo "true", recorded as portal-undo-<action>); a refusal throws so the message keeps its Undo.
-  useEffect(() => {
-    latestCsrf = feed?.csrf ?? "";
-  }, [feed]);
-  const undoAction = useCallback(
-    async (u: UndoRequest) => {
-      const r = await runAction(latestCsrf, {
-        action: u.action,
-        params: u.params,
-      });
-      if (r.kind === "signed-out") {
-        signOut();
-        throw new Error("the session ended. Sign in again.");
-      }
-      if (r.kind !== "ok")
-        throw new Error(
-          r.kind === "error"
-            ? `Undo could not reach the server: ${r.message}`
-            : `Undo was refused: ${r.message}`,
-        );
-      accept(r.value.feed);
-      if (r.value.warning) say(`Undone. ${r.value.summary}`, { warning: r.value.warning });
-    },
-    [accept, say, signOut],
-  );
   const performed = useCallback(
-    (p: PortalPerformed, u?: UndoRequest) => {
+    (p: PortalPerformed) => {
       accept(p.feed);
-      say(p.summary, {
-        warning: p.warning ?? undefined,
-        undo: u ? () => undoAction(u) : undefined,
-        returnFocus: u?.focus ? () => document.getElementById(u.focus!) : undefined,
-      });
+      say(p.summary, { warning: p.warning ?? undefined });
     },
-    [accept, say, undoAction],
+    [accept, say],
   );
 
   const go = useCallback(
@@ -229,15 +184,6 @@ function PortalApp() {
   const closeDrawer = useCallback(
     () => navigate(routePath(route.view, null, route.site) + qs),
     [navigate, route.view, route.site, qs],
-  );
-
-  const copy = useCallback(
-    (text: string) => {
-      void copyText(text).then((ok) =>
-        ok ? say("Copied") : fail("Copy failed: select the text and copy it."),
-      );
-    },
-    [say, fail],
   );
 
   const refresh = useCallback(async () => {
@@ -294,12 +240,8 @@ function PortalApp() {
   );
   const toggleRail = useCallback(() => setRail(!railRef.current), [setRail]);
 
-  const setFilters = useCallback((f: Partial<Filters>) => {
-    setFiltersState((p) => ({ ...p, ...f }));
-  }, []);
-
-  // j and k move focus itself among the visible [data-row] elements, so no index goes stale when the feed changes;
-  // a row outside the tab order is made focusable by script only (tabIndex -1).
+  // j and k move focus among the visible [data-row] elements and row links, so no index goes stale when the feed changes;
+  // one outside the tab order is made focusable by script only (tabIndex -1).
   const ROW = "[data-row], .cap-row-title > :is(a, button)";
   const rows = () =>
     Array.from(mainRef.current?.querySelectorAll<HTMLElement>(ROW) ?? []).filter(
@@ -380,22 +322,6 @@ function PortalApp() {
     };
   }, [views]);
 
-  const flip = useCallback(
-    (id: string) => {
-      navigate(placePath("settings#automation"));
-      const until = Date.now() + 3000;
-      const press = () => {
-        const el = document.getElementById(id);
-        if (el instanceof HTMLInputElement && !el.disabled) {
-          el.focus();
-          el.click();
-        } else if (Date.now() < until) setTimeout(press, 50);
-        else say("That switch did not load in Settings, under Automation. Try it there.");
-      };
-      setTimeout(press, 0);
-    },
-    [navigate, say],
-  );
   const paletteActions = useMemo(
     () => ({
       go,
@@ -403,39 +329,21 @@ function PortalApp() {
       refresh: () => void refresh(),
       theme,
       help: () => setHelp(true),
-      copy,
       confirm,
-      flip,
     }),
-    [go, open, refresh, theme, copy, confirm, flip, setHelp],
+    [go, open, refresh, theme, confirm, setHelp],
   );
   const [paletteUsed, setPaletteUsed] = useState(false);
   if (palette && !paletteUsed) setPaletteUsed(true);
   const [drawerUsed, setDrawerUsed] = useState(false);
   if (route.drawer && !drawerUsed) setDrawerUsed(true);
 
-  const onRowActivate = (e: ReactMouseEvent | ReactKeyboardEvent) => {
-    const target = e.target as Element;
-    if ("key" in e && e.key !== "Enter") return;
-    if (target.closest("a, button, input")) return;
-    const el = target.closest<HTMLElement>("[data-open]");
-    if (el?.dataset.open) {
-      // The drawer focuses its Close button as it opens, inside this keydown; without this the same Enter activates it.
-      if ("key" in e) e.preventDefault();
-      open(el.dataset.open);
-    }
-  };
-
   const waiting = useWaiting(feed);
   // What waits on you is counted by the header inbox only, so no menu entry counts it.
   const critCount = feed ? attentionItems(feed, now).filter((x) => x.sev === "crit").length : 0;
 
   const d = route.drawer;
-  const subject = !d
-    ? ""
-    : d.type === "job"
-      ? (feed?.live.jobs.find((j) => j.id === d.id)?.title ?? `Job ${d.id}`)
-      : d.id;
+  const subject = d ? d.id : "";
   const siteName = route.site
     ? (feed?.live.sites.find((s) => s.namespace === route.site)?.name ?? route.site)
     : "";
@@ -477,16 +385,9 @@ function PortalApp() {
     ? {
         feed,
         now,
-        view: route.view,
         open,
         href,
-        go,
-        filters,
-        setFilters,
-        copy,
-        say,
         confirm,
-        performed,
         signOut,
       }
     : null;
@@ -541,7 +442,7 @@ function PortalApp() {
           ? {
               count: waiting.total,
               countNote: "waiting on you",
-              href: routePath("needs"),
+              href: routePath("board"),
             }
           : undefined
       }
@@ -583,11 +484,7 @@ function PortalApp() {
       onCollapsedChange={setRail}
       // Another origin: a plain anchor, since the Portal's Link would put the demo's base in front of it.
       renderLink={(p) => (/^https?:/.test(p.href) ? <a {...p} /> : <Link {...p} />)}
-      mainProps={{
-        ref: mainRef,
-        onClick: onRowActivate,
-        onKeyDown: onRowActivate,
-      }}
+      mainProps={{ ref: mainRef }}
     >
       {demo && <ModeBanner mode="demo" />}
       {content}
@@ -634,7 +531,7 @@ function PortalApp() {
             onClose={(p) => {
               setConfirmReq(null);
               if (!p) return;
-              performed(p, confirmReq.undo);
+              performed(p);
               confirmReq.onDone?.(p);
             }}
           />

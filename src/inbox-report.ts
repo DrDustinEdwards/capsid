@@ -2,19 +2,22 @@ import { checkScope } from "./scope";
 import type { Agent } from "./agents";
 import type { InboxItem } from "./inbox";
 
-import { errorMessage } from "@dustinedwards/site-runtime/log";
-// - The key must hold the write grant on the namespace the report names, through checkScope (one
-// enforcement point, test/scope.test.ts); - A report replaces the last one whole and expires after
-// 6 hours: a stale "needs you" is worse than none.
+import { limit } from "@dustinedwards/site-runtime/rate-limit";
+import { rateLimiter } from "./http";
+import type { Env } from "./env";
+import {
+  INBOX_REPORT_PATH,
+  MAX_REPORT_ITEMS,
+  MAX_REPORT_TITLE,
+  REPORT_TTL_SECONDS,
+} from "@dustinedwards/site-runtime/inbox-report";
 
-const INBOX_REPORT_PATH = "/ops/inbox/report";
+// The key must hold the write grant on the namespace the report names. A report replaces the last
+// one whole and expires after 6 hours: a stale "needs you" is worse than none.
+
 const REPORT_PREFIX = "inbox:report:";
 const REPORT_RATE_PREFIX = "inbox:report-rate:";
-export const REPORT_TTL_SECONDS = 6 * 3600;
-const REPORT_RATE_SECONDS = 60;
-export const MAX_REPORT_ITEMS = 20;
-export const MAX_REPORT_TITLE = 200;
-export const MAX_INBOX_REPORT_BYTES = 16384;
+const REPORT_RATE_RULES = [{ limit: 1, windowSeconds: 60 }];
 
 export interface StoredReport {
   namespace: string;
@@ -101,31 +104,31 @@ export function reportCallerRefusal(agent: Agent, namespace: string): string | n
   return checkScope(agent, { tool: INBOX_REPORT_PATH, grant: "write", namespace });
 }
 
-/**
- * Spend the key's one report this minute, or say why not. Fails closed: a counter that cannot be
- * read or written refuses, because an unbounded write path is the thing the limit exists to stop.
- */
+/** Spend the key's one report this minute, or say why not. Fails closed. */
 export async function spendReportRate(
-  kv: KVNamespace,
+  env: Pick<Env, "RATE_LIMITER">,
   actor: string,
 ): Promise<{ ok: true } | { ok: false; status: 429 | 503; refusal: string }> {
-  const key = `${REPORT_RATE_PREFIX}${actor}`;
-  try {
-    if ((await kv.get(key)) !== null)
-      return {
+  const verdict = await limit(
+    rateLimiter(env),
+    `${REPORT_RATE_PREFIX}${actor}`,
+    REPORT_RATE_RULES,
+    {
+      onUnavailable: "refuse",
+    },
+  );
+  if (verdict.status === "ok") return { ok: true };
+  return verdict.status === "limited"
+    ? {
         ok: false,
         status: 429,
         refusal: `one report per minute per key; ${actor} already reported this minute`,
+      }
+    : {
+        ok: false,
+        status: 503,
+        refusal: `the report rate limit could not be read, so the report is refused: ${verdict.detail}`,
       };
-    await kv.put(key, "1", { expirationTtl: REPORT_RATE_SECONDS });
-  } catch (err) {
-    return {
-      ok: false,
-      status: 503,
-      refusal: `the report rate limit could not be read, so the report is refused: ${errorMessage(err)}`,
-    };
-  }
-  return { ok: true };
 }
 
 export async function storeReport(kv: KVNamespace, report: StoredReport): Promise<void> {

@@ -1,7 +1,6 @@
-import { revisionOf } from "./controls-base";
+import { type Plan, refused, revisionOf, shown, type SiteAction } from "./controls-base";
 import { namespaceNameRefusal } from "./namespace-admin";
 import { CARREL_SCRIPT, SITE_SECRET, siteKeyTarget } from "./site-key";
-import { type Plan, refused, shown } from "./controls-plan-base";
 import type { Env } from "./env";
 import { validatePackage, readPackageRow, describePackage } from "./ops-package-config";
 import {
@@ -12,29 +11,15 @@ import {
   type SiteInput,
 } from "./ops-sites";
 import { toolRefusal, tokenSet } from "./site-operator";
-import { limitRefusalFor } from "./site-repair";
-import {
-  BACKUP_LIMIT,
-  backupRefusal,
-  backupSites,
-  CAPSID_DUMP,
-  NO_BACKUP_SITES,
-} from "./site-backup";
+import { takeLimit } from "./site-repair";
+import { BACKUP_LIMIT, backupRefusal, backupSites, NO_BACKUP_SITES } from "./site-backup";
+import { CAPSID_NAMESPACE, jobRefusal } from "./site-jobs";
 
 const SITE_FIELDS = ["name", "origin", "health_path", "platform", "script"] as const;
 
 export async function planSiteAction(
   env: Env,
-  action:
-    | "site_key_rotate"
-    | "site_add"
-    | "site_edit"
-    | "site_remove"
-    | "package_add"
-    | "package_edit"
-    | "package_remove"
-    | "site_repair"
-    | "site_backup",
+  action: SiteAction,
   p: Record<string, string>,
   actor: string,
   click: string,
@@ -161,7 +146,7 @@ export async function planSiteAction(
         ok: true,
         changes: [
           `ops_packages: add ${describePackage(checked.pkg)}.`,
-          "The watcher reads it from its next pass: about nine requests to npm, deps.dev and GitHub per pass. The Packages view appears once a package is configured.",
+          "The nightly build reads its versions from npm for the Shared tab's versions table, once it names a GitHub repository.",
         ],
         audit: [`ops-package-added by ${actor}`, click],
       };
@@ -203,7 +188,7 @@ export async function planSiteAction(
       return {
         ok: true,
         changes: [
-          `ops_packages: remove ${describePackage(before)}. The row is kept in the audit row, and its weekly GitHub rows stay.`,
+          `ops_packages: remove ${describePackage(before)}. The row is kept in the audit row, and the next nightly build leaves it out of the versions table.`,
         ],
         audit: [`ops-package-removed by ${actor}`, click],
       };
@@ -223,7 +208,7 @@ export async function planSiteAction(
         return refused(
           `the Capsid Worker secret ${row.operator.auth_var} is not set, so nothing can be called on ${p.namespace}.`,
         );
-      const wait = await limitRefusalFor(env, p.namespace, p.tool, new Date());
+      const wait = await takeLimit(env, p.namespace, p.tool, false, true);
       if (wait) return refused(`${p.tool} on ${p.namespace} waits: ${wait}`);
       return {
         ok: true,
@@ -235,15 +220,9 @@ export async function planSiteAction(
       };
     }
     case "site_backup": {
-      const now = new Date();
-      if (p.namespace === CAPSID_DUMP)
-        return {
-          ok: true,
-          changes: [
-            "capsid: run Capsid's own D1 dump within five minutes, on the next tick, the same run as the nightly 09:00 UTC cron (d1-dump runCheckedBackup into the backups bucket, then its checks and prunes). It waits for the cron's lease, so it never overlaps a run. One task_runs row (backup) records it.",
-          ],
-          audit: [`site-backup by ${actor}`, click],
-        };
+      // Capsid's own dump is its backup job.
+      if (p.namespace === CAPSID_NAMESPACE)
+        return planSiteAction(env, "run_job", { ...p, name: "backup" }, actor, click);
       if (p.namespace) {
         const bad = await backupRefusal(env, p.namespace);
         if (bad) return refused(bad);
@@ -254,7 +233,7 @@ export async function planSiteAction(
       if (sites.length === 0) return refused(NO_BACKUP_SITES);
       const lines = await Promise.all(
         sites.map(async (s) => {
-          const wait = await limitRefusalFor(env, s.namespace, BACKUP_LIMIT, now);
+          const wait = await takeLimit(env, s.namespace, BACKUP_LIMIT, false, true);
           const unset = tokenSet(env, s.operator)
             ? null
             : `the Capsid Worker secret ${s.operator.auth_var} is not set`;
@@ -268,6 +247,30 @@ export async function planSiteAction(
           "Each site runs its own backup jobs now (its D1 dump and its files passes), through the path its nightly cron runs, recorded in its cron_runs. A dump adds a run under the site's own checks; a files pass copies under files/ in its backups bucket and goes on where it stopped. The result is shown when every site answers, up to five minutes. Each call is an audit_log and a task_runs row (site-backup). The tokens are never shown or recorded.",
         ],
         audit: [`site-backup by ${actor}`, click],
+      };
+    }
+    case "run_job": {
+      if (!p.namespace || !p.name) return refused("run_job needs a namespace and a job name.");
+      const bad = await jobRefusal(env, p.namespace, p.name);
+      if (bad) return refused(bad);
+      if (p.namespace === CAPSID_NAMESPACE)
+        return {
+          ok: true,
+          changes: [
+            `capsid: run Capsid's own ${p.name} job within five minutes, on the next tick, the same run as the nightly 09:00 UTC cron, with its task_runs row (${p.name}). The dump waits for the cron's lease, so it never overlaps a run.`,
+          ],
+          audit: [`site-job by ${actor}`, click],
+        };
+      const row = await readSiteRow(env.DB, p.namespace);
+      const wait = await takeLimit(env, p.namespace, `run_job:${p.name}`, false, true);
+      if (wait) return refused(`${p.name} on ${p.namespace} waits: ${wait}`);
+      return {
+        ok: true,
+        changes: [
+          `POST ${row?.origin ?? ""}${row?.operator?.path ?? ""} with tool run_job { job: "${p.name}" }, authorized by the Capsid Worker secret ${row?.operator?.auth_var ?? ""} (the token is never shown or recorded).`,
+          "The site runs that job now through the code its cron runs (site-runtime runJobTool), recorded in its cron_runs so /health's cron check sees the run, and answers each run's outcome; the result is shown when it returns, up to five minutes. A name the site does not run is refused by the site, naming its jobs. One audit_log and one task_runs row (site-job) record it.",
+        ],
+        audit: [`site-job by ${actor}`, click],
       };
     }
   }

@@ -14,12 +14,9 @@ import {
   type Verdict,
 } from "./review-answer";
 import { ghFetch } from "./github/client";
+import { readPrFiles, type PrFileRow } from "./github/pr-files";
 import { bearerToken } from "@dustinedwards/site-runtime/agent-keys";
 import { textResponse } from "@dustinedwards/site-runtime/http";
-import { readJob } from "./jobs-transition";
-import { pathClassOf, type PathClass } from "./merge-class";
-import { worthReviewer, type ChangedFile } from "./model-routing";
-import { splitSignedTask } from "./signed-docs";
 import { auditStatement } from "./store-guards";
 
 const ISSUER = "https://token.actions.githubusercontent.com";
@@ -37,19 +34,15 @@ async function issuerKeys(): Promise<KeySource> {
   return keys;
 }
 
-// THE AUTOMATIC PR REVIEWER (D5). A reviewer that did not build the work reads a pull request and
-// says whether it does what it claims. It catches what CI and the claim checks cannot: work that
-// passes and is still wrong (a misread job, a skipped requirement, a weak test). The reviewer sees
-// the diff, the description, the job the description names (if any) and the repository's CLAUDE.md
-// at the BASE, so a pull request cannot rewrite the rules it is judged by.
+// The automatic PR reviewer: a model reads the diff, the description and CLAUDE.md at the base (so
+// a pull request cannot rewrite its own rules) and says whether the change does what it claims.
 
 export const REVIEW_RUN_PATH = "/review/run";
 const REVIEW_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 const REVIEW_GATEWAY = "default";
 const REVIEW_ACTION = "pr-review";
 const REVIEW_AUDIENCE = "capsid-review";
-// The workflows allowed to ask, at any ref of devkit, in any repository Dustin owns: review.yml on its own, and pr.yml,
-// which runs every pull request check in one job (devkit 0.26.0), the reviewer among them.
+// The devkit workflows allowed to ask, at any ref, in any repository Dustin owns.
 const REVIEW_WORKFLOWS = [
   "drdustinedwards/devkit/.github/workflows/review.yml@",
   "drdustinedwards/devkit/.github/workflows/pr.yml@",
@@ -57,12 +50,10 @@ const REVIEW_WORKFLOWS = [
 // Dustin's GitHub account id. Owner ids never change; a login can be renamed and reused.
 export const REVIEW_OWNER_ID = "204601333";
 const RENOVATE = /^renovate(\[bot\])?$/i;
-// One verdict per pull request, kept for its life: a later push gets the first verdict (its head_sha names the commit
-// it read) and asks the model nothing, since reviewing every push cost too many Workers AI neurons.
+// One verdict per head commit, so a re-run of the same push asks the model nothing.
 const CACHE_TTL_S = 14 * 24 * 3600;
 // The diff the model reads, at most. About 75,000 tokens, under a cent of input.
 const MAX_DIFF_CHARS = 300_000;
-const MAX_FILES = 300;
 const MAX_CONTEXT_CHARS = 20_000;
 // The model's deadline. A reasoning model on a large diff can take minutes; the workflow
 // waits up to ten, and a run that runs out is recorded as an error and asked again next push.
@@ -71,7 +62,7 @@ const MODEL_TIMEOUT_MS = 6 * 60_000;
 // change and never answered. Low still reasons, and answers.
 const REASONING = "low";
 
-type ReviewResult =
+export type ReviewResult =
   | {
       status: "reviewed";
       verdict: Verdict;
@@ -83,36 +74,40 @@ type ReviewResult =
   | { status: "skipped"; reasons: string[]; head_sha: string }
   | { status: "error"; error: string; head_sha: string };
 
-// Path classes nothing in the diff can go wrong in quietly: prose and pictures, tests alone,
-// lockfiles and manifests (routine bumps), and the Portal's stylesheets. A pull request made
-// only of these is skipped to save the cost; anything else, code or config, is reviewed.
-const SKIPPED_CLASSES: ReadonlySet<PathClass> = new Set([
-  "docs",
-  "tests",
-  "deps-other",
-  "dashboard-css",
-]);
+// Never skipped: money by name (broad on purpose), migrations, CI, scripts, workers, deploy and
+// install configuration and secrets files, even when the file is prose or a test.
+const MONEY_PATH =
+  /(^|\/)(billing|payments?|checkout|invoices?|pricing|subscriptions?|stripe|payouts?|refunds?)(\/|[-_.]|$)/i;
+const ALWAYS_REVIEWED =
+  /(^|\/)(migrations|scripts|workers|\.github|\.husky|\.aislop)\/|(^|\/)(wrangler\.(jsonc?|toml)(\.example)?|tsconfig[^/]*\.json|vitest\.config\.[cm]?[jt]s|\.npmrc|\.gitmodules|Dockerfile[^/]*|Makefile)$|(^|\/)(\.dev\.vars|\.env($|\.))/i;
+const LOCKFILE =
+  /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/i;
+const TEST_FILE =
+  /(^|\/)(test|tests|test-integration|e2e|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/i;
+const DOC_FILE = /\.(md|mdx|txt|png|jpe?g|gif|svg|webp)$/i;
 
-/** Whether a pull request's files are worth a review, and why. */
-export function reviewScope(files: readonly ChangedFile[]): { review: boolean; reasons: string[] } {
-  if (files.length === 0) return { review: false, reasons: ["no changed files were read"] };
-  const paths = files.flatMap((f) =>
-    f.previous_filename ? [f.previous_filename, f.filename] : [f.filename],
+/** Whether a changed path cannot go wrong quietly: prose, pictures, tests, a lockfile or manifest, a Portal stylesheet. */
+export function skippable(path: string): boolean {
+  if (MONEY_PATH.test(path) || ALWAYS_REVIEWED.test(path)) return false;
+  return (
+    LOCKFILE.test(path) ||
+    /(^|\/)package\.json$/i.test(path) ||
+    TEST_FILE.test(path) ||
+    /^dashboard\/.*\.css$/i.test(path) ||
+    /^docs\//i.test(path) ||
+    DOC_FILE.test(path)
   );
-  const reviewed = paths.filter((p) => !SKIPPED_CLASSES.has(pathClassOf(p)));
-  if (reviewed.length === 0)
-    return {
-      review: false,
-      reasons: ["only documents, images, tests, lockfiles or manifests changed"],
-    };
-  const worth = worthReviewer(files);
-  return {
-    review: true,
-    reasons:
-      worth.level === "worth"
-        ? worth.reasons
-        : [`${reviewed.length} changed file(s) hold code or configuration`],
-  };
+}
+
+/** Whether a pull request's files are worth a review, and why. A rename is judged under both names. */
+export function reviewScope(files: readonly PrFileRow[]): { review: boolean; reasons: string[] } {
+  if (files.length === 0) return { review: false, reasons: ["no changed files were read"] };
+  const reviewed = files
+    .flatMap((f) => (f.previous_filename ? [f.previous_filename, f.filename] : [f.filename]))
+    .filter((p) => !skippable(p));
+  return reviewed.length === 0
+    ? { review: false, reasons: ["only documents, images, tests, lockfiles or manifests changed"] }
+    : { review: true, reasons: [`${reviewed.length} changed file(s) hold code or configuration`] };
 }
 
 export interface ReviewCaller {
@@ -162,21 +157,17 @@ interface Pull {
   author: string;
 }
 
-async function ghJson<T>(env: Env, who: ReviewCaller, path: string): Promise<T> {
-  return (await githubJson(
-    (p) => ghFetch(env, who.owner, who.repo, p),
-    `/repos/${who.owner}/${who.repo}${path}`,
-  )) as T;
-}
-
 async function readPull(env: Env, who: ReviewCaller): Promise<Pull> {
-  const p = await ghJson<{
+  const p = (await githubJson(
+    (path) => ghFetch(env, who.owner, who.repo, path),
+    `/repos/${who.owner}/${who.repo}/pulls/${who.pr}`,
+  )) as {
     title?: string;
     body?: string | null;
     head?: { sha?: string };
     base?: { sha?: string };
     user?: { login?: string };
-  }>(env, who, `/pulls/${who.pr}`);
+  };
   return {
     title: p.title ?? "",
     body: p.body ?? "",
@@ -184,24 +175,6 @@ async function readPull(env: Env, who: ReviewCaller): Promise<Pull> {
     base: p.base?.sha ?? "",
     author: p.user?.login ?? "",
   };
-}
-
-interface PullFile extends ChangedFile {
-  patch?: string;
-}
-
-async function readFiles(env: Env, who: ReviewCaller): Promise<PullFile[]> {
-  const files: PullFile[] = [];
-  for (let page = 1; files.length < MAX_FILES; page++) {
-    const batch = await ghJson<PullFile[]>(
-      env,
-      who,
-      `/pulls/${who.pr}/files?per_page=100&page=${page}`,
-    );
-    files.push(...batch);
-    if (batch.length < 100) break;
-  }
-  return files.slice(0, MAX_FILES);
 }
 
 // CLAUDE.md as it stands at the base. Missing is not an error: not every repository has one.
@@ -218,40 +191,12 @@ async function readRules(env: Env, who: ReviewCaller, base: string): Promise<str
   return resp.ok ? (await resp.text()).slice(0, MAX_CONTEXT_CHARS) : "";
 }
 
-// The Capsid job the description names, when it is a job of a namespace this repository is
-// mapped to. A job of another namespace is not this pull request's to be judged against.
-async function readNamedJob(
-  env: Env,
-  who: ReviewCaller,
-  body: string,
-): Promise<{ id: string; text: string } | null> {
-  const id = /\bjob_[0-9a-f]{12}\b/.exec(body)?.[0];
-  if (!id) return null;
-  const job = await readJob(env.DB, id);
-  if (!job) return null;
-  const row = await env.DB.prepare("SELECT repos FROM namespaces WHERE namespace = ?1")
-    .bind(job.namespace)
-    .first<{ repos: string }>();
-  const full = `${who.owner}/${who.repo}`.toLowerCase();
-  let mapped = false;
-  try {
-    mapped = (JSON.parse(row?.repos ?? "[]") as Array<{ repo?: string }>).some(
-      (r) => r.repo?.toLowerCase() === full,
-    );
-  } catch {
-    mapped = false;
-  }
-  return mapped
-    ? { id, text: `${job.title}\n\n${splitSignedTask(job.body).body}`.slice(0, MAX_CONTEXT_CHARS) }
-    : null;
-}
-
 // The diff as the model reads it: each file's patch under its name, lockfiles left out, cut at the
 // cap with a line that says so.
-function diffText(files: readonly PullFile[]): string {
+function diffText(files: readonly PrFileRow[]): string {
   let out = "";
   for (const f of files) {
-    if (pathClassOf(f.filename) === "deps-other" && !/package\.json$/i.test(f.filename)) {
+    if (LOCKFILE.test(f.filename)) {
       out += `--- ${f.filename} (${f.status ?? "modified"}; a lockfile, not shown)\n`;
       continue;
     }
@@ -268,8 +213,8 @@ function diffText(files: readonly PullFile[]): string {
 const SYSTEM = [
   "You review one pull request for a small network of web apps. You did not write it. CI already ran the tests and type checks, so do not repeat what they catch.",
   "Look for what passes and is still wrong:",
-  "- misread job: the change does something other than what the job or the description asks.",
-  "- skipped requirement: something the job, the description or the repository's rules require is missing.",
+  "- misread description: the change does something other than what the description asks.",
+  "- skipped requirement: something the description or the repository's rules require is missing.",
   "- weak test: a test that would pass even if the change were wrong, or a behavior change with no test where the rules ask for one.",
   "- bug: code that will misbehave on a real input.",
   "- security: a secret, an injection, a missing check on who may do something, or untrusted input that is trusted.",
@@ -279,17 +224,9 @@ const SYSTEM = [
   UNTRUSTED_DATA_RULE,
 ].join("\n");
 
-function prompt(
-  pull: Pull,
-  rules: string,
-  job: { id: string; text: string } | null,
-  diff: string,
-): string {
+function prompt(pull: Pull, rules: string, diff: string): string {
   return [
     `The pull request's title and description:\n${untrusted("pull-request", `${pull.title}\n\n${pull.body}`.slice(0, MAX_CONTEXT_CHARS))}`,
-    job
-      ? `The job it names, ${job.id}:\n${untrusted("job", job.text)}`
-      : "The description names no Capsid job, so judge the change against the description and the rules alone.",
     rules
       ? `The repository's rules (CLAUDE.md at the base):\n${untrusted("rules", rules)}`
       : "The repository has no CLAUDE.md.",
@@ -312,6 +249,14 @@ async function record(
   }).run();
 }
 
+export const reviewKey = (who: ReviewCaller, head: string): string =>
+  `review:${who.owner}/${who.repo}:${who.pr}:${head}`.toLowerCase();
+
+/** An error and a BLOCK are not kept, so a re-run of the same commit asks again. */
+export function keepReview(r: ReviewResult): boolean {
+  return r.status !== "error" && !(r.status === "reviewed" && r.verdict === "BLOCK");
+}
+
 export async function handleReviewRun(request: Request, env: Env): Promise<Response> {
   const who = await caller(request);
   if (who instanceof Response) return who;
@@ -322,11 +267,10 @@ export async function handleReviewRun(request: Request, env: Env): Promise<Respo
   } catch (err) {
     return textResponse(`could not read ${full}#${who.pr}: ${errorMessage(err)}`, 502);
   }
-  // A review is kept per pull request; an error is not kept, so the next push or a re-run asks again.
   const result = await kvCached(
     env.APP_KV,
-    `review:${full.toLowerCase()}:${who.pr}`,
-    { ttl: CACHE_TTL_S, keep: (r) => r.status !== "error" },
+    reviewKey(who, pull.head),
+    { ttl: CACHE_TTL_S, keep: keepReview },
     () => reviewPull(env, who, pull, full),
   );
   return Response.json(result);
@@ -344,23 +288,21 @@ async function reviewPull(
     result = { status: "skipped", reasons: ["a Renovate pull request"], head_sha: pull.head };
   } else {
     try {
-      const files = await readFiles(env, who);
+      const { rows: files, problem } = await readPrFiles(env, who.owner, who.repo, who.pr);
+      if (problem) throw new Error(`the changed files were not read whole: ${problem}`);
       const scope = reviewScope(files);
       if (!scope.review) {
         result = { status: "skipped", reasons: scope.reasons, head_sha: pull.head };
       } else if (!env.AI) {
         result = { status: "error", error: "this Worker has no AI binding", head_sha: pull.head };
       } else {
-        const [rules, job] = await Promise.all([
-          readRules(env, who, pull.base),
-          readNamedJob(env, who, pull.body),
-        ]);
+        const rules = await readRules(env, who, pull.base);
         const answer = await env.AI.run(
           REVIEW_MODEL,
           {
             messages: [
               { role: "system", content: SYSTEM },
-              { role: "user", content: prompt(pull, rules, job, diffText(files)) },
+              { role: "user", content: prompt(pull, rules, diffText(files)) },
             ],
             tools: [REPORT_TOOL],
             tool_choice: "required",
@@ -383,7 +325,7 @@ async function reviewPull(
               head_sha: pull.head,
             };
         const usage = (answer as { usage?: unknown } | null)?.usage;
-        extra = { job_id: job?.id ?? null, why: scope.reasons, usage: usage ?? null };
+        extra = { why: scope.reasons, usage: usage ?? null };
       }
     } catch (err) {
       result = {

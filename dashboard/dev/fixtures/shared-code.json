@@ -1,0 +1,107 @@
+{
+  "generated": "2026-10-01T11:40:00.000Z",
+  "configured": true,
+  "error": null,
+  "apps_read": 7,
+  "apps_failed": [
+    { "namespace": "sample-h", "error": "its file tree could not be read (missing, or too large)" }
+  ],
+  "packages": [
+    {
+      "name": "sample-kit",
+      "repo": "example-org/sample-kit",
+      "registry": "npm",
+      "latest": "v0.5.0",
+      "tags_error": null,
+      "version": "0.5.0",
+      "untagged": false,
+      "private": false,
+      "npm_latest": "0.5.0",
+      "npm_note": null,
+      "manifest_error": null,
+      "users": [
+        {
+          "namespace": "sample",
+          "name": "Sample A",
+          "system": "sample",
+          "repo": "example-org/sample",
+          "where": "dashboard/package.json",
+          "pinned": "v0.5.0",
+          "behind": 0,
+          "via_old_name": false
+        },
+        {
+          "namespace": "sample-b",
+          "name": "Sample B",
+          "system": "sample-b",
+          "repo": "example-org/sample-b",
+          "where": "package.json",
+          "pinned": "v0.3.0",
+          "behind": 2,
+          "via_old_name": false
+        },
+        {
+          "namespace": "sample-c",
+          "name": "Sample C",
+          "system": "sample-c",
+          "repo": "example-org/sample-c",
+          "where": "package.json",
+          "pinned": "v0.5.0",
+          "behind": 0,
+          "via_old_name": true
+        }
+      ],
+      "behind": 1,
+      "local_copies": [
+        { "namespace": "sample-b", "path": "packages/sample-kit", "present": true },
+        { "namespace": "sample-c", "path": "src/kit", "present": false }
+      ],
+      "local_left": 1
+    },
+    {
+      "name": "sample-devkit",
+      "repo": "example-org/sample-devkit",
+      "registry": "git",
+      "latest": "v1.2.0",
+      "tags_error": null,
+      "version": "1.3.0",
+      "untagged": true,
+      "private": true,
+      "npm_latest": null,
+      "npm_note": null,
+      "manifest_error": null,
+      "users": [
+        {
+          "namespace": "sample",
+          "name": "Sample A",
+          "system": "sample",
+          "repo": "example-org/sample",
+          "where": "renovate",
+          "pinned": null,
+          "behind": null,
+          "via_old_name": false
+        }
+      ],
+      "behind": 0,
+      "local_copies": [],
+      "local_left": 0
+    },
+    {
+      "name": "sample-dump",
+      "repo": "example-org/sample-dump",
+      "registry": "npm",
+      "latest": null,
+      "tags_error": "GitHub answered 404 for example-org/sample-dump's tags",
+      "version": null,
+      "untagged": false,
+      "private": false,
+      "npm_latest": null,
+      "npm_note": null,
+      "manifest_error": "GitHub answered 404 for example-org/sample-dump's package.json",
+      "users": [],
+      "behind": 0,
+      "local_copies": [],
+      "local_left": 0
+    }
+  ]
+}

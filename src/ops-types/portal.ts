@@ -4,40 +4,26 @@ import type { OpsFeed } from "./feed";
 // POSTs with X-Capsid-CSRF. A refusal is text/plain: 400 refused or invalid, 403 CSRF or
 // cross-site, 410 token expired, 413 body too large.
 
-export type PortalAction =
-  | "overnight"
-  | "resume_job"
-  | "release_job"
-  | "fail_job"
-  | "close_shipped"
-  | "supersede_job"
-  | "park_job"
-  | "unpark_job"
-  | "pr_close"
-  | "approve_pr"
-  | "revoke_agent"
-  | "site_add"
-  | "site_edit"
-  | "site_remove"
-  | "reset_breaker"
-  | "package_add"
-  | "package_edit"
-  | "package_remove"
-  | "site_repair"
-  | "site_backup"
-  | "run_job"
-  | "sign_policy_change"
-  | "sign_policy_from_repo"
-  | "unit_resume"
-  | "automerge_resume"
-  | "namespace_add"
-  | "namespace_edit"
-  | "namespace_remove"
-  | "activate_agent"
-  | "site_key_rotate";
+export const PORTAL_ACTIONS = [
+  "pr_close",
+  "revoke_agent",
+  "activate_agent",
+  "site_add",
+  "site_edit",
+  "site_remove",
+  "package_add",
+  "package_edit",
+  "package_remove",
+  "site_repair",
+  "site_backup",
+  "run_job",
+  "namespace_add",
+  "namespace_edit",
+  "site_key_rotate",
+] as const;
+export type PortalAction = (typeof PORTAL_ACTIONS)[number];
 
-// Params are by action; most writes need a reason, and undo: "true" marks the reverse of a change
-// just made (click row portal-undo-<action>).
+// Params are by action.
 export interface PortalActionRequest {
   action: PortalAction;
   params: Record<string, string>;
@@ -61,16 +47,8 @@ export interface PortalPerformed {
 
 export interface PortalNamespace {
   namespace: string;
-  breaker: {
-    open: boolean;
-    failed: number;
-    threshold: number;
-    since: string;
-    reset_at: string | null;
-  };
   // Null means no truth report was ever run, which is not an integrity of zero.
   latest_report: { integrity: number | null; generated: string } | null;
-  jobs: { queued: number; claimed: number; blocked: number; done_today: number };
   repos: Array<{ repo: string; label: string }>;
 }
 
@@ -79,7 +57,7 @@ export interface PortalNamespaces {
   namespaces: PortalNamespace[];
 }
 
-export interface PortalActivityRow {
+interface PortalActivityRow {
   id: number;
   at: string;
   actor: string | null;
@@ -87,7 +65,6 @@ export interface PortalActivityRow {
   action: string | null;
   namespace: string | null;
   path: string | null;
-  target: "job" | "document" | null;
   detail: AuditDetail;
 }
 

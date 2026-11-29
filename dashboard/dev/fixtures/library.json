@@ -1,0 +1,94 @@
+{
+  "kind": "shelves",
+  "generated": "2026-10-01T12:00:00.000Z",
+  "shelves": {
+    "decisions": [
+      {
+        "namespace": "sample",
+        "path": "decisions.md",
+        "title": "Sample decisions log",
+        "type": "decision",
+        "status": "published",
+        "updated_at": "2026-09-29T12:00:00.000Z"
+      }
+    ],
+    "rulings": [
+      {
+        "namespace": "sample",
+        "path": "rulings/quokka-layout.md",
+        "title": "The quokka layout",
+        "type": "note",
+        "status": "published",
+        "updated_at": "2026-09-28T12:00:00.000Z"
+      }
+    ],
+    "research": [
+      {
+        "namespace": "sample-b",
+        "path": "research/layouts.md",
+        "title": "Layouts compared",
+        "type": "reference",
+        "status": "published",
+        "updated_at": "2026-09-14T12:00:00.000Z"
+      }
+    ]
+  },
+  "truncated": false,
+  "handoffs": [
+    {
+      "namespace": "sample",
+      "path": "handoff/portal-layout.md",
+      "title": "Portal layout pass",
+      "type": "episodic",
+      "status": "published",
+      "updated_at": "2026-10-01 10:00:00",
+      "open": true
+    },
+    {
+      "namespace": "sample-b",
+      "path": "handoff/search-index.md",
+      "title": "Search index rebuild",
+      "type": "episodic",
+      "status": "published",
+      "updated_at": "2026-09-30 16:00:00",
+      "open": true
+    },
+    {
+      "namespace": "sample",
+      "path": "handoff/feed-cache.md",
+      "title": "Feed cache",
+      "type": "episodic",
+      "status": "published",
+      "updated_at": "2026-09-30 06:00:00",
+      "open": true
+    },
+    {
+      "namespace": "sample-c",
+      "path": "handoff/backup-drill.md",
+      "title": "Quarterly backup drill",
+      "type": "episodic",
+      "status": "published",
+      "updated_at": "2026-09-29 10:00:00",
+      "open": true
+    },
+    {
+      "namespace": "sample-d",
+      "path": "handoff/notes.md",
+      "title": "Notes on the type scale",
+      "type": "episodic",
+      "status": "published",
+      "updated_at": "2026-09-28 09:00:00",
+      "open": true
+    },
+    {
+      "namespace": "sample-b",
+      "path": "handoff/old-theme.md",
+      "title": "Old theme cleanup",
+      "type": "episodic",
+      "status": "published",
+      "updated_at": "2026-09-11 12:00:00",
+      "open": false
+    }
+  ],
+  "handoffs_truncated": false
+}

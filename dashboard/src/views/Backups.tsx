@@ -1,25 +1,99 @@
 import { Alert, Banner } from "capsomer/react/banner";
-import { trendChart } from "./charts";
-import { Fragment, Suspense } from "react";
+import { boardChart, trendChart } from "./charts";
+import { Fragment } from "react";
 import { useApp } from "../app/ctx";
-import { ago } from "../lib/format";
+import { HOUR, ago } from "../lib/format";
 import { formatBytes } from "capsomer/behavior/format";
 import { parse } from "capsomer/behavior/time";
-import { OFFACCOUNT_LATE, OFFACCOUNT_STALE, offaccountState } from "../lib/derive";
+import { copyVerdict } from "../lib/derive";
+import { Meter } from "capsomer/react/meter";
 import { storeUse } from "../lib/store";
 import { Status } from "capsomer/react/status";
 import { Time } from "capsomer/react/time";
 import { Panel } from "capsomer/react/panel";
 import { ReadAgain } from "capsomer/react/read-state";
 import { NoSnapshot } from "./shared";
+import { ChartSlot } from "../ui/ChartSlot";
 import { Spinner } from "capsomer/react/skeleton";
-import { fetchBackups } from "../lib/api";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
-import type { SiteBackupRow } from "../types";
+import type { PortalBackups, SiteBackupRow } from "../types";
 import "capsomer/summary-list.css";
 import "capsomer/detail-panel.css";
 
 const BackupSlots = trendChart("BackupSlots");
+const readBackups = () => get<PortalBackups>("/backups");
+const BackupRuns = boardChart("BackupRuns");
+
+// The ages against the Worker's windows: late from `late` hours (when it has one), stale from `stale`.
+function AgeMeters({
+  title,
+  rows,
+  late,
+  stale,
+}: {
+  title: string;
+  rows: Array<{ site: string; hours: number | null }>;
+  late?: number;
+  stale: number;
+}) {
+  const missing = rows.filter((r) => r.hours === null).map((r) => r.site);
+  const max = late ? stale : 2 * stale;
+  return (
+    <Panel flush title={title}>
+      <div className="body cap-stack" data-gap="3">
+        <ul className="age-meters">
+          {rows.map((r) =>
+            r.hours === null ? null : (
+              <Meter
+                key={r.site}
+                as="li"
+                size="sm"
+                label={r.site}
+                value={Math.min(r.hours, max)}
+                max={max}
+                threshold={late ?? stale}
+                warnAt={(late ?? stale) / max}
+                critAt={stale / max}
+                words={{ warn: `Late, past ${late} h`, crit: `Past the ${stale} h window` }}
+                valueText={`${r.hours.toFixed(1)} hours; stale after ${stale}.`}
+                display={`${r.hours.toFixed(r.hours < 10 ? 1 : 0)} h`}
+              />
+            ),
+          )}
+        </ul>
+        <p className="cap-text" data-tone="dim">
+          Tick: {late ? `late at ${late} h; stale at ${stale} h.` : `stale at ${stale} h.`}
+          {missing.length > 0 && ` None reported for ${missing.join(", ")}.`}
+        </p>
+      </div>
+    </Panel>
+  );
+}
+
+function BackupAges() {
+  const { now } = useApp();
+  const b = useAnswer(["backups"], readBackups).data;
+  if (!b) return null;
+  const since = (at: string | null | undefined) =>
+    at ? Math.max(0, (now - parse(at)) / HOUR) : null;
+  const sites = [{ site: "capsid", ...b.capsid, namespace: "capsid" }, ...b.sites];
+  return (
+    <div className="cap-panes" data-even data-gap="5">
+      <AgeMeters
+        title="Backup age"
+        rows={sites.map((s) => ({ site: s.namespace, hours: s.status?.age_hours ?? null }))}
+        stale={b.windows.dump_stale}
+      />
+      <AgeMeters
+        title="Amazon copy age"
+        rows={sites.map((s) => ({ site: s.namespace, hours: since(s.amazon?.newest) }))}
+        late={b.windows.copy_late}
+        stale={b.windows.copy_stale}
+      />
+    </div>
+  );
+}
 
 export function Backups() {
   const { feed, now } = useApp();
@@ -33,9 +107,15 @@ export function Backups() {
   }
   const h = snap.health;
   const o = snap.offaccount;
-  const os = o ? offaccountState(o, now) : null;
+  const copy = copyVerdict(feed);
   return (
     <div className="cap-stack">
+      <BackupAges />
+      {feed.scheduled.tasks && (
+        <ChartSlot>
+          <BackupRuns tasks={feed.scheduled.tasks} />
+        </ChartSlot>
+      )}
       <div className="cap-panes" data-even data-gap="5">
         <Panel flush title="Primary: Capsid D1">
           <div className="body cap-stack" data-gap="4">
@@ -115,17 +195,15 @@ export function Backups() {
         </Panel>
         <Panel flush title="Off-account: Amazon S3">
           <div className="body cap-stack" data-gap="4">
-            {!o || !os ? (
+            {!o ? (
               <Alert tone="neutral">
                 <Status tone="nodata">No data</Status> The Amazon copy's report was not read on the
                 last pass.
               </Alert>
             ) : (
               <>
-                {(os.bad || os.warn) && (
-                  <Alert tone={os.bad ? "crit" : "warn"}>
-                    <b>{os.headline}.</b> {os.detail}.
-                  </Alert>
+                {copy.found.length > 0 && (
+                  <Alert tone={copy.tone === "crit" ? "crit" : "warn"}>{copy.said}.</Alert>
                 )}
                 <dl className="cap-detail-record">
                   {o.sites.map((s) => (
@@ -135,11 +213,7 @@ export function Backups() {
                         {s.newest ? (
                           <>
                             {ago(parse(s.newest), now)} <Time at={s.newest} format="exact" />{" "}
-                            {now - parse(s.newest) >= OFFACCOUNT_STALE ? (
-                              <Status tone="crit">stale</Status>
-                            ) : now - parse(s.newest) >= OFFACCOUNT_LATE ? (
-                              <Status tone="warn">late</Status>
-                            ) : null}
+                            <CopyState finding={copy.site(s.site)} />
                           </>
                         ) : (
                           <Status tone="crit">No copy</Status>
@@ -172,16 +246,16 @@ export function Backups() {
         </Panel>
       </div>
       <SiteBackups />
-      <Suspense fallback={null}>
+      <ChartSlot>
         <BackupSlots />
-      </Suspense>
+      </ChartSlot>
     </div>
   );
 }
 
 function SiteBackups() {
   const { now, confirm } = useApp();
-  const load = useAnswer(["backups"], fetchBackups);
+  const load = useAnswer(["backups"], readBackups);
   const data = load.data;
   const backUp = (namespace?: string) =>
     confirm({
@@ -251,6 +325,16 @@ function SiteBackups() {
         )}
       </div>
     </Panel>
+  );
+}
+
+// offaccount-stale-<site> or offaccount-late-<site>; a site with no copy says so in its row already.
+function CopyState({ finding }: { finding: { fingerprint: string; class: string } | undefined }) {
+  if (!finding) return null;
+  return (
+    <Status tone={finding.class === "alert" ? "crit" : "warn"}>
+      {finding.fingerprint.split("-")[1]}
+    </Status>
   );
 }
 

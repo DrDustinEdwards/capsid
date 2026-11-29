@@ -1,26 +1,16 @@
 import { mapLimit } from "./map-limit";
-import { attempt, READ_CONCURRENCY, type Pass } from "./watcher-gather-base";
-import { gatherPlatform } from "./watcher-gather-platform";
+import { attempt, gatherPlatform, READ_CONCURRENCY, type Pass } from "./watcher-gather-platform";
 import { readActionHours, anomalyFindings } from "./anomaly";
 import { registrableDomain, readExpiries, expiryFindings } from "./domain-expiry";
 import { readTlsExpiry, TLS_EXPIRY_KEY } from "./tls-expiry";
 import type { Env } from "./env";
-import { readLiveConfig, liveChecks, defaultBranchHead } from "./live-checks";
+import { readLiveConfig, liveChecks } from "./live-checks";
+import { defaultBranchHead } from "./github/client";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
-import { checkManualSteps, liveStepReaders } from "./manual-steps";
 import { readServerErrors } from "./site-traffic";
-import {
-  cloudflareCredentials,
-  readWebAnalyticsSites,
-  readCloudflare,
-  readSecretNames,
-  readAccessAppNames,
-} from "./ops-cloudflare";
-import { readPackage, npmVersions } from "./ops-packages";
-import { readPackageConfig } from "./ops-package-config";
+import { cloudflareCredentials, readWebAnalyticsSites, readCloudflare } from "./ops-cloudflare";
 import { readSiteConfig, type OpsSite, sitesFrom, siteMapDrift } from "./ops-sites";
 import { probeSite, readSnapshot } from "./ops-snapshot";
-import { secretPresence, storeSecrets } from "./secret-presence";
 import { watchSites } from "./site-watch";
 import { readRepoMap } from "./unmapped-repos";
 import { type Gathered, type Observed, WATCHER_ACTOR } from "./watcher";
@@ -103,10 +93,8 @@ export async function gatherFindings(
         return mapLimit(sites, READ_CONCURRENCY, (site) => probeSite(site, fetchImpl, now, health));
       })
     : null;
-  // The previous pass's rings, for "down on two probes in a row". A snapshot that is
-  // absent or unreadable (readSnapshot logs it) has no previous probe to compare; a
-  // KV read that throws means the check cannot judge, so it does not count as run and
-  // an open site-down job is not cleared on no evidence.
+  // The previous pass's rings, for "down on two probes in a row". A KV read that throws leaves the
+  // check un-run, so an open site-down finding is not cleared on no evidence.
   const prev = await attempt("previous snapshot", async () => ({
     snapshot: await readSnapshot(env),
   }));
@@ -118,10 +106,7 @@ export async function gatherFindings(
     }
   }
 
-  // The live checks (src/live-checks.ts): what capsid/policy/live-checks.md says to
-  // look at, read through the probes this pass just made. No document, no check. A site
-  // that could not be read this pass leaves the check un-run, so an open finding is not
-  // cleared on no evidence.
+  // The live checks, read through this pass's probes. A site not read leaves the check un-run.
   if (sites && probes) {
     const live = await attempt("live checks", async () => {
       const config = await readLiveConfig(env.DB);
@@ -149,8 +134,7 @@ export async function gatherFindings(
   }
 
   // Every site's health route, and for the sites that opted into Capsid calling their operator API,
-  // the repair each failing health check maps to and the weekly tools (src/site-watch.ts); then the
-  // red and green mail.
+  // the repair each failing health check maps to and the weekly tools (src/site-watch.ts).
   if (config && config.some((c) => c.origin && (c.operator || c.health_path))) {
     const repairs = await attempt("site repairs", () =>
       watchSites(env, config, WATCHER_ACTOR, fetchImpl, now),
@@ -170,9 +154,8 @@ export async function gatherFindings(
     ran.add("site repairs");
   }
 
-  // Cloudflare's view of each site: deploys, and hourly errors and CPU time (src/ops-cloudflare.ts).
-  // With no token nothing is fetched, each site says why, and the check is not run.
-  // With no site configured there is nothing to read, and nothing is fetched.
+  // Cloudflare's view of each site: deploys, hourly errors and CPU time. With no token each site
+  // says why and the check is not run.
   if (sites && sites.length > 0) {
     const cf = await attempt("cloudflare", () => readCloudflare(env, sites, fetchImpl, now));
     if (cf) {
@@ -200,57 +183,7 @@ export async function gatherFindings(
     }
   }
 
-  // The secret names of each opted-in site's Worker (src/secret-presence.ts), for the
-  // Portal's convergence view: names only, set or not, read here because no Portal request
-  // calls Cloudflare. Each site's read stands alone and stores its own reason on failure.
-  const secretSites = (config ?? []).filter(
-    (site) =>
-      site.origin &&
-      site.operator &&
-      site.operator.secrets.length > 0 &&
-      site.platform === "cloudflare",
-  );
-  await mapLimit(secretSites, READ_CONCURRENCY, async (site) => {
-    if (!site.operator) return;
-    const read_at = now.toISOString();
-    const expected = site.operator.secrets;
-    const cfState = observed.cloudflare?.[site.namespace];
-    const script = site.script ?? (cfState?.state === "ok" ? cfState.script : null);
-    const credentials = cloudflareCredentials(env);
-    const stored = !credentials.ok
-      ? { state: "error" as const, script, rows: [], reason: credentials.reason, read_at }
-      : !script
-        ? {
-            state: "error" as const,
-            script: null,
-            rows: [],
-            reason:
-              "the Worker script is not known: name it on the site's row, or let the Cloudflare read resolve it",
-            read_at,
-          }
-        : await readSecretNames(fetchImpl, credentials.token, credentials.account, script).then(
-            (names) => ({
-              state: "ok" as const,
-              script,
-              rows: secretPresence(expected, names),
-              reason: null,
-              read_at,
-            }),
-            (err: unknown) => ({
-              state: "error" as const,
-              script,
-              rows: [],
-              reason: errorMessage(err).slice(0, 300),
-              read_at,
-            }),
-          );
-    await attempt(`secret names ${site.namespace}`, () =>
-      storeSecrets(env, site.namespace, stored),
-    );
-  });
-
-  // Agents acting out of their usual pattern, from audit_log (src/anomaly.ts, OWASP item
-  // 6). A finding only, never a suspension.
+  // Agents acting out of their usual pattern, from audit_log: a finding only, never a suspension.
   const actionHours = await attempt("agent anomalies", () =>
     readActionHours(env.DB, now, WATCHER_ACTOR),
   );
@@ -287,54 +220,24 @@ export async function gatherFindings(
         );
     }
     // Each Cloudflare-hosted site's TLS certificate (src/tls-expiry.ts): kept in KV for the
-    // push, which alerts at 21 and 3 days, and shown in the snapshot. No finding. A host that could not be read keeps
-    // its last stored date, so a failed read never drops an expiry the push still needs.
-    const tls = await attempt("tls", () => readTlsExpiry(env, config, fetchImpl, now));
-    if (tls) {
+    // push, which alerts at 21 and 3 days, and shown in the snapshot. No finding. A host that could
+    // not be read keeps its last stored date, so a failed read never drops an expiry the push needs.
+    const tls = await attempt("tls", async () => {
+      const read = await readTlsExpiry(env, config, fetchImpl, now);
       const stored =
-        ((await env.APP_KV.get(TLS_EXPIRY_KEY, "json")) as typeof tls | null)?.hosts ?? [];
-      const kept = stored.filter((h) => tls.failed.some((f) => f.host === h.host));
-      const merged = { ...tls, hosts: [...tls.hosts, ...kept] };
+        ((await env.APP_KV.get(TLS_EXPIRY_KEY, "json").catch(() => null)) as typeof read | null)
+          ?.hosts ?? [];
+      const kept = stored.filter((h) => read.failed.some((f) => f.host === h.host));
+      const merged = { ...read, hosts: [...read.hosts, ...kept] };
       await env.APP_KV.put(TLS_EXPIRY_KEY, JSON.stringify(merged));
-      observed.expiry = { domains: null, ...observed.expiry, tls: merged };
+      return merged;
+    });
+    if (tls) {
+      observed.expiry = { domains: null, ...observed.expiry, tls };
       for (const f of tls.failed)
         logEvent("WATCHER_TLS_UNREAD", { message: `${f.host}: ${f.error}` }, { level: "warn" });
     }
   }
-
-  // The configured packages, for the Portal's Packages view (src/ops-packages.ts).
-  // Read, never judged: no finding comes from a package. With none configured nothing
-  // is fetched; each package's sources fail on their own inside readPackage.
-  const packageConfig = await attempt("package config", () => readPackageConfig(env.DB));
-  if (packageConfig) {
-    const read = await attempt("packages", async () => {
-      return mapLimit(packageConfig, READ_CONCURRENCY, (cfg) =>
-        readPackage(env, cfg, fetchImpl, now),
-      );
-    });
-    if (read) observed.packages = read;
-  }
-
-  // The manual steps blocked jobs name with a "check:" line (src/manual-steps.ts): after
-  // the secret names above, so a secret set since the last pass is seen on this one. Read,
-  // never judged: no finding comes from a step, and the counts go to stale:steps for the
-  // inbox and the stale view.
-  const steps = await attempt("manual steps", () =>
-    checkManualSteps(
-      env,
-      now,
-      liveStepReaders(env, {
-        npmVersions: (name) => npmVersions(fetchImpl, name),
-        accessAppNames: async () => {
-          const credentials = cloudflareCredentials(env);
-          if (!credentials.ok) throw new Error(credentials.reason);
-          return readAccessAppNames(fetchImpl, credentials.token, credentials.account);
-        },
-      }),
-    ),
-  );
-  if (steps && steps.seen.length > 0)
-    logEvent("WATCHER_STEPS_SEEN", { message: `WATCHER_STEPS_SEEN ${steps.note}` });
 
   return { findings: out, ran, observed };
 }

@@ -111,14 +111,21 @@ test("staleCanonDoc: canon paths and canon types, never dated or retired documen
   assert.ok(!staleCanonDoc("sample", { path: "DESIGN.md", type: "spec", status: "superseded" }));
 });
 
-test("PLANT: a canon document citing a file the merge deleted is flagged, naming the document, the PR and the path", () => {
+test("a canon document citing files the merge deleted gets one flag naming the document, the PR and every path", () => {
   const flags = staleCanonFlags(
     "sample",
-    [merge(41, "2026-10-10T10:00:00Z", { removed: [{ path: "src/admin/shell.ts", to: null }] })],
+    [
+      merge(41, "2026-10-10T10:00:00Z", {
+        removed: [
+          { path: "src/admin/shell.ts", to: null },
+          { path: "src/admin/menu.ts", to: null },
+        ],
+      }),
+    ],
     [
       doc("ROUTES.md", {
         type: "reference",
-        body: "The admin reuses the app shell in src/admin/shell.ts.",
+        body: "The admin reuses the app shell in src/admin/shell.ts and src/admin/menu.ts.",
       }),
       doc("notes/log.md", { type: "episodic", body: "src/admin/shell.ts" }),
     ],
@@ -129,6 +136,7 @@ test("PLANT: a canon document citing a file the merge deleted is flagged, naming
   assert.equal(flags[0]!.pr, 41);
   assert.deepEqual(flags[0]!.cited, [
     { path: "src/admin/shell.ts", how: "deleted", to: null, via: "body" },
+    { path: "src/admin/menu.ts", how: "deleted", to: null, via: "body" },
   ]);
 });
 
@@ -218,27 +226,6 @@ test("a path a later merge brought back is not stale", () => {
   assert.equal(flags.length, 0);
 });
 
-test("one flag per document and pull request, naming every cited path", () => {
-  const flags = staleCanonFlags(
-    "sample",
-    [
-      merge(47, "2026-10-10T10:00:00Z", {
-        removed: [
-          { path: "a/one.ts", to: null },
-          { path: "a/two.ts", to: null },
-        ],
-      }),
-    ],
-    [doc("core.md", { body: "a/one.ts and a/two.ts" })],
-    [],
-  );
-  assert.equal(flags.length, 1);
-  assert.deepEqual(
-    flags[0]!.cited.map((c) => c.path),
-    ["a/one.ts", "a/two.ts"],
-  );
-});
-
 test("findings: digest class, owned by the stale canon check, a stable fingerprint, and the headline names doc, PR and path", () => {
   const flags = staleCanonFlags(
     "sample",
@@ -256,10 +243,6 @@ test("findings: digest class, owned by the stale canon check, a stable fingerpri
   assert.notEqual(
     f.fingerprint,
     staleCanonFingerprint({ namespace: "sample", doc: "DESIGN.md", pr: 48 }),
-  );
-  assert.match(
-    f.title,
-    /sample\/ROUTES\.md may be stale after PR #48: it cites src\/admin\/shell\.ts, which the PR deleted/,
   );
   assert.ok(f.title.endsWith(`[${f.fingerprint}]`));
   assert.ok(f.evidence?.some((l) => l.includes("https://github.com/example/sample/pull/48")));

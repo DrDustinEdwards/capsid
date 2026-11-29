@@ -1,0 +1,19 @@
+{
+  "kind": "document",
+  "generated": "2026-10-01T12:00:00.000Z",
+  "doc": {
+    "namespace": "sample",
+    "path": "decisions.md",
+    "title": "Sample decisions log",
+    "type": "decision",
+    "status": "published",
+    "updated_at": "2026-09-29T12:00:00.000Z",
+    "body": "# Sample decisions log\n\n- **Quokka layout** (2026-10-09). The pages follow the quokka layout.\n- **Two themes** (2026-10-08). Every page is checked in light and dark.",
+    "tags": null,
+    "created_at": "2026-09-29T12:00:00.000Z"
+  },
+  "outgoing": [],
+  "incoming": [
+    { "type": "implements", "from_ns": "sample", "from_path": "rulings/quokka-layout.md" }
+  ]
+}

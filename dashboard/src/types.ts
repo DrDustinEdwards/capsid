@@ -1,15 +1,5 @@
 // Types only: the app never imports runtime code from the Worker.
 export type {
-  ClaimsAgreement,
-  ClaimsAgreementCounts,
-  ClaimsGroup,
-  ClaimsWaitRow,
-  JobClaimRow,
-  JobEvaluationRow,
-  PortalClaimsAggregate,
-  PortalClaimsJob,
-} from "../../src/ops-types/claims";
-export type {
   CompletenessArea,
   CompletenessCell,
   CompletenessStatus,
@@ -21,9 +11,7 @@ export type {
   InboxApp,
   InboxItem,
   OpsAgent,
-  OpsAwaitingSeat,
   OpsFeed,
-  OpsJob,
   OpsTask,
   OpsTaskRun,
 } from "../../src/ops-types/feed";
@@ -31,7 +19,6 @@ export type {
   PortalAction,
   PortalActionRequest,
   PortalActivity,
-  PortalActivityRow,
   PortalNamespace,
   PortalNamespaces,
   PortalPerformed,
@@ -42,26 +29,21 @@ export type {
   CiObservation,
   HourBucket,
   OpsPackageConfig,
-  PackageSnapshot,
   OpsSiteConfig,
   OpsSnapshot,
   PortalNotFound,
-  PortalPackageHistory,
   ProbeState,
   SiteCloudflare,
   SiteSnapshot,
 } from "../../src/ops-types/sites";
 export type {
   LibraryEntry,
+  LibraryHandoff,
   LibraryShelf,
   PortalLibrary,
   PortalTrends,
   TrendCiRepo,
-  PortalStale,
-  PortalMergeUnits,
   PortalPush,
-  PortalPlan,
-  PortalDigest,
   PortalMaintenance,
   PortalConvergence,
   PortalBackups,
@@ -70,9 +52,15 @@ export type {
   ConvergenceCheck,
   OpsMaintenanceItem,
   MaintenanceRule,
-  OpsStaleJob,
-  StaleRule,
 } from "../../src/ops-types/views";
+export type {
+  AgentDaily,
+  BoardHandoffRow,
+  FigureSet,
+  PortalBoard,
+  PortalFigures,
+  PortalPrs,
+} from "../../src/ops-types/board";
 export type {
   PortalSiteSearch,
   PortalSiteTraffic,
@@ -81,6 +69,5 @@ export type {
   SiteSource,
   SearchRow,
   TrafficWebVitals,
-  TrafficAiCrawlers,
   WebVital,
 } from "../../src/ops-types/site-page";

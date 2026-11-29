@@ -1,43 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  CI_LOG_BUDGET,
-  REPO_BATCH_MAX_FILES,
-  REPO_FILE_BUDGET,
-  ciStatus,
-  deleteBranch,
-  readRepoFiles,
-  repoHistory,
-  repoRefs,
-} from "../src/github.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { REPO_BATCH_MAX_FILES, REPO_FILE_BUDGET, readRepoFiles } from "../src/github/contents.ts";
+import { repoHistory } from "../src/github/history.ts";
+import { deleteBranch, repoRefs } from "../src/github/refs.ts";
+import { CI_LOG_BUDGET, ciStatus } from "../src/github/actions.ts";
+import { fileBody, repoEnv, withFetch } from "./fakes.ts";
 
 // Real handlers against a stubbed GitHub, because the refusals matter most: a tool that deletes the default
 // branch or bills a rerun it did not start is worse than a missing one.
 
 const ONE_REPO = [{ repo: "o/r", label: "primary" }];
 
-function makeEnv(repos: unknown[] | null = ONE_REPO) {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: () => ({
-          first: async () => (repos === null ? null : { repos: JSON.stringify(repos) }),
-        }),
-      }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
+const makeEnv = () => repoEnv({ ns: ONE_REPO });
 
-const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
-const fileBody = (content: string, sha = "s") => ({
-  type: "file",
-  encoding: "base64",
-  content: b64(content),
-  size: content.length,
-  sha,
-});
 const REPO_META = { body: { default_branch: "main" } };
 
 const BRANCHES = [
@@ -153,9 +128,14 @@ test("repo_history compare mode reports ahead/behind and changed files", async (
       },
     },
     async () => {
-      const out = (await repoHistory(makeEnv(), "ns", { base: "main", head: "topic" })) as {
+      const out = (await repoHistory(makeEnv(), "ns", {
+        base: "main",
+        head: "topic",
+        limit: 1,
+      })) as {
         mode: string;
         ahead_by: number;
+        commits: Array<{ sha: string }>;
         files: {
           count: number;
           entries: Array<{ path: string; additions: number; patch?: string }>;
@@ -163,6 +143,11 @@ test("repo_history compare mode reports ahead/behind and changed files", async (
       };
       assert.equal(out.mode, "compare");
       assert.equal(out.ahead_by, 2);
+      assert.deepEqual(
+        out.commits.map((c) => c.sha),
+        ["c2"],
+        "GitHub lists a range oldest first; the limit keeps the newest",
+      );
       assert.equal(out.files.count, 1);
       assert.equal(out.files.entries[0].path, "src/a.ts");
       assert.equal(out.files.entries[0].additions, 10);
@@ -605,15 +590,23 @@ test("read_repo_file batch returns each file's error INDEPENDENTLY", async () =>
       "GET /repos/o/r/contents/c.md": { body: fileBody("gamma") },
     },
     async () => {
-      const out = await readRepoFiles(makeEnv(), "ns", ["a.md", "gone.md", "c.md"]);
-      // One missing path must not fail the batch, or the caller has to bisect.
-      assert.equal(out.requested, 3);
+      const out = await readRepoFiles(makeEnv(), "ns", [
+        "a.md",
+        "gone.md",
+        "c.md",
+        "../escape.md",
+        "a//b.md",
+      ]);
+      // One missing or bad path must not fail the batch, or the caller has to bisect.
+      assert.equal(out.requested, 5);
       assert.equal(out.ok, 2);
-      assert.equal(out.failed, 1);
+      assert.equal(out.failed, 3);
       const byPath = new Map(out.files.map((f) => [f.path, f]));
       assert.equal((byPath.get("a.md") as { content?: string }).content, "alpha");
       assert.equal((byPath.get("c.md") as { content?: string }).content, "gamma");
       assert.match((byPath.get("gone.md") as { error?: string }).error ?? "", /404/);
+      assert.match((byPath.get("../escape.md") as { error?: string }).error ?? "", /\.\./);
+      assert.match((byPath.get("a//b.md") as { error?: string }).error ?? "", /empty segment/);
     },
   );
 });
@@ -624,23 +617,6 @@ test("read_repo_file batch refuses an empty or oversized paths array", async () 
     await assert.rejects(() => readRepoFiles(env, "ns", []), /paths was empty/);
     const tooMany = Array.from({ length: REPO_BATCH_MAX_FILES + 1 }, (_, i) => `f${i}.md`);
     await assert.rejects(() => readRepoFiles(env, "ns", tooMany), /exceeds the batch maximum/);
-  });
-});
-
-test("read_repo_file batch rejects a bad path per file without a network call", async () => {
-  await withFetch({ "GET /repos/o/r/contents/ok.md": { body: fileBody("fine") } }, async () => {
-    const out = await readRepoFiles(makeEnv(), "ns", ["ok.md", "../escape.md", "a//b.md"]);
-    assert.equal(out.ok, 1);
-    assert.equal(out.failed, 2);
-    const errs = out.files.filter((f) => "error" in f).map((f) => (f as { error: string }).error);
-    assert.ok(
-      errs.some((e) => /\.\./.test(e)),
-      `no dotdot refusal in ${JSON.stringify(errs)}`,
-    );
-    assert.ok(
-      errs.some((e) => /empty segment/.test(e)),
-      `no empty-segment refusal in ${JSON.stringify(errs)}`,
-    );
   });
 });
 

@@ -3,7 +3,7 @@ import { Empty } from "capsomer/react/empty";
 import { Spinner } from "capsomer/react/skeleton";
 import { Panel } from "capsomer/react/panel";
 import { useApp } from "../app/ctx";
-import { fetchSharedCode } from "../lib/api";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { ago } from "../lib/format";
 import { parse } from "capsomer/behavior/time";
@@ -13,7 +13,7 @@ import { KIND_STATUS } from "../lib/derive";
 
 export function SharedCode() {
   const { now } = useApp();
-  const load = useAnswer<SharedCodeView>(["shared-code"], fetchSharedCode);
+  const load = useAnswer(["shared-code"], () => get<SharedCodeView>("/shared-code"));
   const data = load.data;
   return (
     <div className="cap-stack">

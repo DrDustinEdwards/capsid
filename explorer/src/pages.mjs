@@ -28,7 +28,6 @@ import { toolPages } from "./tools.mjs";
 
 export const SITE = "https://dustinedwards.info";
 export const ORIGIN = "https://capsid.dustinedwards.info";
-// Public by design: served as /<key>.txt (build.mjs).
 export const INDEXNOW_KEY = "a2cbc5ceca2a712d80485582eb13b926";
 
 const RING_NAMES = { core: "Runs everything", shared: "Shared parts", used: "What people use" };
@@ -48,7 +47,7 @@ export const systemPath = (id) => `/s/${id}/`;
 /** @param {string} id */
 export const containersPath = (id) => `/s/${id}/containers/`;
 /** @param {string} id */
-export const sitePath = (id) => `${SITE}/systems/${id}`;
+const sitePath = (id) => `${SITE}/systems/${id}`;
 /** @param {string} id */
 export const flowPath = (id) => `/flows/${id}/`;
 /** @param {string} id @param {number} n */
@@ -56,7 +55,7 @@ export const stepPath = (id, n) => `/flows/${id}/${n}/`;
 /** @param {{ id: string, system: string }} c */
 export const partPath = (c) => `${containersPath(c.system)}#part-${c.id}`;
 
-export const NAV = [
+const NAV = [
   ["/", "Overview"],
   ["/systems/", "Systems"],
   ["/flows/", "Flows"],
@@ -68,7 +67,6 @@ export const NAV = [
 const NAMES = Object.fromEntries(NAV);
 const LISTS = ["/systems/", "/flows/", "/tools/", "/code/"];
 
-// The last, with no root, is none.
 const NAV_SECTIONS = [
   ...NAV.map(([href, heading]) => ({
     id: href,
@@ -79,12 +77,11 @@ const NAV_SECTIONS = [
   { id: "", heading: "", to: null, roots: [] },
 ];
 
-// A system's code page is under Code.
 /** @param {string} path */
 const navSection = (path) =>
   /^\/s\/[^/]+\/code\//.test(path) ? "/code/" : sectionOf(path, NAV_SECTIONS);
 
-export const CARD = {
+const CARD = {
   url: "/assets/og-card.png",
   width: 1200,
   height: 630,
@@ -171,7 +168,6 @@ ${footer(asOf)}
 `;
 }
 
-// explorer.js wires it.
 /** @param {string} here the current section @param {string} path */
 function header(here, path) {
   const current = NAV.find(([href]) => href === here || href === path)?.[1];
@@ -194,11 +190,9 @@ const SECTIONS = [...NAV, ["/search/", "Search"]].map(([href, label], i) => ({
 /** @param {string} href */
 export const sectionAt = (href) => SECTIONS.find((section) => section.href === href);
 
-// Search is a section of its own here.
 /** @param {string} path */
 const sectionFor = (path) => sectionAt(path === "/search/" ? path : navSection(path));
 
-// A plain head, so it never stacks a second dark slab under the letterhead; the site is named in the header, not here.
 /** @param {string} path */
 export function manualHead(path) {
   const section = sectionFor(path);
@@ -207,7 +201,7 @@ export function manualHead(path) {
 }
 
 /** @param {string} path @param {string} asOf */
-export function titleBlock(path, asOf) {
+function titleBlock(path, asOf) {
   const section = sectionFor(path);
   if (!section) return "";
   const cell = (/** @type {string} */ label, /** @type {string} */ value, bold = false) =>
@@ -218,7 +212,7 @@ export function titleBlock(path, asOf) {
 // A heading kept for screen readers alone keeps no number, nor does one inside a Capsomer component or one marked
 // plain (a flow's steps, swapped in place).
 /** @param {string} body @param {string} path */
-export function numbered(body, path) {
+function numbered(body, path) {
   const section = sectionFor(path);
   if (!section) return body;
   let n = 0;
@@ -254,7 +248,7 @@ export function pageHead(trail, here, title, lead) {
 }
 
 /** @param {number} total @param {number} n */
-export const rollBlocks = (total, n) =>
+const rollBlocks = (total, n) =>
   `<ol class="cap-roll" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<li data-state="${i + 1 < n ? "done" : i + 1 === n ? "now" : "ahead"}"></li>`).join("")}</ol>`;
 
 /** @param {Flow} f @param {string} no the flow's number, as 3.1 */
@@ -265,7 +259,7 @@ const patch = (f, no) =>
 export const readingBox = (value, label, href) =>
   `<div class="cap-form-boxes-box"><dt>${href ? `<a href="${href}">${escapeHtml(label)}</a>` : escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
 
-export const mapData = (/** @type {any} */ model) => modelMapData(model, systemPath);
+const mapData = (/** @type {any} */ model) => modelMapData(model, systemPath);
 
 /** @param {any} model @param {import("capsomer/behavior/system-map").SystemMapOptions} options */
 const familyMap = (model, options) =>
@@ -275,10 +269,6 @@ const familyMap = (model, options) =>
 /** @param {string} id @param {string} inner @param {string} label */
 export const scroller = (id, inner, label) =>
   `<div class="scroller" id="${id}" role="region" aria-label="${escapeHtml(label)}" tabindex="0">${inner}</div>`;
-
-/** @param {string} value @param {string} label @param {string} [href] */
-export const reading = (value, label, href) =>
-  `<div class="reading"><dt>${href ? `<a href="${href}">${escapeHtml(label)}</a>` : escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
 
 // The model writes each step as "Name: what happens"; one without a name is called by its number.
 /** @param {{ n: number, text: string }} st */
@@ -299,11 +289,9 @@ export const percent = (/** @type {number | null} */ rate) => {
     ? `${(Math.floor(rate * 1000) / 10).toFixed(1)}%`
     : `${whole}%`;
 };
-export const minutes = (/** @type {number | null} */ m) =>
-  m === null ? "not enough data yet" : m < 120 ? `${m} minutes` : `${Math.round(m / 60)} hours`;
 
 /** @param {any} model @param {string} id @param {string} asOf @param {any[]} [maps] its code maps, if it has any @param {any} [home] the system whose code pages hold its repo, when it shares one */
-export function systemPage(model, id, asOf, maps = [], home) {
+function systemPage(model, id, asOf, maps = [], home) {
   const s = model.systems.find((/** @type {any} */ x) => x.id === id);
   if (!s) throw new Error(`no system ${id}`);
   const parts = model.containers.filter((/** @type {any} */ c) => c.system === id);
@@ -375,12 +363,11 @@ ${maps.length ? riskiest(id, maps) : ""}`;
   });
 }
 
-// `external` containers (Agents, GitHub) are what it works with outside its boundary.
 /** @param {any[]} parts */
 const ownParts = (parts) => parts.filter((c) => c.kind !== "external");
 
 /** @param {any} model @param {string} id @param {string} asOf */
-export function containersPage(model, id, asOf) {
+function containersPage(model, id, asOf) {
   const s = model.systems.find((/** @type {any} */ x) => x.id === id);
   const parts = model.containers.filter((/** @type {any} */ c) => c.system === id);
   if (!s || parts.length === 0) throw new Error(`no containers page for ${id}`);
@@ -390,7 +377,6 @@ export function containersPage(model, id, asOf) {
   const wires = model.relationships.filter(
     (/** @type {any} */ r) => byId.has(r.from) && byId.has(r.to),
   );
-  // The lead and the description say the same, so a search result reads as the page does.
   const inside = `${own.length === 1 ? "its one part, what it runs on, and how it connects" : `its ${own.length} parts, what each runs on, and how they connect`}${outside.length ? `, plus ${outside.length === 1 ? "the one outside system" : `the ${outside.length} outside systems`} it works with` : ""}`;
   const body = `${pageHead(
     [
@@ -431,7 +417,7 @@ ${flowLinks(model, id)}`;
 }
 
 /** @param {any} model @param {Map<string, any[]>} bySystem @param {string} asOf */
-export function systemsPage(model, bySystem, asOf) {
+function systemsPage(model, bySystem, asOf) {
   const map = familyMap(model, {
     id: "family",
     label: "Every system, by what it is for",
@@ -579,7 +565,6 @@ const mapFlows = (flows) =>
     })),
   }));
 
-// The first touched on a tie.
 /** @param {any} model @param {Flow} f */
 function flowHome(model, f) {
   /** @type {Map<string, number>} */
@@ -630,9 +615,8 @@ ${stage ? `<div class="flow-stage" data-ui>${stage}</div>` : ""}
   });
 }
 
-// brief: the names alone, for the list of every flow.
 /** @param {Flow} f @param {boolean} [brief] */
-export const bands = (f, brief = false) =>
+const bands = (f, brief = false) =>
   `<ol class="bands${brief ? " bands-brief" : ""}">${f.steps
     .map((st) => {
       const w = stepWords(st);
@@ -642,7 +626,6 @@ export const bands = (f, brief = false) =>
     })
     .join("")}</ol>`;
 
-// Play steps it in place, with no change of address (src/explorer.js, player).
 /** @param {any} model @param {Flow[]} flows every flow the drawing can switch to @param {Flow} shown @param {string} id @param {boolean} [play] whether a Play button follows it (the tour steps it by scrolling instead) */
 export function flowStage(model, flows, shown, id, play = true) {
   const map = flowMap(model, shown, 1, id, 2);
@@ -653,7 +636,7 @@ export function flowStage(model, flows, shown, id, play = true) {
 }
 
 /** @param {any} model @param {string} asOf */
-export function flowsIndexPage(model, asOf) {
+function flowsIndexPage(model, asOf) {
   const flows = flowsOf(model);
   const body = `${pageHead([], "Flows", "What runs, step by step")}
 <ul class="flow-cards">${flows
@@ -699,7 +682,7 @@ ${rollBlocks(total, st.n)}
 }
 
 /** @param {any} model @param {Flow} f @param {number} n @param {string} asOf */
-export function stepPage(model, f, n, asOf) {
+function stepPage(model, f, n, asOf) {
   const st = f.steps[n - 1];
   if (!st) throw new Error(`flow ${f.id} has no step ${n}`);
   const total = f.steps.length;
@@ -713,7 +696,6 @@ export function stepPage(model, f, n, asOf) {
       ? `<a rel="next" href="${stepPath(f.id, n + 1)}" data-go="${n + 1}" class="cap-sign">Next<span class="cap-sr-only">: step ${n + 1}</span></a>`
       : "",
   ].join("");
-  // Play steps through on its own; the script shows it, since without script there is nothing to play.
   const play = `<button class="cap-btn" type="button" data-autoplay hidden>Play</button>`;
   const body = `${pageHead(
     [
@@ -735,7 +717,6 @@ export function stepPage(model, f, n, asOf) {
   return layout({
     title: `${f.name}, step ${n} of ${total}`,
     parent: [flowPath(f.id), f.name],
-    // A step's own sentence can be short for a search result; its place in the flow says the rest.
     description: `${st.text} Step ${n} of ${total} of ${f.name}.`,
     path: stepPath(f.id, n),
     body,
@@ -745,9 +726,8 @@ export function stepPage(model, f, n, asOf) {
 
 const STATEMENT_PATH = "/accessibility/";
 
-// Prelum's statement with this site's facts; no limitation of its own is open (devkit-a11y).
 /** @param {string} asOf */
-export function accessibilityPage(asOf) {
+function accessibilityPage(asOf) {
   const statement = accessibilityStatement({
     siteName: "The Capsid explorer",
     contact: {
@@ -768,7 +748,7 @@ export function accessibilityPage(asOf) {
 }
 
 /** @param {string} asOf */
-export function notFoundPage(asOf) {
+function notFoundPage(asOf) {
   return layout({
     title: "Not found",
     description: "No page here.",

@@ -1,9 +1,6 @@
 import { sendEmail } from "@dustinedwards/site-runtime/email";
 import type { Env } from "./env";
-import { AWAITING_SEAT_KEY, type AwaitingSeat } from "./auto-merge-tick";
-import { RETRY_CAP_REASON } from "./jobs-schema";
 import { PORTAL_HOST } from "./portal-host";
-import { readPaused } from "./merge-safety";
 import { auditStatement } from "./store-guards";
 import { digestProblem } from "./digest";
 import { pulseAlerts, readPulse } from "./site-pulse";
@@ -16,42 +13,24 @@ import {
   type PushSubscriptionKeys,
 } from "@dustinedwards/site-runtime/web-push";
 import { toSqlTime } from "@dustinedwards/site-runtime/time";
-import { HOUR_MS, DAY_MS, utcDay } from "./time";
+import { DAY_MS, utcDay } from "./time";
 
 const STATE_KEY = "push:state";
 const SENT_TTL_MS = 30 * DAY_MS;
-const TYPED_WAIT_MS = 2 * HOUR_MS;
-const QUESTION_AGE_MS = 4 * HOUR_MS;
-const QUESTION_PRIORITY = 70;
-// A rollback or a cap older than this when first seen is history, not an alert.
+// A rollback older than this when first seen is history, not an alert.
 const RECENT_MS = DAY_MS;
 const MAX_PER_TICK = 3;
 export const MAX_DEVICES = 10;
 export const PORTAL_URL = `https://${PORTAL_HOST}/`;
 
-// Where a tap lands: the item itself on the Portal, not its home page (the UX audit's M2).
-// A pull request's row on Needs you carries the anchor the dashboard builds
-// (dashboard/src/lib/pr-actions.ts, prAnchor); a job opens in its drawer on Jobs.
+// Where a tap lands: the item itself on the Portal, not its home page.
 const portalPath = (path: string) => `https://${PORTAL_HOST}${path}`;
-const prUrl = (repo: string, number: number) =>
-  portalPath(`/#pr-${repo.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${number}`);
-const jobUrl = (id: string) => portalPath(`/queue/job/${encodeURIComponent(id)}`);
 // A site's own page (/sites/<namespace>), at a tab when one is named.
 const siteUrl = (namespace: string, tab?: "deploys") =>
   portalPath(`/sites/${encodeURIComponent(namespace)}${tab ? `?tab=${tab}` : ""}`);
-const AUTO_MERGE_URL = portalPath("/prs#auto-merge");
 const SITES_URL = portalPath("/sites");
 
-type UrgentKind =
-  | "typed-pr"
-  | "rollback"
-  | "correction-cap"
-  | "question"
-  | "automerge-paused"
-  | "visual-pr"
-  | "site"
-  | "tls"
-  | "domain";
+type UrgentKind = "rollback" | "site" | "tls" | "domain";
 
 interface Urgent {
   key: string;
@@ -64,7 +43,6 @@ interface Urgent {
 }
 
 interface PushState {
-  typed_seen: Record<string, string>;
   sent: Record<string, string>;
 }
 
@@ -76,64 +54,20 @@ export interface PushPayload {
   tag: string;
 }
 
+// A corrupt state reads as empty: an alert may go twice, but alerts never stop.
 async function readState(env: Env): Promise<PushState> {
-  const raw = await env.APP_KV.get(STATE_KEY);
-  const parsed = raw ? (JSON.parse(raw) as Partial<PushState>) : {};
-  return { typed_seen: parsed.typed_seen ?? {}, sent: parsed.sent ?? {} };
+  const parsed = (await env.APP_KV.get(STATE_KEY, "json").catch(
+    () => null,
+  )) as Partial<PushState> | null;
+  return { sent: parsed?.sent ?? {} };
 }
 
-const hours = (ms: number) => `${Math.floor(ms / HOUR_MS)}h`;
-
-// The seven triggers, from what the tick, the watcher and the queue already keep. Reads only;
-// `typedSeen` is updated in place with the typed PRs seen now.
-async function gatherUrgent(
-  env: Env,
-  now: Date,
-  typedSeen: Record<string, string>,
-): Promise<Urgent[]> {
+// The triggers, from what the watcher already keeps. Reads only.
+async function gatherUrgent(env: Env, now: Date): Promise<Urgent[]> {
   const out: Urgent[] = [];
   const t = now.getTime();
 
-  // 1. Typed pull requests, from the awaiting-seat set the auto-merge tick writes.
-  const raw = await env.APP_KV.get(AWAITING_SEAT_KEY);
-  const awaiting = raw ? (JSON.parse(raw) as AwaitingSeat[]) : [];
-  const typedNow = new Set<string>();
-  for (const a of Array.isArray(awaiting) ? awaiting : []) {
-    if (a.class !== "typed") continue;
-    const id = `${a.repo}#${a.number}`;
-    typedNow.add(id);
-    const since = typedSeen[id] ?? now.toISOString();
-    typedSeen[id] = since;
-    const waited = t - Date.parse(since);
-    if (waited > TYPED_WAIT_MS) {
-      out.push({
-        key: `typed:${id}`,
-        kind: "typed-pr",
-        namespace: a.namespace,
-        title: "Typed approval waiting",
-        body: `${id}, class typed (money path), waiting ${hours(waited)}. Approve it by typing its number.`,
-        url: prUrl(a.repo, a.number),
-      });
-    }
-  }
-  for (const id of Object.keys(typedSeen)) if (!typedNow.has(id)) delete typedSeen[id];
-
-  // 6. Visual pull requests, from the same set, sent at once: a look is quick, and the
-  // key carries the head, so each new push asks again.
-  for (const a of Array.isArray(awaiting) ? awaiting : []) {
-    if (!a.visual) continue;
-    const id = `${a.repo}#${a.number}`;
-    out.push({
-      key: `visual:${id}:${a.head_sha ?? a.at}`,
-      kind: "visual-pr",
-      namespace: a.namespace,
-      title: "Visual change to look at",
-      body: `${id} changes what people see. Open it for its preview and screenshots, then approve it there.`,
-      url: prUrl(a.repo, a.number),
-    });
-  }
-
-  // 2. Rollbacks the watcher recorded.
+  // 1. Rollbacks the watcher recorded.
   const since = toSqlTime(t - RECENT_MS);
   const rolled = await env.DB.prepare(
     `SELECT repo, namespace, run_id, head_sha, outcome FROM deploy_outcomes
@@ -153,66 +87,11 @@ async function gatherUrgent(
     });
   }
 
-  // 3 and 4. Blocked jobs: at the correction cap, or a question on a priority job.
-  const blocked = await env.DB.prepare(
-    `SELECT id, namespace, priority, result_summary, updated_at FROM jobs WHERE status = 'blocked' ORDER BY updated_at LIMIT 200`,
-  ).all<{
-    id: string;
-    namespace: string;
-    priority: number;
-    result_summary: string | null;
-    updated_at: string;
-  }>();
-  for (const j of blocked.results ?? []) {
-    const summary = j.result_summary ?? "";
-    const age = t - Date.parse(j.updated_at);
-    if (summary.startsWith(RETRY_CAP_REASON) && age <= RECENT_MS) {
-      out.push({
-        key: `cap:${j.id}:${j.updated_at}`,
-        kind: "correction-cap",
-        namespace: j.namespace,
-        title: "Correction cap reached",
-        body: `${j.namespace} job ${j.id}: the reviewer and the driver did not converge. It needs your call.`,
-        url: jobUrl(j.id),
-      });
-    } else if (
-      summary.startsWith("QUESTION:") &&
-      j.priority >= QUESTION_PRIORITY &&
-      age > QUESTION_AGE_MS
-    ) {
-      out.push({
-        key: `question:${j.id}:${j.updated_at}`,
-        kind: "question",
-        namespace: j.namespace,
-        title: "Question waiting",
-        body: `${j.namespace} job ${j.id}, priority ${j.priority}, asked ${hours(age)} ago.`,
-        url: jobUrl(j.id),
-      });
-    }
-  }
-
-  // 5. Namespaces the safety shutoff paused. An unreadable value alerts nothing: the
-  // tick already holds every namespace then (src/auto-merge-tick.ts) and logs it.
-  try {
-    for (const [namespace, p] of Object.entries(await readPaused(env.APP_KV))) {
-      out.push({
-        key: `paused:${namespace}:${p.since}`,
-        kind: "automerge-paused",
-        namespace,
-        title: "Auto-merge paused",
-        body: `${namespace}: ${p.reason}. Unattended merges stop until you resume it with the automerge_resume control (chat, capsid_admin_run_controls) and a reason.`,
-        url: AUTO_MERGE_URL,
-      });
-    }
-  } catch {
-    // See above.
-  }
-
-  // 7. Sites, from the five-minute pulse.
+  // 2. Sites, from the five-minute pulse.
   for (const a of pulseAlerts(await readPulse(env), now))
     out.push({ ...a, kind: "site", url: siteUrl(a.namespace) });
 
-  // 7, the error rate: the watcher's site-errors findings from its last pass. A snapshot
+  // The error rate: the watcher's site-errors findings from its last pass. A snapshot
   // that cannot be read alerts nothing; the Portal shows that it could not be read.
   const snapshot = await readSnapshot(env).catch(() => null);
   const day = utcDay(now);
@@ -230,8 +109,7 @@ async function gatherUrgent(
     });
   }
 
-  // 8. A TLS certificate 21 or 3 days from expiry (src/tls-expiry.ts), from the watcher's
-  // last read, and a domain registration 30 or 7 days out, from the last snapshot. One
+  // 3. A TLS certificate 21 or 3 days from expiry, and a domain registration 30 or 7 days out. One
   // that cannot be read alerts nothing.
   for (const a of tlsAlerts(await readStoredTls(env).catch(() => null), now))
     out.push({ ...a, kind: "tls", namespace: "capsid", url: SITES_URL });
@@ -244,6 +122,27 @@ export interface DeviceRow extends PushSubscriptionKeys {
   id: number;
 }
 
+/** The devices with alerts on, oldest first, at most MAX_DEVICES. */
+export async function activeDevices(env: Env): Promise<DeviceRow[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE status = 'active' ORDER BY id LIMIT ?1`,
+  )
+    .bind(MAX_DEVICES)
+    .all<DeviceRow>();
+  return results ?? [];
+}
+
+/** The VAPID subject a push service may contact. */
+export const vapidSubject = (env: Env): string =>
+  env.ADMIN_EMAIL ? `mailto:${env.ADMIN_EMAIL}` : `https://${PORTAL_HOST}`;
+
+// Drops sent records past SENT_TTL_MS, then writes the state if it changed.
+async function saveState(env: Env, state: PushState, before: string, now: Date): Promise<void> {
+  for (const [k, v] of Object.entries(state.sent))
+    if (now.getTime() - Date.parse(v) > SENT_TTL_MS) delete state.sent[k];
+  if (JSON.stringify(state) !== before) await env.APP_KV.put(STATE_KEY, JSON.stringify(state));
+}
+
 export interface PushReport {
   ran: boolean;
   note: string;
@@ -254,7 +153,7 @@ export interface PushReport {
 async function dueAlerts(env: Env, now: Date) {
   const state = await readState(env);
   const before = JSON.stringify(state);
-  const urgent = (await gatherUrgent(env, now, state.typed_seen)).filter((u) => !state.sent[u.key]);
+  const urgent = (await gatherUrgent(env, now)).filter((u) => !state.sent[u.key]);
   return { state, before, urgent, due: urgent.slice(0, MAX_PER_TICK) };
 }
 
@@ -267,16 +166,11 @@ export async function pushTick(
   const vapid = readVapidKey(env.VAPID_PRIVATE_KEY);
   // No key means no device can be on, so the alerts take the email fallback.
   if (typeof vapid === "string") return emailFallback(env, now, vapid);
-  const devices = await env.DB.prepare(
-    `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE status = 'active' ORDER BY id LIMIT ?1`,
-  )
-    .bind(MAX_DEVICES)
-    .all<DeviceRow>();
-  const live = devices.results ?? [];
+  const live = await activeDevices(env);
   if (live.length === 0) return emailFallback(env, now, "no device has phone alerts on");
 
   const { state, before, urgent, due } = await dueAlerts(env, now);
-  const subject = env.ADMIN_EMAIL ? `mailto:${env.ADMIN_EMAIL}` : `https://${PORTAL_HOST}`;
+  const subject = vapidSubject(env);
   const at = now.toISOString();
   const sent: string[] = [];
   const statements: D1PreparedStatement[] = [];
@@ -321,10 +215,8 @@ export async function pushTick(
     }
   }
 
-  for (const [k, v] of Object.entries(state.sent))
-    if (now.getTime() - Date.parse(v) > SENT_TTL_MS) delete state.sent[k];
   if (statements.length) await env.DB.batch(statements);
-  if (JSON.stringify(state) !== before) await env.APP_KV.put(STATE_KEY, JSON.stringify(state));
+  await saveState(env, state, before, now);
 
   if (due.length === 0) return { ran: false, note: "nothing urgent", sent };
   const failed = due.length - sent.length;
@@ -336,10 +228,8 @@ export async function pushTick(
   };
 }
 
-// THE EMAIL FALLBACK. With no device subscribed an alert reached nobody, so the same urgent items
-// go by email instead, through the path the daily digest already uses (src/digest.ts): the
-// send_email binding EMAIL, from ALERT_FROM to ALERT_EMAIL, and only once Email Routing is on
-// (digestProblem).
+// With no device subscribed, the same urgent items go by email the way the digest does, and only
+// once Email Routing is on.
 async function emailFallback(env: Env, now: Date, why: string): Promise<PushReport> {
   const off = digestProblem(env);
   if (off) return { ran: false, note: `${why}, and the email fallback is off: ${off}`, sent: [] };
@@ -381,8 +271,6 @@ async function emailFallback(env: Env, now: Date, why: string): Promise<PushRepo
       note = `${why}, and Cloudflare refused the fallback mail: ${mailed.error.slice(0, 200)}; tried again next tick`;
     }
   }
-  for (const [k, v] of Object.entries(state.sent))
-    if (now.getTime() - Date.parse(v) > SENT_TTL_MS) delete state.sent[k];
-  if (JSON.stringify(state) !== before) await env.APP_KV.put(STATE_KEY, JSON.stringify(state));
+  await saveState(env, state, before, now);
   return { ran: due.length > 0, note, sent };
 }

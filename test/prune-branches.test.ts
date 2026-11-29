@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pruneMergedBranches, pruneVerdict } from "../src/github.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { pruneMergedBranches, pruneVerdict } from "../src/github/prune.ts";
+import { deletePruneCandidates, readPrunePlan } from "../src/github/prune.ts";
+import { repoEnv, withFetch } from "./fakes.ts";
 
 // A branch is pruned only when its latest pull request merged AND its tip is the commit it merged from;
 // every keep is a planted case beside the one branch that must go.
@@ -9,16 +10,7 @@ import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
 const ONE_REPO = [{ repo: "o/r", label: "primary" }];
 const REPO_META = { body: { default_branch: "main" } };
 
-function makeEnv() {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: () => ({ first: async () => ({ repos: JSON.stringify(ONE_REPO) }) }),
-      }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
+const makeEnv = () => repoEnv({ ns: ONE_REPO });
 
 const SAME_REPO = { full_name: "o/r" };
 const pr = (
@@ -146,6 +138,20 @@ test("a branch that gained a commit between the preview and the delete is skippe
     assert.deepEqual(out.deleted, []);
     assert.equal(out.skipped.length, 1);
     assert.match(out.skipped[0].reason, /moved since the preview/);
+    assert.equal(calls.filter((c) => c.method === "DELETE").length, 0);
+  });
+});
+
+test("the sha is recorded before the delete: a record that fails deletes nothing", async () => {
+  await withFetch(routes(), async (calls) => {
+    const env = makeEnv();
+    const plan = await readPrunePlan(env, "ns");
+    await assert.rejects(
+      deletePruneCandidates(env, plan, 10, async () => {
+        throw new Error("audit write failed");
+      }),
+      /audit write failed/,
+    );
     assert.equal(calls.filter((c) => c.method === "DELETE").length, 0);
   });
 });

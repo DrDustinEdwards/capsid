@@ -22,7 +22,7 @@ const WHOLE_TABLE_BY_DESIGN = [
   },
   {
     file: "portal-activity.ts",
-    sql: /^SELECT id, at, actor, action, namespace, path, CASE .* END AS target, params FROM audit_log WHERE 1 = 1 ORDER BY id DESC LIMIT/is,
+    sql: /^SELECT id, at, actor, client, action, namespace, path, params FROM audit_log WHERE 1 = 1 ORDER BY id DESC LIMIT/i,
     why:
       "the Portal's UNFILTERED activity read. With no WHERE and ORDER BY id DESC LIMIT 50, SQLite walks the rowid " +
       "b-tree backwards and stops at 50 rows: the plan carries NO TEMP B-TREE, so nothing is sorted, and it reads " +
@@ -171,31 +171,11 @@ describe("query plans", () => {
     }
   });
 
-  it("PLANT: the reputation aggregations group in index order, not through a temp b-tree", async () => {
-    for (const sql of [
-      "SELECT actor, COUNT(*) AS n FROM audit_log WHERE action = 'open_pr' GROUP BY actor",
-      `SELECT actor, COUNT(*) AS n FROM audit_log WHERE action = 'manage_pr' AND params LIKE '%"merged":true%' GROUP BY actor`,
-    ]) {
-      const result = await env.DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).all<{ detail: string }>();
-      const plan = result.results.map((r) => r.detail).join(" | ");
-      expect(plan, `${sql.slice(0, 60)} does not use audit_log_action_actor`).toContain(
-        "audit_log_action_actor",
-      );
-      expect(plan, `${sql.slice(0, 60)} builds a temp b-tree to group`).not.toContain(
-        "TEMP B-TREE",
-      );
-    }
-  });
-
-  it("PLANT: the prompt, agent-record and anomaly reads use the indexes 0070 added", async () => {
+  it("PLANT: the prompt and anomaly reads use the indexes 0070 added", async () => {
     for (const [sql, index] of [
       [
         "SELECT namespace, path, title, body FROM documents WHERE type = 'prompt' ORDER BY namespace, path",
         "documents_type_ns_path",
-      ],
-      [
-        "SELECT claimed_by AS actor, status, COUNT(*) AS n FROM jobs WHERE claimed_by IS NOT NULL GROUP BY claimed_by, status",
-        "jobs_claimed_by",
       ],
       [
         "SELECT actor, action, strftime('%Y-%m-%dT%H', at) AS hour, COUNT(*) AS n FROM audit_log WHERE at >= 'x' AND actor LIKE 'agent:%' AND actor <> 'y' GROUP BY actor, action, hour",

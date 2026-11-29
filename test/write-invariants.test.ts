@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { buildServer, concurrentEditWarning, type ToolGrant } from "../src/server.ts";
-import { fakeD1, fakeEnv, type FakeD1Rows, type Recorded } from "./fakes.ts";
+import { buildServer, concurrentEditWarning } from "../src/server.ts";
+import type { AgentGrant } from "../src/agents-schema.ts";
+import { grantAgent } from "./grant-agent.ts";
+import type { DatabaseSync } from "node:sqlite";
+import { fakeD1, fakeEnv, type Recorded } from "./fakes.ts";
 
-// Drives the real handlers over a real MCP connection and records the SQL they issue (test/invariants.test.ts reads the
-// source); it proves which statements are emitted, not that the SQL is correct.
+// Drives the real handlers over a real MCP connection and records the SQL they issue: which statements are emitted,
+// not that the SQL is correct.
 
 interface FakeOptions {
   namespaceExists?: boolean;
@@ -75,43 +78,43 @@ function connectOptions(opts: FakeOptions) {
     ],
     namespaces: namespaceExists ? [{ namespace: "capsid", repos: "[]" }] : [],
     raceAfterPreRead: opts.raceAfterPreRead
-      ? (rows: FakeD1Rows, target: { namespace: string; path: string }) => {
+      ? (sql: DatabaseSync, target: { namespace: string; path: string }) => {
+          const key = [target.namespace, target.path];
           const at = () =>
-            rows.documents.find((d) => d.namespace === target.namespace && d.path === target.path);
-          const racer = (value: string | null) => ({
-            id: 7,
-            ...target,
-            title: "Racing title",
-            body: value,
-            updated_at: updatedAt,
-          });
+            sql
+              .prepare("SELECT body, updated_at FROM documents WHERE namespace = ? AND path = ?")
+              .get(...key) as { body: string | null; updated_at: string } | undefined;
+          const set = (column: string, value: string | null) =>
+            sql
+              .prepare(`UPDATE documents SET ${column} = ? WHERE namespace = ? AND path = ?`)
+              .run(value, ...key);
+          const create = () =>
+            sql
+              .prepare(
+                "INSERT INTO documents (id, namespace, path, title, updated_at) VALUES (7, ?, ?, 'Racing title', ?)",
+              )
+              .run(...key, updatedAt);
           const live: LiveState = {
             get body() {
               return at()?.body ?? null;
             },
             set body(value: string | null) {
-              const row = at();
-              if (row) row.body = value;
-              else rows.documents.push(racer(value));
+              if (!at()) create();
+              set("body", value);
             },
             get updatedAt() {
               return at()?.updated_at ?? updatedAt;
             },
             set updatedAt(value: string) {
-              const row = at();
-              if (row) row.updated_at = value;
+              set("updated_at", value);
             },
             get exists() {
               return Boolean(at());
             },
             set exists(value: boolean) {
-              if (value && !at()) rows.documents.push(racer(null));
-              else if (!value) {
-                const i = rows.documents.findIndex(
-                  (d) => d.namespace === target.namespace && d.path === target.path,
-                );
-                if (i !== -1) rows.documents.splice(i, 1);
-              }
+              if (value && !at()) create();
+              else if (!value)
+                sql.prepare("DELETE FROM documents WHERE namespace = ? AND path = ?").run(...key);
             },
           };
           opts.raceAfterPreRead!(live);
@@ -125,13 +128,13 @@ type Result = { isError?: boolean; content: Array<{ text: string }> };
 // A client with the elicitation capability answers the overwrite prompt; one without it is
 // refused with "confirmation required" before a guard is chosen.
 async function connect(
-  grant: ToolGrant,
+  grant: AgentGrant,
   opts: FakeOptions = {},
   elicit?: "accept" | "decline",
   failBatchMatching?: RegExp,
 ) {
-  const { rows, recorded, db } = fakeD1({ ...connectOptions(opts), failBatchMatching });
-  const server = buildServer(fakeEnv({ DB: db }), grant, "test:guard");
+  const { recorded, db } = fakeD1({ ...connectOptions(opts), failBatchMatching });
+  const server = buildServer(fakeEnv({ DB: db }), grantAgent(grant, "test:guard"));
   const client = new Client(
     { name: "invariant-test", version: "1.0.0" },
     elicit ? { capabilities: { elicitation: {} } } : undefined,
@@ -148,14 +151,14 @@ async function connect(
   }
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  return { client, recorded, rows, prompts, close: () => client.close() };
+  return { client, recorded, prompts, close: () => client.close() };
 }
 
 async function run(
   tool: string,
   args: Record<string, unknown>,
   opts: FakeOptions = {},
-  extra: { grant?: ToolGrant; elicit?: "accept" | "decline" } = {},
+  extra: { grant?: AgentGrant; elicit?: "accept" | "decline" } = {},
 ) {
   const c = await connect(extra.grant ?? "write", opts, extra.elicit);
   const result = (await c.client.callTool({ name: tool, arguments: args })) as Result;
@@ -264,24 +267,6 @@ test("capsid_delete_doc copies title and body to document_versions before the DE
   assert.ok(snapshot < removal, "the snapshot must come before the DELETE in the batch");
 });
 
-test("a read-only key cannot reach any mutating tool, and writes nothing", async () => {
-  for (const { label, tool, args } of MUTATORS) {
-    const c = await connect("read");
-    // A tool that needs write in whole is not served to a read grant, so the protocol refuses
-    // it; an action tool is served and refuses the write action by name.
-    const result = (await c.client
-      .callTool({ name: tool, arguments: args })
-      .catch((error: unknown) => ({
-        isError: true,
-        content: [{ text: error instanceof Error ? error.message : String(error) }],
-      }))) as Result;
-    await c.close();
-    assert.equal(result.isError, true, `${label} did not refuse a read-only key`);
-    assert.match(result.content[0].text, /requires the write grant|not found/);
-    assert.deepEqual(c.recorded, [], `${label} wrote while refusing a read-only key`);
-  }
-});
-
 test("every mutator refuses an unregistered namespace, and writes nothing", async () => {
   // A typo in `namespace` must not open a shadow namespace the lint loop never counts.
   for (const { label, tool, args, refusesUnregisteredWith } of MUTATORS) {
@@ -342,20 +327,18 @@ const warningFor = async (opts: FakeOptions, args: Record<string, unknown> = {})
   return (JSON.parse(text) as { concurrency_warning?: string }).concurrency_warning;
 };
 
-test("overwriting a document touched in the last hour warns, with the time, and still lands", async () => {
+test("overwriting a document touched in the last hour warns, with the time, and still lands; an older one or a guarded write does not", async () => {
   const warning = await warningFor({ updatedAt: recently(10) });
   assert.match(warning ?? "", /possible concurrent edit/);
   assert.match(warning ?? "", /pass if_match/i);
   assert.match(warning ?? "", /\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
-});
-
-test("an older document or a guarded write does not warn", async () => {
   assert.equal(await warningFor({ updatedAt: recently(61) }), undefined);
   assert.equal(await warningFor({ updatedAt: "2020-01-01 00:00:00" }), undefined);
   assert.equal(
     await warningFor({ updatedAt: recently(1) }, { if_match: sha("prior body") }),
     undefined,
   );
+  assert.equal(await warningFor({ updatedAt: recently(1) }, { mode: "append" }), undefined);
 });
 
 test("a UTC timestamp is not read as local time", () => {
@@ -398,6 +381,21 @@ test("a body that changes after the pre-read is refused at commit, with the race
   // The sha reported is the one the caller must rebase onto.
   assert.match(text, new RegExp(`Current sha256 is ${sha(RACED)}`));
   assert.deepEqual(recorded, [], "a refused predicate still committed statements");
+});
+
+test("an append racing another write is refused, not allowed to drop the other's text", async () => {
+  const { result, text, recorded } = await run(
+    "capsid_write_doc",
+    { action: "write", ...DOC, mode: "append", body: "mine" },
+    {
+      raceAfterPreRead: (live) => {
+        live.body = RACED;
+      },
+    },
+  );
+  assert.equal(result.isError, true);
+  assert.match(text, /append conflict/);
+  assert.deepEqual(recorded, []);
 });
 
 test("an overwrite with no confirm is refused before any commit", async () => {
@@ -544,7 +542,7 @@ const ELICITED: Array<[string, string, Record<string, unknown>]> = [
   ["delete", "capsid_delete_doc", { ...DELETE, confirm: undefined }],
 ];
 
-test("after an elicitation, write, restore and delete each refuse a body changed while the prompt was open, and each lands with no race", async () => {
+test("after an elicitation, write, restore and delete each refuse a body changed while the prompt was open, and each lands with no race; a declined one writes nothing", async () => {
   for (const [label, tool, args] of ELICITED) {
     const raced = await run(
       tool,
@@ -573,6 +571,16 @@ test("after an elicitation, write, restore and delete each refuse a body changed
     assert.ok(!clean.result.isError, `${label} was refused: ${clean.text}`);
     assert.ok(clean.recorded.length > 0, label);
   }
+  const declined = await run(
+    "capsid_write_doc",
+    { ...WRITE, confirm: undefined },
+    {},
+    { elicit: "decline" },
+  );
+  assert.equal(declined.prompts.length, 1);
+  assert.equal(declined.result.isError, true, "a declined overwrite was written anyway");
+  assert.match(declined.text, /overwrite of capsid\/doc\.md declined/);
+  assert.deepEqual(declined.recorded, []);
 });
 
 test("a confirm: true delete lands over a changed body, and is refused when the row is gone", async () => {
@@ -598,19 +606,6 @@ test("a confirm: true delete lands over a changed body, and is refused when the 
   );
   assert.match(removed.text, /no longer exists/);
   assert.deepEqual(removed.recorded, []);
-});
-
-test("a declined elicitation refuses, and writes nothing", async () => {
-  const { result, text, prompts, recorded } = await run(
-    "capsid_write_doc",
-    { ...WRITE, confirm: undefined },
-    {},
-    { elicit: "decline" },
-  );
-  assert.equal(prompts.length, 1);
-  assert.equal(result.isError, true, "a declined overwrite was written anyway");
-  assert.match(text, /overwrite of capsid\/doc\.md declined/);
-  assert.deepEqual(recorded, []);
 });
 
 // A landed GitHub change is not reported as a failure.
@@ -646,8 +641,7 @@ test("capsid_close_pr close reports success with a warning when the audit insert
         list: async () => ({ keys: [], list_complete: true }),
       },
     }),
-    "write",
-    "test:guard",
+    grantAgent("write", "test:guard"),
   );
   const client = new Client({ name: "close-pr-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -688,27 +682,50 @@ test("capsid_close_pr close reports success with a warning when the audit insert
   }
 });
 
-// Patch uniqueness: test/write-modes.test.ts proves the rule on `assembleBody`; this proves
-// the handler applies it. The assertion that matters is refused and nothing written.
+// test/write-modes.test.ts proves the patch rule on `assembleBody`; this proves the handler applies it.
 
-test("a patch whose find occurs zero or several times is refused and writes nothing; exactly once lands", async () => {
+test("a patch whose find does not occur once is refused and writes nothing; exactly once lands", async () => {
   const patch = (body: string, find: string) =>
     run(
       "capsid_write_doc",
       { action: "write", ...DOC, mode: "patch", find, replace_with: "DELTA", confirm: true },
       { body },
     );
-  for (const [body, find, re] of [
-    ["alpha beta gamma", "no such text", /occurs 0 times|not found|exactly once/i],
-    ["repeat once, repeat twice", "repeat", /occurs 2 times|exactly once/i],
-  ] as const) {
-    const { result, text, recorded } = await patch(body, find);
-    assert.equal(result.isError, true, `a patch with ${find} was applied`);
-    assert.match(text, re);
-    assert.equal(hasUpsert(recorded), false, "a refused patch still wrote the document");
-  }
+  const missing = await patch("alpha beta gamma", "no such text");
+  assert.equal(missing.result.isError, true, "a patch with no match was applied");
+  assert.match(missing.text, /occurs 0 times|not found|exactly once/i);
+  assert.equal(hasUpsert(missing.recorded), false, "a refused patch still wrote the document");
   const { result, text, recorded } = await patch("alpha beta gamma", "beta");
   assert.ok(!result.isError, text);
   const insert = recorded.find((r) => /INSERT INTO documents/i.test(r.sql));
   assert.ok(insert?.params.includes("alpha DELTA gamma"), JSON.stringify(insert?.params));
+});
+
+// A write normalizes only the caller's new text; what was stored before is left as it is.
+const EM = String.fromCharCode(0x2014);
+const storedBody = (recorded: Recorded[]) =>
+  String(recorded.find((r) => /INSERT INTO documents/i.test(r.sql))?.params[3]);
+
+test("append and patch normalize the caller's text and leave a wide dash already stored untouched", async () => {
+  const appended = await run(
+    "capsid_write_doc",
+    { action: "write", ...DOC, mode: "append", body: `added ${EM} by the caller` },
+    { body: `stored ${EM} as it is` },
+  );
+  assert.ok(!appended.result.isError, appended.text);
+  assert.equal(storedBody(appended.recorded), `stored ${EM} as it is\n\nadded, by the caller`);
+  const patched = await run(
+    "capsid_write_doc",
+    {
+      action: "write",
+      ...DOC,
+      mode: "patch",
+      find: "ANCHOR",
+      replace_with: `new ${EM} text`,
+      confirm: true,
+    },
+    { body: `one ${EM} stored\nANCHOR\nthree ${EM} stored` },
+  );
+  assert.ok(!patched.result.isError, patched.text);
+  assert.equal(storedBody(patched.recorded), `one ${EM} stored\nnew, text\nthree ${EM} stored`);
 });

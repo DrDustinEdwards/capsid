@@ -1,89 +1,19 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
-import { DatabaseSync } from "node:sqlite";
-import { credentialProblems } from "@dustinedwards/d1-dump";
-import { CREDENTIAL_ALLOW, EXCLUDED, runBackup, TABLES } from "../src/backup.ts";
+import { runBackup, TABLES } from "../src/backup.ts";
 import { BACKUP_LAST_OK_KEY } from "../src/health.ts";
-import { dumpJson, fakeD1, fakeEnv, fakeKv, fakeR2, type FakeD1Options } from "./fakes.ts";
+import {
+  captureErrors,
+  dumpJson,
+  fakeD1,
+  fakeEnv,
+  fakeKv,
+  fakeR2,
+  insertRows,
+  type FakeD1Options,
+} from "./fakes.ts";
 
-// FTS5 derives documents_fts from documents and the sync triggers rebuild it on
-// import, so the virtual table and its shadow tables are never exported.
-const DERIVED = /^(documents_fts|sqlite_)/;
-
-function tablesInMigrations(): string[] {
-  const dir = join(import.meta.dirname, "..", "migrations");
-  const names = new Set<string>();
-  for (const file of readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort()) {
-    // Statements in file order, comment lines skipped. A table rebuild creates a scratch
-    // table, drops the original and renames the scratch over it; a dropped table is gone.
-    const sql = readFileSync(join(dir, file), "utf8")
-      .split("\n")
-      .filter((l) => !l.trim().startsWith("--"))
-      .join("\n");
-    // CREATE VIRTUAL TABLE does not match, which keeps documents_fts out.
-    for (const m of sql.matchAll(
-      /CREATE TABLE(?: IF NOT EXISTS)?\s+(\w+)|DROP TABLE(?: IF EXISTS)?\s+(\w+)|ALTER TABLE\s+(\w+)\s+RENAME TO\s+(\w+)/gi,
-    )) {
-      if (m[1] && !DERIVED.test(m[1])) names.add(m[1]);
-      if (m[2]) names.delete(m[2]);
-      if (m[3]) {
-        names.delete(m[3]);
-        names.add(m[4]);
-      }
-    }
-  }
-  return [...names].sort();
-}
-
-test("every table the migrations create is backed up, or excluded by name", () => {
-  const tables = tablesInMigrations();
-  // Guards the parser: one that matches nothing would make every assertion here pass vacuously.
-  assert.ok(tables.length >= 5);
-  const covered = new Set<string>([...TABLES, ...EXCLUDED]);
-  const missing = tables.filter((t) => !covered.has(t));
-  assert.deepEqual(
-    missing,
-    [],
-    `migrations create tables that src/backup.ts does not export: ${missing.join(", ")}`,
-  );
-});
-
-// The nightly run refuses a dump with a credential-looking column (d1-dump `credentials`), so a new column named for a token would leave
-// every night incomplete. Read off the real schema: every migration applied in order, as D1 would.
-test("the migrated schema passes the credential-column check with CREDENTIAL_ALLOW", () => {
-  const db = new DatabaseSync(":memory:");
-  const dir = join(import.meta.dirname, "..", "migrations");
-  for (const file of readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort())
-    db.exec(readFileSync(join(dir, file), "utf8"));
-  const schema = db
-    .prepare(
-      "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL",
-    )
-    .all() as Array<{ type: "table"; name: string; tbl_name: string; sql: string }>;
-  const tables = schema
-    .filter((t) => !(EXCLUDED as readonly string[]).includes(t.name))
-    .map((t) => ({ name: t.name, rows: 1, key: `${t.name}.json` }));
-  assert.deepEqual(credentialProblems({ tables }, schema, { allow: CREDENTIAL_ALLOW }), []);
-});
-
-test("every backed-up table exists in the migrations", () => {
-  const inMigrations = tablesInMigrations();
-  const unknown = TABLES.filter((t) => !inMigrations.includes(t));
-  assert.deepEqual(
-    unknown,
-    [],
-    `src/backup.ts exports tables no migration creates: ${unknown.join(", ")}`,
-  );
-});
-
-// The fake R2 holds real state and records every delete, so "refuses to delete the mirror" cannot pass vacuously. The fake D1's prune batch
-// reports an inflated meta.changes, as the FTS5 triggers inflate it on real D1; the run must not read it.
+// The schema against TABLES, the credential-column check and the dump's file set are test-integration/backup-package.
 
 function makeEnv(
   dbOpts: FakeD1Options,
@@ -92,21 +22,8 @@ function makeEnv(
 ) {
   const r2 = fakeR2(seedR2);
   const kv = fakeKv({ seed: seedKv });
-  const { db, batches } = fakeD1(dbOpts);
-  return { env: fakeEnv({ DB: db, MEDIA: r2.bucket, APP_KV: kv.kv }), r2, kv, batches };
-}
-
-// Captures console.error so a test can assert the run was LOUD, not just that it
-// returned a field.
-async function captureErrors<T>(fn: () => Promise<T>): Promise<{ result: T; logged: string[] }> {
-  const original = console.error;
-  const logged: string[] = [];
-  console.error = (...args: unknown[]) => logged.push(args.map(String).join(" "));
-  try {
-    return { result: await fn(), logged };
-  } finally {
-    console.error = original;
-  }
+  const { db, batches, sql } = fakeD1(dbOpts);
+  return { env: fakeEnv({ DB: db, MEDIA: r2.bucket, APP_KV: kv.kv }), r2, kv, batches, sql };
 }
 
 const DOCS = [
@@ -119,35 +36,9 @@ const MIRROR = {
   "backups/markdown/capsid/deleted-yesterday.md": "gone",
 };
 
-test("a healthy run dumps one object per table, keyed by TABLES", async () => {
-  const { env, r2 } = makeEnv({ documents: DOCS }, MIRROR);
-  const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
-
-  // Derived from TABLES in both directions. The underscore-prefixed sidecars are named
-  // explicitly rather than matched by shape, so dropping one fails here too.
-  const expected = [
-    ...TABLES.map((t) => `${result.json_prefix}${t}.json.gz`),
-    `${result.json_prefix}_kv.json`,
-    `${result.json_prefix}_schema.json`,
-    `${result.json_prefix}_complete.json`,
-  ].sort();
-  assert.deepEqual([...result.json_keys].sort(), expected);
-  assert.deepEqual(
-    [...r2.objects.keys()].filter((k) => k.startsWith(result.json_prefix)).sort(),
-    expected,
-  );
-  const dumped = dumpJson(r2, `${result.json_prefix}documents.json.gz`);
-  assert.equal(dumped.table, "documents");
-  assert.equal(dumped.rows.length, 2);
-});
-
 test("a healthy run prunes genuinely stale markdown and keeps the current mirror", async () => {
   const { env, r2 } = makeEnv({ documents: DOCS }, MIRROR);
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.equal(result.prune_refused, null);
   assert.equal(result.markdown_pruned, 1);
@@ -159,9 +50,7 @@ test("a healthy run prunes genuinely stale markdown and keeps the current mirror
 test("an empty documents read refuses the prune, loudly, deletes nothing and does not stamp last-ok", async () => {
   // The SELECT succeeds and returns no rows, so every mirror object looks stale.
   const { env, r2, kv } = makeEnv({ documents: [] }, MIRROR);
-  const { result, logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
+  const { result, errors: logged } = await captureErrors(() => runBackup(env));
 
   assert.equal(result.prune_refused, "documents-empty");
   assert.equal(result.preflight.documents, 0);
@@ -189,24 +78,20 @@ test("an empty documents read refuses the prune, loudly, deletes nothing and doe
 });
 
 test("a failing FTS probe refuses the prune even when documents has rows", async () => {
-  const { env, r2 } = makeEnv({ documents: DOCS, ftsHit: false }, MIRROR);
-  const { result, logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
+  const { env, r2, sql } = makeEnv({ documents: DOCS }, MIRROR);
+  sql.exec("INSERT INTO documents_fts(documents_fts) VALUES('delete-all')");
+  const { result, errors: logged } = await captureErrors(() => runBackup(env));
 
   assert.match(result.prune_refused ?? "", /^fts-probe-failed/);
   assert.deepEqual(r2.deleted, []);
   assert.ok(logged.some((line) => line.includes("BACKUP_PREFLIGHT_REFUSED")));
 });
 
-// The package dumps every table sqlite_master lists. A table no migration creates is
-// one the restore procedure does not know, so the run keeps its dumps as evidence and
-// is refused, never marked complete.
+// A table no migration creates is one the restore procedure does not know.
 test("a live table TABLES does not list refuses the run, keeps the dumps, and marks nothing", async () => {
-  const { env, r2, kv } = makeEnv({ documents: DOCS, extraTables: ["stray"] }, MIRROR);
-  const { result, logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
+  const { env, r2, kv, sql } = makeEnv({ documents: DOCS }, MIRROR);
+  sql.exec("CREATE TABLE stray (id INTEGER PRIMARY KEY)");
+  const { result, errors: logged } = await captureErrors(() => runBackup(env));
 
   assert.equal(result.prune_refused, "tables-mismatch: missing none; unlisted stray");
   assert.ok(
@@ -223,45 +108,35 @@ test("a live table TABLES does not list refuses the run, keeps the dumps, and ma
   assert.ok(logged.some((line) => line.includes("BACKUP_PREFLIGHT_REFUSED")));
 });
 
-test("a second concurrent runner exits named and touches nothing", async () => {
-  const { env, r2, kv, batches } = makeEnv({ documents: DOCS }, MIRROR, {
-    "backup:lease": "2026-08-17T09:00:00.000Z",
-  });
-  const { result, logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, false);
-  if (result.ran) return;
-
-  assert.equal(result.skipped, "lease-held");
-  assert.deepEqual(r2.deleted, []);
-  assert.deepEqual(batches, [], "the skipped run still pruned D1");
-  assert.deepEqual(kv.puts, [], "the skipped run took the lease anyway");
-  // The first run's lease survives: a loser must not release a lease it never held.
-  assert.equal(kv.store.get("backup:lease"), "2026-08-17T09:00:00.000Z");
-  assert.ok(logged.some((line) => line.includes("BACKUP_LEASE_HELD")));
-});
-
-test("the lease is released even when the run throws", async () => {
-  const { env, kv } = makeEnv({ documents: DOCS }, MIRROR);
-  (env as unknown as { MEDIA: R2Bucket }).MEDIA = {
-    put: async () => {
-      throw new Error("r2 exploded");
-    },
-  } as unknown as R2Bucket;
-  await assert.rejects(() => runBackup(env, 0), /r2 exploded/);
-  // Both halves, or this passes by reading nothing: a run that never took a lease
-  // also leaves no lease behind.
-  assert.equal(kv.puts.length, 1, "the run never took a lease");
-  assert.equal(kv.store.has("backup:lease"), false, "the lease outlived the failed run");
-});
-
-test("versions_pruned, audit_pruned and deploys_pruned come from a COUNT, not meta.changes", async () => {
-  const { env, batches } = makeEnv({ documents: DOCS, dueCounts: [3, 7, 2] }, MIRROR);
+test("versions_pruned, audit_pruned and deploys_pruned count only the rows past retention, by a COUNT", async () => {
+  const { env, batches, sql } = makeEnv({ documents: DOCS }, MIRROR);
+  const old = "2020-01-01 00:00:00";
+  const fresh = new Date().toISOString().slice(0, 19).replace("T", " ");
+  const times = (n: number) => [...Array<string>(n).fill(old), fresh];
+  insertRows(
+    sql,
+    "document_versions",
+    times(3).map((snapshot_at, i) => ({ ...version(i + 1, "v"), snapshot_at })),
+  );
+  insertRows(
+    sql,
+    "audit_log",
+    times(7).map((at, i) => ({ ...auditRow(i + 1), at })),
+  );
+  insertRows(
+    sql,
+    "deploy_outcomes",
+    times(2).map((run_at, i) => ({
+      repo: "sample/site",
+      namespace: "sample",
+      run_id: i,
+      head_sha: "a".repeat(40),
+      outcome: "verified",
+      run_at,
+    })),
+  );
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
-  // The fake reports meta.changes 999 on every statement, which is what D1 does here
-  // (FTS5 triggers inflate it). Reading it would show 999.
   assert.equal(result.versions_pruned, 3);
   assert.equal(result.audit_pruned, 7);
   assert.equal(result.deploys_pruned, 2);
@@ -291,13 +166,8 @@ test("no single R2 delete call exceeds R2's 1000-key ceiling", async () => {
   for (let i = 0; i < 1001; i++) {
     seed[`backups/markdown/capsid/stale-${String(i).padStart(5, "0")}.md`] = "gone";
   }
-  for (let i = 0; i < 1200; i++) {
-    seed[`reports/csp/2020-01-01/${String(i).padStart(5, "0")}.json`] = "{}";
-  }
   const { env, r2 } = makeEnv({ documents: DOCS }, seed);
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const oversized = r2.deleted.filter((call) => call.length > R2_DELETE_CEILING);
   assert.deepEqual(
@@ -307,7 +177,6 @@ test("no single R2 delete call exceeds R2's 1000-key ceiling", async () => {
   );
   // A chunker that dropped the tail would satisfy the assertion above.
   assert.equal(result.markdown_pruned, 1001);
-  assert.equal(result.reports_pruned, 1200);
   const leftover = [...r2.objects.keys()].filter((k) => k.includes("/stale-"));
   assert.deepEqual(leftover, [], "chunking lost keys: stale mirror objects survived the prune");
 });
@@ -321,19 +190,12 @@ test("every table read whole is read at ONE instant, however many writes land be
   const kv = fakeKv({});
   const d1 = fakeD1({ documents: DOCS });
   let generation = 0;
-  // Each write REPLACES the table's array rather than pushing onto it: the fake hands a
-  // read the live array, and a later push would reach into a result already returned.
   const write = () => {
     generation += 1;
     const gen = `gen-${generation}`;
-    const rows = d1.rows;
-    rows.documents = [
-      ...rows.documents,
-      { id: 1000 + generation, namespace: "capsid", path: `${gen}.md`, body: gen },
-    ];
-    rows.namespaces = [...rows.namespaces, { namespace: gen, repos: "[]" }];
-    rows.links = [
-      ...rows.links,
+    insertRows(d1.sql, "documents", [{ namespace: "capsid", path: `${gen}.md`, body: gen }]);
+    insertRows(d1.sql, "namespaces", [{ namespace: gen, repos: "[]" }]);
+    insertRows(d1.sql, "document_links", [
       {
         from_ns: "capsid",
         from_path: `${gen}.md`,
@@ -341,9 +203,10 @@ test("every table read whole is read at ONE instant, however many writes land be
         to_ns: "capsid",
         to_path: "core.md",
       },
-    ];
-    rows.agents = [...rows.agents, { id: gen, name: gen }];
-    rows.jobs = [...rows.jobs, { id: gen, namespace: "capsid", title: gen, status: "queued" }];
+    ]);
+    insertRows(d1.sql, "agents", [
+      { id: gen, name: gen, kind: "driver", key_hash: gen, scopes: "{}", created_by: "admin" },
+    ]);
   };
   type Stmt = {
     sql: string;
@@ -370,8 +233,6 @@ test("every table read whole is read at ONE instant, however many writes land be
   db.batch = async (statements: Stmt[]) => (write(), batch(statements));
 
   const result = await runBackup(fakeEnv({ DB: d1.db, MEDIA: r2.bucket, APP_KV: kv.kv }));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const lastGeneration = (table: string): number => {
     const dumped = dumpJson(r2, `${result.json_prefix}${table}.json.gz`) as {
@@ -387,7 +248,7 @@ test("every table read whole is read at ONE instant, however many writes land be
     assert.ok(gens.length > 0, `${table} carries no writer row, so this compares nothing`);
     return Math.max(...gens);
   };
-  const whole = ["documents", "namespaces", "document_links", "agents", "jobs"];
+  const whole = ["documents", "namespaces", "document_links", "agents"];
   assert.ok(
     whole.every((t) => (TABLES as readonly string[]).includes(t)),
     "a table this test seeds is no longer exported",
@@ -411,6 +272,7 @@ function auditRow(id: number) {
     action: "write",
     params: "{}",
     at: "2026-09-01 00:00:00",
+    client: null,
   };
 }
 
@@ -419,8 +281,6 @@ test("audit_log is streamed in pages, every row once and in id order, in the sam
   const audit = Array.from({ length: 2500 }, (_, i) => auditRow(2500 - i));
   const { env, r2, batches } = makeEnv({ documents: DOCS, auditLog: audit }, MIRROR);
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const key = `${result.json_prefix}audit_log.json.gz`;
   assert.ok(
@@ -464,8 +324,6 @@ test("the streamed versions dump is byte-identical to the whole-object dump, acr
   );
   const { env, r2 } = makeEnv({ documents: DOCS, versions }, MIRROR);
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const key = `${result.json_prefix}document_versions.json.gz`;
   const exportedAt = dumpJson(r2, `${result.json_prefix}documents.json.gz`).exported_at;
@@ -494,14 +352,12 @@ test("a version written after the snapshot batch is not in the dump", async () =
     const out = await batch(statements);
     if (first) {
       first = false;
-      d1.rows.versions.push(version(3, "written after the snapshot"));
+      insertRows(d1.sql, "document_versions", [version(3, "written after the snapshot")]);
     }
     return out;
   }) as typeof batch;
   const env = fakeEnv({ DB: d1.db, MEDIA: r2.bucket, APP_KV: kv.kv });
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const dumped = dumpJson(r2, `${result.json_prefix}document_versions.json.gz`);
   assert.deepEqual(
@@ -543,7 +399,7 @@ test("a put R2 refuses once is tried again, and the run still completes", async 
     return put(...args);
   }) as typeof put;
   const result = await runBackup(env, 0);
-  assert.equal(result.ran && result.prune_refused, null);
+  assert.equal(result.prune_refused, null);
   assert.equal(
     kv.puts.some((p) => p.key === BACKUP_LAST_OK_KEY),
     true,
@@ -559,8 +415,6 @@ test("the dump carries the KV pins, by allowlist and never by prefix sweep", asy
     "gh:token:DrDustinEdwards": "ghs-not-a-real-token",
   });
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.ok(r2.objects.has(`${result.json_prefix}_kv.json`), "the dump carries no KV pins");
   const dumped = dumpJson<{ keys: Record<string, string | null> }>(
@@ -587,8 +441,6 @@ test("an unreadable KV pin is recorded as unreadable, not as an unset null", asy
     return (get as (k: string, ...r: unknown[]) => Promise<unknown>)(key, ...rest);
   };
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const dumped = dumpJson<{ keys: Record<string, unknown> }>(r2, `${result.json_prefix}_kv.json`);
   assert.deepEqual(dumped.keys["backup:last-ok"], { unreadable: "KV get timed out" });
@@ -610,99 +462,36 @@ function survivingRuns(r2: { objects: Map<string, string | Uint8Array> }, ids: s
 const day = (month: number, d: number) =>
   `2020-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}T00-00-00-000Z`;
 
-// The policy is tested in d1-dump, where pruneDumps lives; this holds the wiring: the pruned prefix is the dump prefix, a run goes whole,
-// and an old run is pruned whatever its shape.
-test("dump retention is d1-dump's graduated policy (DUMP_RETENTION) over the backups/json prefix, deleting runs whole", async () => {
+// The policy is d1-dump's (pruneDumps); this holds the wiring: the dump prefix, whole runs, any run shape, and a bucket lock (R2 10069)
+// counted as locked without stopping the success stamp.
+test("dump retention is d1-dump's policy over the backups/json prefix, deleting runs whole, and a locked run still stamps last-ok", async () => {
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().replace(/[:.]/g, "-");
   const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().replace(/[:.]/g, "-");
   const seed: Record<string, string> = { ...MIRROR };
   seedRun(seed, day(1, 1), "marked");
   seedRun(seed, day(1, 2), "partial");
+  seedRun(seed, day(1, 3), "marked");
   seedRun(seed, monthAgo, "legacy");
   seedRun(seed, yesterday, "marked");
-  const { env, r2 } = makeEnv({ documents: DOCS }, seed);
-  const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
-
-  // Today's run and yesterday's are inside the daily window; the other three are outside
-  // every window, so they go, each with all of its objects.
-  assert.equal(result.json_backups_kept, 2);
-  assert.equal(result.json_backups_pruned, 3);
-  assert.equal(result.json_backups_locked, 0);
-  assert.deepEqual(survivingRuns(r2, [day(1, 1), day(1, 2), monthAgo, yesterday]), [yesterday]);
-  for (const table of TABLES) assert.ok(r2.objects.has(`backups/json/${yesterday}/${table}.json`));
-});
-
-// A bucket lock (docs/backups.md) refuses a delete with R2 error 10069. The run must
-// finish, count the refused run as locked, and still stamp the last clean success.
-test("a stale run a bucket lock refuses is counted as locked and the run still succeeds", async () => {
-  const seed: Record<string, string> = { ...MIRROR };
-  seedRun(seed, day(1, 1), "marked");
-  seedRun(seed, day(1, 2), "marked");
   const { env, r2, kv } = makeEnv({ documents: DOCS }, seed);
   const realDelete = r2.bucket.delete.bind(r2.bucket);
   r2.bucket.delete = async (keys: string | string[]) => {
     const list = Array.isArray(keys) ? keys : [keys];
-    if (list.some((k) => k.startsWith(`backups/json/${day(1, 1)}/`))) {
+    if (list.some((k) => k.startsWith(`backups/json/${day(1, 3)}/`)))
       throw new Error(
         "delete: This object is subject to an object lock and cannot be deleted (10069)",
       );
-    }
     return realDelete(keys);
   };
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
+  assert.equal(result.json_backups_kept, 2);
+  assert.equal(result.json_backups_pruned, 3);
   assert.equal(result.json_backups_locked, 1);
-  assert.equal(result.json_backups_pruned, 1);
-  assert.deepEqual(survivingRuns(r2, [day(1, 1), day(1, 2)]), [day(1, 1)]);
+  assert.deepEqual(survivingRuns(r2, [day(1, 1), day(1, 2), day(1, 3), monthAgo, yesterday]), [
+    day(1, 3),
+    yesterday,
+  ]);
+  for (const table of TABLES) assert.ok(r2.objects.has(`backups/json/${yesterday}/${table}.json`));
   assert.ok(await kv.kv.get(BACKUP_LAST_OK_KEY), "a locked run must not stop the success stamp");
-});
-
-test("a run whose lease was taken over prunes nothing and does not release the new holder's lease", async () => {
-  // The first run outlived its TTL and a second run took the key. The first run's
-  // finally must leave the second run's lease in place.
-  const r2 = fakeR2(MIRROR);
-  const kv = fakeKv({});
-  const d1 = fakeD1({ documents: DOCS });
-  const batch = d1.db.batch.bind(d1.db);
-  let first = true;
-  (d1.db as unknown as { batch: typeof batch }).batch = (async (
-    statements: Parameters<typeof batch>[0],
-  ) => {
-    if (first) {
-      first = false;
-      kv.store.set("backup:lease", "2026-09-25T10:00:00.000Z another-run");
-    }
-    return batch(statements);
-  }) as typeof batch;
-  const env = fakeEnv({ DB: d1.db, MEDIA: r2.bucket, APP_KV: kv.kv });
-  const { result, logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
-  // The lease is get-then-put (no CAS): the run whose lease was overwritten re-reads it
-  // after the export and deletes nothing.
-  assert.match(result.prune_refused ?? "", /^lease-lost/);
-  assert.deepEqual(r2.deleted, [], "a run without the lease deleted objects");
-  assert.equal(r2.objects.has(`${result.json_prefix}_complete.json`), false);
-  assert.equal(await kv.kv.get(BACKUP_LAST_OK_KEY), null);
-
-  assert.equal(
-    kv.store.get("backup:lease"),
-    "2026-09-25T10:00:00.000Z another-run",
-    "the run deleted a lease it did not hold",
-  );
-  assert.equal(kv.deleted.includes("backup:lease"), false);
-  assert.ok(
-    logged.some((line) => line.includes("BACKUP_LEASE_LOST")),
-    logged.join("\n"),
-  );
-  // The TTL sits above the 15-minute wall limit on a cron invocation.
-  const lease = kv.puts.find((p) => p.key === "backup:lease");
-  assert.ok(
-    (lease?.ttl ?? 0) > 900,
-    `lease ttl ${lease?.ttl} does not cover a run past the cron wall limit`,
-  );
 });

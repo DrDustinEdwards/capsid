@@ -1,22 +1,15 @@
 import { median } from "capsomer/behavior/format";
-import { lastDays, mondayOf, weekStarts } from "./trends-days";
+import { jsonResponse } from "@dustinedwards/site-runtime/http";
+import { behindGate } from "./portal-auth";
+import { mondayOf, weekStarts } from "./trends-days";
 import { readBackups, readCi } from "./trends-outside";
-import { AUTO_MERGED_APPROVAL_REASON } from "./approval-executor";
 import type { Env } from "./env";
-import type {
-  TrendDeployRepo,
-  TrendMergeWeek,
-  TrendMinutesWeek,
-  TrendQueueDay,
-  PortalTrends,
-} from "./ops-types/views";
+import type { TrendDeployRepo, TrendMinutesWeek, PortalTrends } from "./ops-types/views";
 import { MINUTE_MS, isoWeek, timeMs, utcDay } from "./time";
 
-// The series behind the Portal's charts (docs/design/design-portal-evaluation.md section 3): the feed carries nothing
-// longer than 7 days, so GET /portal/api/trends (src/portal-trends.ts) reads them on demand. Visuals 2 and 5 come from
-// /portal/api/claims; 4, 8 and 9 from the plan and the feed. Every time is UTC.
+// The series behind the Portal's charts: the feed carries nothing
+// longer than 7 days, so GET /portal/api/trends (below) reads them on demand. Every time is UTC.
 
-const TRENDS_QUEUE_DAYS = 14;
 // At most this many activity rows; past it the series says it is cut. Newest are kept, so a cut costs the oldest week.
 const MINUTES_ROW_CAP = 20_000;
 const SESSION_GAP_MS = 5 * MINUTE_MS;
@@ -48,154 +41,24 @@ async function readMinutes(
   mondays: string[],
 ): Promise<{ weeks: TrendMinutesWeek[]; truncated: boolean }> {
   const from = `${mondays[0]} 00:00:00`;
-  const [audit, touches, decisions, approvals] = await Promise.all([
-    // A write by the administrator's login; the Portal's reads are not audited, so the figure is a floor.
-    db
-      .prepare(
-        "SELECT at FROM audit_log WHERE at >= ?1 AND actor LIKE 'access:%' ORDER BY at DESC LIMIT ?2",
-      )
-      .bind(from, MINUTES_ROW_CAP + 1)
-      .all<{ at: string }>(),
-    db
-      .prepare(
-        "SELECT at FROM job_touches WHERE at >= ?1 AND actor_kind = 'human' ORDER BY at DESC LIMIT ?2",
-      )
-      .bind(mondays[0], MINUTES_ROW_CAP + 1)
-      .all<{ at: string }>(),
-    db
-      .prepare(
-        "SELECT substr(at, 1, 10) AS day, COUNT(*) AS n FROM job_touches WHERE at >= ?1 AND actor_kind = 'human' AND kind <> 'note' GROUP BY day",
-      )
-      .bind(mondays[0])
-      .all<{ day: string; n: number }>(),
-    db
-      .prepare(
-        "SELECT substr(approved_at, 1, 10) AS day, COUNT(*) AS n FROM pr_approvals WHERE approved_at >= ?1 AND approved_by LIKE 'access:%' GROUP BY day",
-      )
-      .bind(mondays[0])
-      .all<{ day: string; n: number }>(),
-  ]);
-  const truncated =
-    audit.results.length > MINUTES_ROW_CAP || touches.results.length > MINUTES_ROW_CAP;
-  const times = [
-    ...audit.results.slice(0, MINUTES_ROW_CAP),
-    ...touches.results.slice(0, MINUTES_ROW_CAP),
-  ].map((r) => timeMs(r.at));
+  // A write by the administrator's login; the Portal's reads are not audited, so the figure is a floor.
+  const audit = await db
+    .prepare(
+      "SELECT at FROM audit_log WHERE at >= ?1 AND actor LIKE 'access:%' ORDER BY at DESC LIMIT ?2",
+    )
+    .bind(from, MINUTES_ROW_CAP + 1)
+    .all<{ at: string }>();
+  const truncated = audit.results.length > MINUTES_ROW_CAP;
+  const times = audit.results.slice(0, MINUTES_ROW_CAP).map((r) => timeMs(r.at));
   const minutes = sessionMinutes(times, mondays);
-  const perWeek = new Map(mondays.map((m) => [m, 0]));
-  for (const r of [...decisions.results, ...approvals.results]) {
-    const m = mondayOf(r.day);
-    if (perWeek.has(m)) perWeek.set(m, perWeek.get(m)! + r.n);
-  }
   return {
     weeks: mondays.map((m) => ({
       week: isoWeek(new Date(`${m}T00:00:00Z`)),
       start: m,
       minutes: minutes.get(m)!.minutes,
       sessions: minutes.get(m)!.sessions,
-      decisions: perWeek.get(m)!,
     })),
     truncated,
-  };
-}
-
-async function readQueue(db: D1Database, days: string[]): Promise<TrendQueueDay[]> {
-  const from = days[0]!;
-  const [before, posted, ended] = await Promise.all([
-    // Open at window start: posted before and not yet ended. Ended jobs never move again, so updated_at is when.
-    db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM jobs WHERE created_at < ?1 AND NOT (status IN ('done', 'failed', 'superseded') AND updated_at < ?1)",
-      )
-      .bind(from)
-      .first<{ n: number }>(),
-    db
-      .prepare(
-        "SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM jobs WHERE created_at >= ?1 GROUP BY day",
-      )
-      .bind(from)
-      .all<{ day: string; n: number }>(),
-    db
-      .prepare(
-        "SELECT substr(updated_at, 1, 10) AS day, COUNT(*) AS n FROM jobs WHERE status IN ('done', 'failed', 'superseded') AND updated_at >= ?1 GROUP BY day",
-      )
-      .bind(from)
-      .all<{ day: string; n: number }>(),
-  ]);
-  const p = new Map(posted.results.map((r) => [r.day, r.n]));
-  const e = new Map(ended.results.map((r) => [r.day, r.n]));
-  let open = before?.n ?? 0;
-  return days.map((day) => {
-    const row = { day, posted: p.get(day) ?? 0, ended: e.get(day) ?? 0, open: 0 };
-    open += row.posted - row.ended;
-    row.open = open;
-    return row;
-  });
-}
-
-async function readMerges(
-  db: D1Database,
-  mondays: string[],
-): Promise<{ weeks: TrendMergeWeek[]; rollbacks: PortalTrends["merges"]["rollbacks"] }> {
-  const from = `${mondays[0]} 00:00:00`;
-  const [rows, rollbacks] = await Promise.all([
-    // auto-merged is the policy (src/auto-merge-tick.ts), approved-merged the executor (src/approval-executor.ts), manage_pr the seat,
-    // pr-closed the Portal. A policy merge also closes its approval with an approved-merged row (closeAsAutoMerged): same merge, skipped.
-    db
-      .prepare(
-        `SELECT substr(at, 1, 10) AS day,
-                CASE WHEN action = 'auto-merged' THEN 'auto'
-                     WHEN action = 'approved-merged' THEN 'approved'
-                     WHEN action = 'pr-closed' THEN 'closed'
-                     WHEN params LIKE '%"action":"close"%' THEN 'closed'
-                     ELSE 'seat' END AS kind,
-                COUNT(*) AS n
-         FROM audit_log
-         WHERE at >= ?1
-           AND (action IN ('auto-merged', 'approved-merged', 'pr-closed')
-                OR (action = 'manage_pr' AND (params LIKE '%"merged":true%' OR params LIKE '%"action":"close"%')))
-           AND NOT (action = 'approved-merged' AND instr(COALESCE(params, ''), ?2) > 0)
-         GROUP BY day, kind`,
-      )
-      .bind(from, `"reason":${JSON.stringify(AUTO_MERGED_APPROVAL_REASON)}`)
-      .all<{ day: string; kind: "auto" | "approved" | "seat" | "closed"; n: number }>(),
-    db
-      .prepare(
-        "SELECT repo, pr, run_at, outcome FROM deploy_outcomes WHERE run_at >= ?1 AND outcome IN ('rolled_back', 'rollback_failed') ORDER BY run_at",
-      )
-      .bind(mondays[0])
-      .all<{
-        repo: string;
-        pr: number | null;
-        run_at: string;
-        outcome: "rolled_back" | "rollback_failed";
-      }>(),
-  ]);
-  const weeks = new Map<string, TrendMergeWeek>(
-    mondays.map((m) => [
-      m,
-      {
-        week: isoWeek(new Date(`${m}T00:00:00Z`)),
-        start: m,
-        auto: 0,
-        approved: 0,
-        seat: 0,
-        closed: 0,
-      },
-    ]),
-  );
-  for (const r of rows.results) {
-    const w = weeks.get(mondayOf(r.day));
-    if (w) w[r.kind] += r.n;
-  }
-  return {
-    weeks: [...weeks.values()],
-    rollbacks: rollbacks.results.map((r) => ({
-      at: r.run_at,
-      repo: r.repo,
-      pr: r.pr,
-      outcome: r.outcome,
-    })),
   };
 }
 
@@ -269,10 +132,8 @@ async function readDeploys(db: D1Database, mondays: string[]): Promise<TrendDepl
 
 export async function readTrends(env: Env, now: Date, weeks: number): Promise<PortalTrends> {
   const mondays = weekStarts(now, weeks);
-  const [minutes, queue, merges, deploys, backups, ci] = await Promise.all([
+  const [minutes, deploys, backups, ci] = await Promise.all([
     readMinutes(env.DB, mondays),
-    readQueue(env.DB, lastDays(now, TRENDS_QUEUE_DAYS)),
-    readMerges(env.DB, mondays),
     readDeploys(env.DB, mondays),
     readBackups(env, now),
     readCi(env, now),
@@ -283,12 +144,23 @@ export async function readTrends(env: Env, now: Date, weeks: number): Promise<Po
     minutes: {
       weeks: minutes.weeks,
       truncated: minutes.truncated,
-      note: "An estimate: the administrator's own writes and job touches, sessions split at a 5-minute gap, plus 1 minute each. Reading the Portal without acting is not counted.",
+      note: "An estimate: the administrator's own writes, sessions split at a 5-minute gap, plus 1 minute each. Reading the Portal without acting is not counted.",
     },
-    queue,
-    merges,
     deploys: { repos: deploys },
     backups,
     ci,
   };
 }
+
+export const PORTAL_TRENDS_PATH = "/portal/api/trends";
+const DEFAULT_WEEKS = 8;
+const MAX_WEEKS = 26;
+
+/** GET /portal/api/trends: every series, the weekly ones over ?weeks= (1 to 26, default 8). */
+export const handlePortalTrends = behindGate(async (request, env, now) => {
+  const raw = new URL(request.url).searchParams.get("weeks")?.trim();
+  const weeks = raw ? Number(raw) : DEFAULT_WEEKS;
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > MAX_WEEKS)
+    return jsonResponse({ error: `weeks must be a whole number from 1 to ${MAX_WEEKS}.` }, 400);
+  return jsonResponse(await readTrends(env, now, weeks));
+});

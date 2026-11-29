@@ -12,13 +12,13 @@
     }
   ],
   "baseline": {
-    "measured_at": "f79a1ca",
+    "measured_at": "4cb8df0",
     "knip (Worker)": {},
     "knip (dashboard)": {},
     "jscpd": {
-      "clones": 124,
-      "lines": 1032,
-      "percentage": 0.72,
+      "clones": 46,
+      "lines": 362,
+      "percentage": 0.42,
       "unread": 4
     },
     "shared copies": {
@@ -27,27 +27,21 @@
     },
     "legacy": {},
     "size": {
-      "dashboard/dev/mock-api.ts": 3177,
-      "dashboard/src/app/App.tsx": 646,
-      "dashboard/src/app/ConfirmDialog.tsx": 517,
-      "dashboard/src/lib/derive.ts": 513,
-      "dashboard/src/views/SiteTraffic.tsx": 605,
-      "dashboard/src/views/TrendCharts.tsx": 830,
-      "explorer/src/explorer.css": 1639,
-      "explorer/src/explorer.js": 528,
-      "explorer/src/pages.mjs": 816,
-      "scripts/verify-live.mjs": 671,
-      "src/ops-cloudflare.ts": 565,
-      "test/fakes.ts": 1432
+      "dashboard/src/app/App.tsx": 543,
+      "dashboard/src/views/SiteTraffic.tsx": 602,
+      "explorer/src/explorer.css": 1419,
+      "explorer/src/pages.mjs": 796,
+      "scripts/verify-live.mjs": 627,
+      "test/fakes.ts": 526
     },
     "tests": {
-      "files": 274,
-      "cases": 2016
+      "files": 183,
+      "cases": 928
     },
     "comments": {
-      "lines": 7161,
-      "code": 126883,
-      "percentage": 5.34
+      "lines": 3722,
+      "code": 72653,
+      "percentage": 4.87
     }
   }
 }

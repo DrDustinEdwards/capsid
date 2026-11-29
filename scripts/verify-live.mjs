@@ -73,10 +73,24 @@ function parseJson(text) {
   }
 }
 
-// Rethrows anything but NoAnswer so a bug here still crashes.
 function noAnswer(err) {
   if (err instanceof NoAnswer) return err;
   throw err;
+}
+
+// Runs `step` until it returns true or the attempts run out; a NoAnswer from a step is that attempt's loss. Rethrows anything else.
+async function poll(step) {
+  let lost = null;
+  for (let polls = 1; polls <= POLL_ATTEMPTS; polls++) {
+    lost = null;
+    try {
+      if (await step()) return { polls, lost };
+    } catch (err) {
+      lost = noAnswer(err);
+    }
+    if (polls < POLL_ATTEMPTS) await sleep(POLL_INTERVAL_MS);
+  }
+  return { polls: POLL_ATTEMPTS, lost };
 }
 
 const COULD_NOT_RUN = "could-not-run";
@@ -88,39 +102,29 @@ function record(gate, passed, detail) {
 }
 
 // The same response shows the store is bound and the FTS index intact (a Worker on a stale wrangler.jsonc still answers /health). The FTS probe is a MATCH pinned to one document, because COUNT(*) and integrity-check pass on an emptied external-content index.
-// pass or warn is up (a warn is a stale backup or quiet task, which gate 1c and the Portal report), fail is a 503. "ok" is the shape before 2026-10-31, which a rollback still serves.
+// pass or warn is up (a warn is a stale backup or quiet task, which gate 1c and the Portal report), fail is a 503. "ok" is the older shape, which a rollback still serves.
 function isUp(status) {
   return status === "pass" || status === "warn" || status === "ok";
 }
 
 async function gateHealth() {
   const expected = process.env.EXPECT_SHA;
+  /** @type {any} */
   let data = null;
-  let attempt = 0;
-  let lost = null;
-  for (attempt = 1; attempt <= POLL_ATTEMPTS; attempt++) {
-    let resp;
-    try {
-      resp = await request(`${ORIGIN}/health`, { headers: { "Cache-Control": "no-cache" } }, 1);
-      lost = null;
-    } catch (err) {
-      lost = noAnswer(err);
-      if (attempt < POLL_ATTEMPTS) await sleep(POLL_INTERVAL_MS);
-      continue;
-    }
+  const { polls, lost } = await poll(async () => {
+    const resp = await request(`${ORIGIN}/health`, { headers: { "Cache-Control": "no-cache" } }, 1);
     data = parseJson(resp.text);
     // Keep polling through any not-yet-converged state, including a non-JSON response: the previous version may still be serving.
     const storeOk = data?.store?.d1 === "ok" && data?.store?.fts === "ok";
-    const converged =
-      resp.status === 200 && isUp(data?.status) && (!expected || data.sha === expected) && storeOk;
-    if (converged) break;
-    if (attempt < POLL_ATTEMPTS) await sleep(POLL_INTERVAL_MS);
-  }
+    return (
+      resp.status === 200 && isUp(data?.status) && (!expected || data.sha === expected) && storeOk
+    );
+  });
   if (lost) {
     record(
       "1 health + provenance",
       COULD_NOT_RUN,
-      `polls=${POLL_ATTEMPTS}, the last without an answer: ${lost.message}`,
+      `polls=${polls}, the last without an answer: ${lost.message}`,
     );
     return;
   }
@@ -130,7 +134,7 @@ async function gateHealth() {
   const fts = data?.store?.fts ?? "(absent)";
   const passed = live && shaOk && d1 === "ok" && fts === "ok";
   const detail =
-    `status=${data?.status ?? "?"} sha=${(data?.sha ?? "?").slice(0, 8)} d1=${d1} fts=${fts} polls=${attempt}` +
+    `status=${data?.status ?? "?"} sha=${(data?.sha ?? "?").slice(0, 8)} d1=${d1} fts=${fts} polls=${polls}` +
     (expected ? ` expected=${expected.slice(0, 8)}${shaOk ? " MATCH" : " MISMATCH"}` : "");
   record("1 health + provenance", passed, detail);
 }
@@ -146,7 +150,6 @@ async function gateCimdAndDcr() {
     metadata = await request(`${ORIGIN}/.well-known/oauth-authorization-server`, {
       headers: { "Cache-Control": "no-cache" },
     });
-    // Safe to retry: the probe's redirect is on no allowlist, so nothing is written.
     register = await request(`${ORIGIN}/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -170,31 +173,29 @@ async function gateCimdAndDcr() {
     record("2 CIMD, DCR allowlisted", false, `register=${register.status}: ${refused}`);
     return null;
   }
-  // Polled like gates 1 and 6: the first reads after a deploy can reach the previous version (2026-10-10, dbd5e21 failed on a single read one second after gate 1 saw the new sha).
+  // Polled like gates 1 and 6: the first reads after a deploy can reach the previous version.
+  /** @type {any} */
   let doc;
-  let attempt = 0;
-  for (attempt = 1; attempt <= POLL_ATTEMPTS; attempt++) {
-    try {
-      doc = await request(PROBE_CLIENT, {
-        headers: { Accept: "application/json", "Cache-Control": "no-cache" },
-      });
-    } catch (err) {
-      record(
-        "2 CIMD, DCR allowlisted",
-        COULD_NOT_RUN,
-        `the probe document could not be read: ${noAnswer(err).message}`,
-      );
-      return COULD_NOT_RUN;
-    }
-    if (doc.ok) break;
-    if (attempt < POLL_ATTEMPTS) await sleep(POLL_INTERVAL_MS);
+  const { polls, lost } = await poll(async () => {
+    doc = await request(PROBE_CLIENT, {
+      headers: { Accept: "application/json", "Cache-Control": "no-cache" },
+    });
+    return doc.ok;
+  });
+  if (lost) {
+    record(
+      "2 CIMD, DCR allowlisted",
+      COULD_NOT_RUN,
+      `the probe document could not be read: ${lost.message}`,
+    );
+    return COULD_NOT_RUN;
   }
   if (!doc.ok) {
     const body = doc.text.slice(0, 80).replace(/\s+/g, " ");
     record(
       "2 CIMD, DCR allowlisted",
       false,
-      `the probe document answered ${doc.status} at ${PROBE_CLIENT} (polls=${Math.min(attempt, POLL_ATTEMPTS)} server=${doc.headers.get("server") ?? "?"} body=${JSON.stringify(body)})`,
+      `the probe document answered ${doc.status} at ${PROBE_CLIENT} (polls=${polls} server=${doc.headers.get("server") ?? "?"} body=${JSON.stringify(body)})`,
     );
     return null;
   }
@@ -202,7 +203,7 @@ async function gateCimdAndDcr() {
   record(
     "2 CIMD, DCR allowlisted",
     bad === null,
-    `register=${register.status} probe=${PROBE_CLIENT} polls=${attempt}${bad ? `: ${bad}` : ""}`,
+    `register=${register.status} probe=${PROBE_CLIENT} polls=${polls}${bad ? `: ${bad}` : ""}`,
   );
   return bad === null ? PROBE_CLIENT : null;
 }
@@ -214,7 +215,6 @@ async function gateCanary() {
   const token = process.env.CLOUDFLARE_API_TOKEN;
   const key = `client:${CANARY_CLIENT.id}`;
 
-  // No credentials: assert nothing and say so, rather than failing an interactive run that never had a token.
   if (!account || !token) {
     record(
       "2b canary client record",
@@ -316,24 +316,16 @@ async function gateConsentForm(clientId) {
 
 async function gateCsp(clientId) {
   let csp = null;
-  let attempt = 0;
-  let lost = null;
-  for (attempt = 1; attempt <= POLL_ATTEMPTS; attempt++) {
-    try {
-      const resp = await request(authorizeUrl(clientId), { redirect: "manual" }, 1);
-      lost = null;
-      csp = resp.headers.get("content-security-policy");
-      if (!csp || !/form-action/i.test(csp)) break;
-    } catch (err) {
-      lost = noAnswer(err);
-    }
-    if (attempt < POLL_ATTEMPTS) await sleep(POLL_INTERVAL_MS);
-  }
+  const { polls, lost } = await poll(async () => {
+    const resp = await request(authorizeUrl(clientId), { redirect: "manual" }, 1);
+    csp = resp.headers.get("content-security-policy");
+    return !csp || !/form-action/i.test(csp);
+  });
   if (lost) {
     record(
       "4 consent CSP permits the chain",
       COULD_NOT_RUN,
-      `polls=${POLL_ATTEMPTS}, the last without an answer: ${lost.message}`,
+      `polls=${polls}, the last without an answer: ${lost.message}`,
     );
     return;
   }
@@ -343,8 +335,8 @@ async function gateCsp(clientId) {
     "4 consent CSP permits the chain",
     passed,
     passed
-      ? `polls=${attempt} csp=${csp ?? "(none)"}`
-      : `polls=${attempt} form-action present after ${POLL_ATTEMPTS} polls: ${csp}`,
+      ? `polls=${polls} csp=${csp ?? "(none)"}`
+      : `polls=${polls} form-action present after ${POLL_ATTEMPTS} polls: ${csp}`,
   );
 }
 
@@ -361,6 +353,7 @@ async function gateSecurityHeaders(clientId) {
       note: "synthetic probe from scripts/verify-live.mjs, not a real violation",
     },
   });
+  /** @type {[string, string, any][]} */
   const surfaces = [
     ["/health", "json", { url: `${ORIGIN}/health` }],
     // inlineStyles: the consent dialog's policy (CONSENT_DIALOG_HEADERS) allows inline CSS on purpose, and its
@@ -400,22 +393,6 @@ async function gateSecurityHeaders(clientId) {
       "other",
       { url: `${ORIGIN}/portal/`, init: { redirect: "manual" }, status: 404 },
     ],
-    // The Portal moved from /console with no redirects: each old address is the Worker's plain 404. A 302 is an added redirect, a 200 the old page back.
-    [
-      "/console gone",
-      "other",
-      { url: `${ORIGIN}/console`, init: { redirect: "manual" }, status: 404 },
-    ],
-    [
-      "/console/app/ gone",
-      "other",
-      { url: `${ORIGIN}/console/app/`, init: { redirect: "manual" }, status: 404 },
-    ],
-    [
-      "/console/callback gone",
-      "other",
-      { url: `${ORIGIN}/console/callback`, init: { redirect: "manual" }, status: 404 },
-    ],
     ["/nope 404", "other", { url: `${ORIGIN}/nope` }],
     [
       "/csp-report",
@@ -433,22 +410,13 @@ async function gateSecurityHeaders(clientId) {
   ];
 
   let problems = [];
-  let attempt = 0;
-  let lost = null;
-  for (attempt = 1; attempt <= POLL_ATTEMPTS; attempt++) {
+  const { polls, lost } = await poll(async () => {
     problems = [];
-    lost = null;
     for (const [label, cls, { url, init, noStore, status, inlineStyles }] of surfaces) {
-      let resp;
-      try {
-        resp = await request(url, {
-          ...init,
-          headers: { "Cache-Control": "no-cache", ...init?.headers },
-        });
-      } catch (err) {
-        lost = noAnswer(err);
-        break;
-      }
+      const resp = await request(url, {
+        ...init,
+        headers: { "Cache-Control": "no-cache", ...init?.headers },
+      });
       const h = (name) => resp.headers.get(name);
 
       if (status && resp.status !== status)
@@ -468,15 +436,14 @@ async function gateSecurityHeaders(clientId) {
       if (cls === "html" && !(h("content-type") ?? "").toLowerCase().includes("text/html"))
         problems.push(`${label}: expected html, got ${h("content-type")}`);
     }
-    if (!lost && problems.length === 0) break;
-    if (attempt < POLL_ATTEMPTS) await sleep(POLL_INTERVAL_MS);
-  }
+    return problems.length === 0;
+  });
 
   if (lost) {
     record(
       "6 security headers per class",
       COULD_NOT_RUN,
-      `polls=${POLL_ATTEMPTS}, the last without an answer: ${lost.message}`,
+      `polls=${polls}, the last without an answer: ${lost.message}`,
     );
     return;
   }
@@ -484,8 +451,8 @@ async function gateSecurityHeaders(clientId) {
     "6 security headers per class",
     problems.length === 0,
     problems.length === 0
-      ? `polls=${attempt} ${surfaces.length} surfaces clean`
-      : `polls=${attempt} ${problems.length} problems: ${problems.slice(0, 6).join("; ")}${problems.length > 6 ? " ..." : ""}`,
+      ? `polls=${polls} ${surfaces.length} surfaces clean`
+      : `polls=${polls} ${problems.length} problems: ${problems.slice(0, 6).join("; ")}${problems.length > 6 ? " ..." : ""}`,
   );
 }
 
@@ -511,7 +478,6 @@ async function gateAccessRedirect(clientId, form) {
   }
   const location = resp.headers.get("location") ?? "";
   const problem = accessRedirectProblem(resp.status, location, ORIGIN);
-  // The origin and path only: the query carries this run's state and nonce.
   const parsed = URL.canParse(location) ? new URL(location) : null;
   const shown = parsed ? parsed.origin + parsed.pathname : location || "(none)";
   record(
@@ -592,23 +558,15 @@ async function gateMcpCall() {
     return { status: resp.status, text: resp.text };
   };
   let problems = [];
-  let attempt = 0;
-  let lost = null;
-  for (attempt = 1; attempt <= POLL_ATTEMPTS; attempt++) {
-    lost = null;
-    try {
-      problems = await probeMcp(post);
-    } catch (err) {
-      lost = noAnswer(err);
-    }
-    if (!lost && problems.length === 0) break;
-    if (attempt < POLL_ATTEMPTS) await sleep(POLL_INTERVAL_MS);
-  }
+  const { polls, lost } = await poll(async () => {
+    problems = await probeMcp(post);
+    return problems.length === 0;
+  });
   if (lost) {
     record(
       "8 MCP call through /ops/mcp",
       COULD_NOT_RUN,
-      `polls=${POLL_ATTEMPTS}, the last without an answer: ${lost.message}`,
+      `polls=${polls}, the last without an answer: ${lost.message}`,
     );
     return;
   }
@@ -616,8 +574,8 @@ async function gateMcpCall() {
     "8 MCP call through /ops/mcp",
     problems.length === 0,
     problems.length === 0
-      ? `polls=${attempt} 2025-11-25 and 2026-07-28: handshake, tools/list, read`
-      : `polls=${attempt} ${problems.join("; ")}`,
+      ? `polls=${polls} 2025-11-25 and 2026-07-28: handshake, tools/list, read`
+      : `polls=${polls} ${problems.join("; ")}`,
   );
 }
 
@@ -652,8 +610,6 @@ if (clientId && clientId !== COULD_NOT_RUN) {
 await gatePortalHost();
 await gateMcpCall();
 
-// process.exitCode rather than process.exit(): exiting with fetch sockets still closing
-// trips a libuv assertion on Windows and replaces the exit code with 3221226505.
 const failed = results.filter((r) => r.passed === false);
 const norun = results.filter((r) => r.passed === COULD_NOT_RUN);
 console.log(

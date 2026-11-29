@@ -1,7 +1,8 @@
 import { Banner } from "capsomer/react/banner";
 import { useUrlFilters } from "capsomer/react/route-hooks";
 import { useApp } from "../app/ctx";
-import { fetchActivity } from "../lib/api";
+import { Link } from "../lib/router";
+import { get } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { actionWords } from "../lib/audit-words";
 import { ago } from "../lib/format";
@@ -15,30 +16,35 @@ import { Row, RowList } from "capsomer/react/row-list";
 import "capsomer/group.css";
 import "capsomer/row-list.css";
 import { ReadAgain } from "capsomer/react/read-state";
-import { PageHead, ProjectSelect } from "./shared";
-import { Suspense, lazy } from "react";
-import { trendChart } from "./charts";
+import { ProjectSelect } from "./shared";
+import { useFigures } from "../lib/trends";
+import { boardChart, trendChart } from "./charts";
 import { ChartSlot } from "../ui/ChartSlot";
 
-const SinceLastLooked = lazy(() =>
-  import("./Overnight").then((m) => ({ default: m.SinceLastLooked })),
-);
 const MinutesTile = trendChart("MinutesTile");
-const WaitingChart = trendChart("WaitingChart");
+const ServerFigure = boardChart("ServerFigure");
 
-const TARGET_LABEL: Record<"job" | "document", string> = {
-  job: "(job)",
-  document: "(mirror document)",
-};
+function WhoActed() {
+  const figs = useFigures("agents");
+  const d = figs.data;
+  if (!d) return null;
+  if (!d.figures.who_acted)
+    return <p className="cap-text">{d.empty.who_acted ?? "No one acted."}</p>;
+  return (
+    <ChartSlot>
+      <ServerFigure html={d.figures.who_acted} narrow={d.figures.who_acted_weeks} />
+    </ChartSlot>
+  );
+}
 
 export function Activity() {
-  const { feed, now: appNow } = useApp();
-  const filters = useUrlFilters(["namespace", "actor"] as const);
+  const { feed, now: appNow, href } = useApp();
+  const filters = useUrlFilters(["namespace", "actor"] as const, { fixed: { tab: "activity" } });
   const { namespace, actor } = filters.applied;
   const { namespace: nsInput, actor: actorInput } = filters.input;
 
-  const load = useAnswer<PortalActivity>(["activity", namespace, actor], () =>
-    fetchActivity({ namespace, actor }),
+  const load = useAnswer(["activity", namespace, actor], () =>
+    get<PortalActivity>("/activity", { namespace, actor }),
   );
 
   const data = load.data;
@@ -52,12 +58,9 @@ export function Activity() {
   ].sort();
 
   return (
-    <div className="cap-admin-page">
-      <PageHead title="Activity" />
-      <Suspense fallback={null}>
-        <SinceLastLooked />
-      </Suspense>
+    <div className="cap-stack">
       <WeeklyDigest />
+      <WhoActed />
       <form
         className="cap-cluster"
         data-gap="3"
@@ -129,7 +132,7 @@ export function Activity() {
         {!data && load.loading ? (
           <Spinner layout="page" label="Reading the activity..." />
         ) : data && data.rows.length ? (
-          <div className="cap-table-wrap">
+          <div className="cap-table-wrap" data-reflow="">
             <table className="cap-table">
               <thead>
                 <tr>
@@ -142,34 +145,28 @@ export function Activity() {
               </thead>
               <tbody>
                 {data.rows.map((r) => (
-                  <tr
-                    key={r.id}
-                    className="click"
-                    data-row=""
-                    data-open={`audit:${r.id}`}
-                    tabIndex={0}
-                  >
-                    <td className="cap-num" title={utc(parse(r.at))}>
-                      {ago(parse(r.at), now)}
+                  <tr key={r.id}>
+                    <td data-label="When" className="cap-num" title={utc(parse(r.at))}>
+                      <Link href={href(`audit:${r.id}`)} data-row="">
+                        {ago(parse(r.at), now)}
+                      </Link>
                     </td>
-                    <td className="cap-mono">
-                      {r.actor ?? <Missing />}
+                    <td data-label="Who" className="cap-mono">
+                      {r.actor ?? <Missing reason="the row names no actor">unrecorded</Missing>}
                       {r.client && <div className="src">via {r.client}</div>}
                     </td>
-                    <td>
+                    <td data-label="What">
                       {actionWords(r.action) ?? (
                         <span className="cap-mono">{r.action ?? <Missing />}</span>
                       )}
-                      {r.target && (
-                        <span className="cap-text" data-tone="dim">
-                          {" "}
-                          {TARGET_LABEL[r.target]}
-                        </span>
-                      )}
                       {actionWords(r.action) && <div className="src cap-mono">{r.action}</div>}
                     </td>
-                    <td className="cap-mono">{r.namespace ?? <Missing />}</td>
-                    <td className="cap-mono wrap">{r.path ?? <Missing />}</td>
+                    <td data-label="Project" className="cap-mono">
+                      {r.namespace ?? <Missing />}
+                    </td>
+                    <td data-label="Path" className="cap-mono wrap">
+                      {r.path ?? <Missing />}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -186,9 +183,6 @@ export function Activity() {
       <div className="chart-row" id="trends">
         <ChartSlot>
           <MinutesTile />
-        </ChartSlot>
-        <ChartSlot>
-          <WaitingChart />
         </ChartSlot>
       </div>
     </div>

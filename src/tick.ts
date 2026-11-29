@@ -1,10 +1,7 @@
 import type { Env } from "./env";
-import { autoMergeTick } from "./auto-merge-tick";
-import { mergeResumeTick } from "./merge-resume";
-import { returnDueParked } from "./jobs";
-import { sweepIfDue } from "./outcome-prs-sweep";
 import { offaccountDispatchTick } from "./offaccount-dispatch";
-import { runTask, type TaskResult } from "./task-runs";
+import { runTask, TASKS, type TaskId, type TaskResult } from "./task-runs";
+import { runQueuedCapsidJobs } from "./site-jobs";
 import { watcherTick } from "./watcher";
 import { gatherFindings } from "./watcher-gather";
 import { maintenanceTick } from "./maintenance";
@@ -15,279 +12,114 @@ import { pushTick } from "./push";
 import { sitePulseTick } from "./site-pulse";
 import { type Fetch, signedInCrawlTick } from "./signed-in-crawl";
 import { digestTick } from "./digest";
-import { unitsTick } from "./merge-units";
-import { mergeSafetyTick } from "./merge-safety";
-import { logEvent } from "@dustinedwards/site-runtime/log";
+import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
+import { CRON_SKIPPED } from "@dustinedwards/site-runtime/cron";
+import { withLease } from "@dustinedwards/site-runtime/cron-lock";
+import { MINUTE_MS } from "./time";
 
-// The five-minute tick's steps, in order. Each is its own task in the run ledger (src/task-runs.ts): runTask records a run, and records and logs a throw without rethrowing, so one step's throw does not stop the rest. A step not due returns null from its judge and records nothing.
-export async function runTick(env: Env, now: Date, self?: Fetch): Promise<void> {
-  // Auto-merge. The policy document decides whether it does anything; it ships
-  // disabled, and a disabled policy is not a run. A policy that cannot be read or is
-  // refused is.
+// One tick step as its own task in the run ledger. A throw is recorded and logged, never rethrown, so one
+// step cannot stop the rest; a step that did not run records nothing; `failed` makes the run refused.
+type Ran<T> = T extends { ran: true } ? T : T extends { ran: false } ? never : T;
+
+async function step<T extends { ran: boolean }>(
+  env: Env,
+  id: TaskId,
+  body: () => Promise<T>,
+  failed: (report: Ran<T>) => boolean = () => false,
+): Promise<void> {
+  const tag = id.toUpperCase().replaceAll("-", "_");
   await runTask(
     env,
-    "auto-merge",
-    () => autoMergeTick(env, now),
-    (merged): TaskResult => {
-      if (merged.ran) {
-        logEvent("AUTO_MERGE", { message: `AUTO_MERGE ${merged.note}` });
-        return { outcome: "ok", reason: merged.note };
-      }
-      return merged.policy_version === null ? { outcome: "refused", reason: merged.note } : null;
+    id,
+    body,
+    (value) => {
+      if (!value.ran) return null;
+      const report = value as Ran<T> & { note: string };
+      const bad = failed(report);
+      logEvent(tag, { message: `${tag} ${report.note}` }, { level: bad ? "error" : "log" });
+      return { outcome: bad ? "refused" : "ok", reason: report.note };
     },
-    { tag: "AUTO_MERGE_THREW:", rethrow: false },
+    { tag: `${tag}_THREW:`, rethrow: false },
   );
+}
 
-  // The watcher, on its own half-hourly stamp. It only posts jobs, so the worst a
-  // broken pass can do is add a row to the queue.
-  await runTask(
-    env,
-    "watcher",
-    () => watcherTick(env, now, () => gatherFindings(env, now)),
-    (watched): TaskResult => {
-      if (!watched.ran) return null;
-      logEvent("WATCHER", { message: `WATCHER ${watched.note}` });
-      return { outcome: "ok", reason: watched.note };
-    },
-    { tag: "WATCHER_THREW:", rethrow: false },
-  );
-
-  // Merge units (src/merge-units.ts): after the watcher, which records rollbacks in deploy_outcomes. It proposes promotions and demotions and suspends a unit whose unattended merge was rolled back; the suspension only narrows. Recorded only when something changed.
-  await runTask(
-    env,
-    "merge-units",
-    () => unitsTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent(
-        "MERGE_UNITS",
-        { message: `MERGE_UNITS ${report.note}` },
-        { level: report.newly_suspended.length ? "error" : "log" },
-      );
-      return { outcome: "ok", reason: report.note };
-    },
-    { tag: "MERGE_UNITS_THREW:", rethrow: false },
-  );
-
-  // The auto-merge safety meter and shutoff (src/merge-safety.ts): after merge-units. Its revert pass runs at most half-hourly; the counts and shutoff read D1 only, every tick. A namespace it pauses only narrows. Recorded only when something changed.
-  await runTask(
-    env,
-    "merge-safety",
-    () => mergeSafetyTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent(
-        "MERGE_SAFETY",
-        { message: `MERGE_SAFETY ${report.note}` },
-        { level: report.newly_paused.length ? "error" : "log" },
-      );
-      return { outcome: "ok", reason: report.note };
-    },
-    { tag: "MERGE_SAFETY_THREW:", rethrow: false },
-  );
-
-  // Stale jobs: a blocked job whose named pull requests have all merged goes back to its
-  // holder with a note. It resumes and never completes; see src/merge-resume.ts. Recorded
-  // only when it resumed something, so the ledger is not one empty pass every five minutes.
-  await runTask(
-    env,
-    "merge-resume",
-    () => mergeResumeTick(env, now),
-    (report): TaskResult => {
-      // A stale:prs cache that could not be written is recorded even on a pass that
-      // resumed nothing, so the stale view's missing rows have a cause on the ledger.
-      if (report.cache_error) {
-        logEvent(
-          "MERGE_RESUME_CACHE",
-          { message: `MERGE_RESUME_CACHE ${report.note}` },
-          { level: "error" },
-        );
-        return { outcome: "refused", reason: report.note };
-      }
-      if (report.resumed.length === 0) return null;
-      logEvent("MERGE_RESUME", { message: `MERGE_RESUME ${report.note}` });
-      return { outcome: "ok", reason: report.note };
-    },
-    { tag: "MERGE_RESUME_THREW:", rethrow: false },
-  );
-
-  // Parked jobs whose due date passed go back to the queue (src/jobs-park.ts). Recorded
-  // only when one was due; a due job kept parked (its title is taken) is a refusal on the
-  // ledger, and the inbox shows it until the seat acts.
-  await runTask(
-    env,
-    "park-due",
-    () => returnDueParked(env, now),
-    (report): TaskResult | null => {
-      if (report.returned.length === 0 && report.kept.length === 0) return null;
-      logEvent("PARK_DUE", { message: `PARK_DUE ${report.note}` });
-      return { outcome: report.kept.length ? "refused" : "ok", reason: report.note };
-    },
-    { tag: "PARK_DUE_THREW:", rethrow: false },
-  );
-
-  // The nightly Amazon copy (capsid-backups' offaccount.yml), started from here when GitHub's
-  // schedule has not started it by 11:25 UTC (src/offaccount-dispatch.ts). Not due, or a day
-  // that has its run, is not a run.
-  await runTask(
+// In order: the push step runs after the watcher, so a rollback it just recorded is alerted this tick.
+async function runTick(env: Env, now: Date, self?: Fetch): Promise<void> {
+  await step(env, "watcher", () => watcherTick(env, now, () => gatherFindings(env, now)));
+  await step(
     env,
     "offaccount-dispatch",
     () => offaccountDispatchTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent(
-        "OFFACCOUNT_DISPATCH",
-        { message: `OFFACCOUNT_DISPATCH ${report.note}` },
-        { level: report.ok ? "log" : "error" },
-      );
-      return { outcome: report.ok ? "ok" : "refused", reason: report.note };
-    },
-    { tag: "OFFACCOUNT_DISPATCH_THREW:", rethrow: false },
+    (r) => !r.ok,
   );
-
-  // The daily maintenance pass (src/maintenance.ts): once a UTC day after 11:00, it lists what has
-  // gone stale for the seat's morning read.
-  await runTask(
-    env,
-    "maintenance",
-    () => maintenanceTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent("MAINTENANCE", { message: `MAINTENANCE ${report.note}` });
-      return { outcome: "ok", reason: report.note };
-    },
-    { tag: "MAINTENANCE_THREW:", rethrow: false },
-  );
-
-  // The public system model (src/public-data.ts): once a UTC day, repo visibility read from GitHub,
-  // the model filtered by toPublic and stored for /public/model/v1.json, and the public repos' code
-  // maps for /public/code/v1.json, rebuilt hourly.
-  await runTask(
+  await step(env, "maintenance", () => maintenanceTick(env, now));
+  // A code map that would not parse is refused; the model was still built.
+  await step(
     env,
     "public-build",
     () => publicBuildTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      // A code map that would not parse is a refusal the ledger shows; the model was still built.
-      const failed = "codeFailed" in report;
-      logEvent(
-        "PUBLIC_BUILD",
-        { message: `PUBLIC_BUILD ${report.note}` },
-        { level: failed ? "error" : "log" },
-      );
-      return { outcome: failed ? "refused" : "ok", reason: report.note };
-    },
-    { tag: "PUBLIC_BUILD_THREW:", rethrow: false },
+    (r) => "codeFailed" in r,
   );
-
-  // The versions and secrets models (src/system-facts.ts): once a UTC day after 06:00, every model repo's package pins and every Worker's secret names and stores, so the 11:00 maintenance pass lists their drift. A half that cannot be read keeps its last good document and is recorded as refused.
-  await runTask(
+  await step(
     env,
     "system-facts",
     () => systemFactsTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent(
-        "SYSTEM_FACTS",
-        { message: `SYSTEM_FACTS ${report.note}` },
-        { level: report.failed ? "error" : "log" },
-      );
-      return { outcome: report.failed ? "refused" : "ok", reason: report.note };
-    },
-    { tag: "SYSTEM_FACTS_THREW:", rethrow: false },
+    (r) => r.failed,
   );
-
-  // The meaning index (src/doc-index.ts): when documents changed since the last sync
-  // started, AI Search is asked to sync from D1. A refused request is recorded as refused
-  // and asked again on the next tick.
-  await runTask(
+  await step(
     env,
     "doc-index",
     () => docIndexTick(env),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent(
-        "DOC_INDEX",
-        { message: `DOC_INDEX ${report.note}` },
-        { level: report.failed > 0 ? "error" : "log" },
-      );
-      return { outcome: report.failed > 0 ? "refused" : "ok", reason: report.note };
-    },
-    { tag: "DOC_INDEX_THREW:", rethrow: false },
+    (r) => r.failed > 0,
   );
-
-  // The daily merge-state sweep. Outcome rows record a pull request as unmerged when written,
-  // because the driver blocks and the seat merges afterwards. The merge path corrects the rows it
-  // can see; this catches the rest (a merge done with gh, and rows from before the join table
-  // existed).
-  await runTask(
-    env,
-    "outcome-sweep",
-    () => sweepIfDue(env, now),
-    (swept): TaskResult => {
-      if (!swept) return null;
-      const line = `checked ${swept.checked}, changed ${swept.changed}, seeded ${swept.seeded}, backfilled ${swept.backfilled}`;
-      logEvent("OUTCOME_SWEEP", { message: `OUTCOME_SWEEP ${line}` });
-      return { outcome: "ok", reason: line };
-    },
-    { tag: "OUTCOME_SWEEP_THREW:", rethrow: false },
-  );
-
-  // The site pulse (src/site-pulse.ts): every site's health route, every tick, so a site
-  // down on two probes in a row reaches the push step below ten minutes after it fell.
-  // Recorded only when a site was called down or came back.
-  await runTask(
-    env,
-    "site-pulse",
-    () => sitePulseTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent("SITE_PULSE", { message: `SITE_PULSE ${report.note}` }, { level: "error" });
-      return { outcome: "ok", reason: report.note };
-    },
-    { tag: "SITE_PULSE_THREW:", rethrow: false },
-  );
-
-  // The signed-in crawl (src/signed-in-crawl.ts): hourly, the Portal through this Worker's own handler (`self`),
-  // published for devkit's scoreboard. Recorded only when it ran.
-  if (self) {
-    await runTask(
-      env,
-      "signed-in-crawl",
-      () => signedInCrawlTick(env, now, self),
-      (report): TaskResult => (report ? { outcome: "ok", reason: report.note } : null),
-      { tag: "SIGNED_IN_CRAWL_THREW:", rethrow: false },
-    );
-  }
-
-  // Phone alerts (src/push.ts): after the auto-merge step and the watcher, so a pull request or rollback they just recorded is seen this tick. Spends no model tokens. Recorded only when an alert was due; no key or no device is not a run.
-  await runTask(
+  await step(env, "site-pulse", () => sitePulseTick(env, now));
+  if (self) await step(env, "signed-in-crawl", () => signedInCrawlTick(env, now, self));
+  await step(
     env,
     "push",
     () => pushTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent("PUSH", { message: `PUSH ${report.note}` });
-      return { outcome: report.sent.length > 0 ? "ok" : "refused", reason: report.note };
-    },
-    { tag: "PUSH_THREW:", rethrow: false },
+    (r) => r.sent.length === 0,
   );
-
-  // The daily email digest (src/digest.ts): once a UTC day, and only once Email Routing is
-  // on. Off or not due is not a run; a send Cloudflare refused is recorded as refused.
-  await runTask(
+  await step(
     env,
     "digest",
     () => digestTick(env, now),
-    (report): TaskResult => {
-      if (!report.ran) return null;
-      logEvent(
-        "DIGEST",
-        { message: `DIGEST ${report.note}` },
-        { level: report.sent ? "log" : "error" },
-      );
-      return { outcome: report.sent ? "ok" : "refused", reason: report.note };
-    },
-    { tag: "DIGEST_THREW:", rethrow: false },
+    (r) => !r.sent,
   );
+}
+
+const TICK_MS = 5 * MINUTE_MS;
+// Twice the tick's timeout, as runJobs leases a job.
+const TICK_LEASE_MS = 2 * (TASKS.find((t) => t.id === "tick")?.timeout_ms ?? TICK_MS);
+
+// TICK_CRON's work, from the trigger and from CronTicker: the run-now asks, and the tick under its lease, so a late
+// trigger and the ticker never run it at once. The tick's throw is rethrown so the invocation shows as failed.
+export async function runTickCron(env: Env, self?: Fetch): Promise<void> {
+  await Promise.all([
+    runQueuedCapsidJobs(env).catch((err: unknown) =>
+      logEvent(
+        "RUN_NOW_THREW",
+        { message: `RUN_NOW_THREW ${errorMessage(err)}` },
+        { level: "error" },
+      ),
+    ),
+    runTask(
+      env,
+      "tick",
+      () => withLease(env.CRON_LOCK, "tick", TICK_LEASE_MS, () => runTick(env, new Date(), self)),
+      (ran): TaskResult =>
+        ran === CRON_SKIPPED
+          ? null
+          : { outcome: "ok", reason: "the tick's steps ran; each records its own run" },
+      { tag: "TICK_THREW", rethrow: true },
+    ),
+  ]);
+}
+
+// The trigger missed a run: no tick has started within a period and a minute.
+export async function tickMissed(env: Env, now: Date): Promise<boolean> {
+  const last = await env.DB.prepare(
+    `SELECT started_at FROM task_runs WHERE task = 'tick' ORDER BY id DESC LIMIT 1`,
+  ).first<{ started_at: string }>();
+  return !last || now.getTime() - Date.parse(last.started_at) > TICK_MS + MINUTE_MS;
 }

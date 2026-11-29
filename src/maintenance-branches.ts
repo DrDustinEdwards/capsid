@@ -12,21 +12,21 @@ import { auditStatement } from "./store-guards";
 import { DAY_MS } from "./time";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
-// On, at most PRUNE_CAP per repo per run are deleted, each re-read just before and audit-logged
-// with the sha it pointed at so it can be put back. A keep list in APP_KV (empty default) names
-// branches never pruned and never listed.
 
-/**
- * The switch the seat sets to "on" to let the pass delete merged branches. Anything else, or no
- * key, is off. A KV key rather than a control: a control would add to a served tool's surface
- * (CLAUDE.md, Tool surface).
- */
+const branches = (n: number, what = "") =>
+  `${n} ${what ? `${what} ` : ""}${n === 1 ? "branch" : "branches"}`;
+// The branch rule: a merged branch is deleted daily; an unmerged one only with no open pull request
+// and no commit for UNMERGED_DAYS; one with commits after its merge never, and it is listed. At most
+// PRUNE_CAP per repo per run, each tip re-read first and audit-logged with its sha and restore
+// command before the delete. A keep list in APP_KV names branches never pruned and never listed.
+
+/** The auto-prune is on unless the seat sets this key to "off". */
 export const PRUNE_SWITCH_KEY = "maintenance:prune-merged";
 export const BRANCH_KEEP_KEY = "maintenance:branch-keep";
 
 export const PRUNE_CAP = 25;
 const STALE_DAYS = 30;
-const ORPHAN_DAYS = 2;
+const UNMERGED_DAYS = 14;
 // Commit dates read per repo per run; more stale candidates are listed as not checked.
 const AGE_READS_PER_REPO = 30;
 const MAX_ITEMS_PER_RULE = 50;
@@ -39,20 +39,14 @@ interface BranchSettings {
 }
 
 export interface BranchReaders {
-  /**
-   * The prune rule's plan for the namespace's repo, with the keep list applied. Throws when a list
-   * could not be read.
-   */
+  /** The plan for the namespace's repo, keep list applied. Throws when a list could not be read. */
   plan(namespace: string, keep: string[]): Promise<PrunePlan>;
   committedAt(plan: PrunePlan, sha: string): Promise<string>;
-  /**
-   * Delete up to `cap` of the plan's candidates, each tip re-read first, calling `onDeleted` after
-   * each delete and before the next.
-   */
+  /** Delete up to `cap` candidates, each tip re-read first and `record`ed before its delete. */
   prune(
     plan: PrunePlan,
     cap: number,
-    onDeleted: (c: PruneCandidate) => Promise<void>,
+    record: (c: PruneCandidate) => Promise<void>,
   ): Promise<{ deleted: PruneCandidate[]; skipped: PruneKept[]; remaining: number }>;
 }
 
@@ -76,7 +70,7 @@ async function readBranchSettings(kv: KVNamespace): Promise<BranchSettings> {
       keep[ns] = names as string[];
     }
   }
-  return { prune: switchRaw === "on", keep };
+  return { prune: switchRaw !== "off", keep };
 }
 
 const days = (ms: number): number => Math.floor(ms / DAY_MS);
@@ -109,34 +103,39 @@ export async function gatherBranchItems(
     }
     read[namespace] = plan.branchesRead;
     let prunedHere = 0;
+    // A failed audit write stops the deletes and the pass.
+    const record = async (c: PruneCandidate) => {
+      await auditStatement(env.DB, SYSTEM_ACTOR, PRUNE_AUDIT_ACTION, namespace, null, {
+        repo: plan.repo,
+        branch: c.branch,
+        sha: c.sha,
+        pr: c.pr,
+        restore: restore(c),
+      }).run();
+    };
+
+    for (const k of plan.kept.filter((k) => k.afterMerge).slice(0, MAX_ITEMS_PER_RULE))
+      items.push({
+        rule: "branch-merged",
+        namespace,
+        line: `${plan.repo} branch ${k.branch} has commits after pull request #${k.afterMerge} merged (tip ${k.sha}), so it is never deleted: open a pull request for them, or delete it.`,
+      });
 
     if (settings.prune) {
-      // One audit row per deleted branch, written before the next delete, with the sha it pointed at:
-      // the deletion is put back by pushing that sha to the branch name (snapshot invariant,
-      // test/write-invariants.test.ts). A failed audit write stops the deletes and the pass.
-      const done = await readers.prune(plan, PRUNE_CAP, async (c) => {
-        await auditStatement(env.DB, SYSTEM_ACTOR, PRUNE_AUDIT_ACTION, namespace, null, {
-          repo: plan.repo,
-          branch: c.branch,
-          sha: c.sha,
-          pr: c.pr,
-        }).run();
-      });
+      const done = await readers.prune(plan, PRUNE_CAP, record);
       pruned += done.deleted.length;
       prunedHere = done.deleted.length;
       for (const c of done.deleted.slice(0, MAX_ITEMS_PER_RULE)) {
         items.push({
           rule: "branch-pruned",
           namespace,
-          job: null,
-          line: `${plan.repo} branch ${c.branch} was deleted: pull request #${c.pr} merged from its tip ${c.sha}. Put it back with git push origin ${c.sha}:refs/heads/${c.branch} if it was wanted.`,
+          line: `${plan.repo} branch ${c.branch} was deleted: pull request #${c.pr} merged from its tip ${c.sha}. Put it back with ${restore(c)} if it was wanted.`,
         });
       }
       for (const s of done.skipped) {
         items.push({
           rule: "branch-merged",
           namespace,
-          job: null,
           line: `${plan.repo} branch ${s.branch} is merged and was not pruned: ${s.reason}.`,
         });
       }
@@ -144,8 +143,7 @@ export async function gatherBranchItems(
         items.push({
           rule: "branch-merged",
           namespace,
-          job: null,
-          line: `${done.remaining} more merged branch(es) in ${plan.repo} wait for the next run (${PRUNE_CAP} are deleted per repo per run).`,
+          line: `${branches(done.remaining, "more merged")} in ${plan.repo} wait for the next run (${PRUNE_CAP} are deleted per repo per run).`,
         });
       }
     } else if (plan.prune.length > 0) {
@@ -153,15 +151,13 @@ export async function gatherBranchItems(
         items.push({
           rule: "branch-merged",
           namespace,
-          job: null,
           line: `${plan.repo} branch ${c.branch} is merged (pull request #${c.pr}, tip ${c.sha}): delete it, or keep-list it.`,
         });
       }
       items.push({
         rule: "branch-merged",
         namespace,
-        job: null,
-        line: `${plan.prune.length} merged branch(es) in ${plan.repo} would be pruned; the auto-prune is off, so none was deleted.`,
+        line: `${branches(plan.prune.length, "merged")} in ${plan.repo} would be pruned; the auto-prune, on by default, is turned off, so none was deleted.`,
       });
     }
 
@@ -180,7 +176,7 @@ export async function gatherBranchItems(
       items.push(
         notChecked(
           namespace,
-          `${orphans.length - reading.length} branch(es) in ${plan.repo} with no open pull request had their age not read`,
+          `${branches(orphans.length - reading.length)} in ${plan.repo} with no open pull request had their age not read`,
         ),
       );
     }
@@ -205,7 +201,7 @@ export async function gatherBranchItems(
     stale.sort((a, b) => b.ms - a.ms);
 
     if (settings.prune && plan.listsComplete) {
-      const old = stale.filter((s) => s.ms >= ORPHAN_DAYS * DAY_MS);
+      const old = stale.filter((s) => s.ms >= UNMERGED_DAYS * DAY_MS);
       const budget = Math.max(0, PRUNE_CAP - prunedHere);
       const done =
         old.length === 0
@@ -213,14 +209,7 @@ export async function gatherBranchItems(
           : await readers.prune(
               { ...plan, prune: old.map((s) => ({ branch: s.branch, sha: s.sha, pr: null })) },
               budget,
-              async (c) => {
-                await auditStatement(env.DB, SYSTEM_ACTOR, PRUNE_AUDIT_ACTION, namespace, null, {
-                  repo: plan.repo,
-                  branch: c.branch,
-                  sha: c.sha,
-                  pr: null,
-                }).run();
-              },
+              record,
             );
       pruned += done.deleted.length;
       const why = new Map(old.map((s) => [s.branch, s]));
@@ -229,23 +218,20 @@ export async function gatherBranchItems(
         items.push({
           rule: "branch-pruned",
           namespace,
-          job: null,
-          line: `${plan.repo} branch ${c.branch} was deleted: no open pull request and no commit for ${s.age} days (${s.reason}). Put it back with git push origin ${c.sha}:refs/heads/${c.branch} if it was wanted.`,
+          line: `${plan.repo} branch ${c.branch} was deleted: no open pull request and no commit for ${s.age} days (${s.reason}). Put it back with ${restore(c)} if it was wanted.`,
         });
       }
       for (const k of done.skipped)
         items.push({
           rule: "branch-stale",
           namespace,
-          job: null,
           line: `${plan.repo} branch ${k.branch} is old and was not pruned: ${k.reason}.`,
         });
       if (done.remaining > 0) {
         items.push({
           rule: "branch-stale",
           namespace,
-          job: null,
-          line: `${done.remaining} more old branch(es) in ${plan.repo} wait for the next run (${PRUNE_CAP} are deleted per repo per run).`,
+          line: `${branches(done.remaining, "more old")} in ${plan.repo} wait for the next run (${PRUNE_CAP} are deleted per repo per run).`,
         });
       }
       continue;
@@ -254,7 +240,6 @@ export async function gatherBranchItems(
       items.push({
         rule: "branch-stale",
         namespace,
-        job: null,
         line: `${plan.repo} branch ${s.branch} has had no commit for ${s.age} days (${s.reason}): delete it, open its pull request, or keep-list it.`,
       });
     }
@@ -262,11 +247,12 @@ export async function gatherBranchItems(
   return { items, read, pruned };
 }
 
+const restore = (c: PruneCandidate) => `git push origin ${c.sha}:refs/heads/${c.branch}`;
+
 function notChecked(namespace: string, problem: string): MaintenanceItem {
   return {
     rule: "branches-not-checked",
     namespace,
-    job: null,
     line: `Branches in ${namespace} were not fully checked (${problem}): what is missing is not a clean result.`,
   };
 }
@@ -290,6 +276,6 @@ export function githubBranchReaders(env: Env): BranchReaders {
       if (!date) throw new Error("the commit carries no committer date");
       return date;
     },
-    prune: (plan, cap, onDeleted) => deletePruneCandidates(env, plan, cap, onDeleted),
+    prune: (plan, cap, record) => deletePruneCandidates(env, plan, cap, record),
   };
 }

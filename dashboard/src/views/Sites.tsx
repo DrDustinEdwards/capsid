@@ -13,11 +13,11 @@ import { Spinner } from "capsomer/react/skeleton";
 import { parse, utc } from "capsomer/behavior/time";
 import { ago, hostOf, pct, shortId } from "../lib/format";
 import { shortCount } from "capsomer/behavior/format";
-import { Meter } from "capsomer/react/meter";
 import { KIND_STATUS, PROBE, cfOk, cfShort, siteKey } from "../lib/derive";
 import { ErrorSpark, UptimeFoot, UptimeTicks, errorTotals } from "../ui/charts";
 import { Pill, Status } from "capsomer/react/status";
-import { FilterEmpty, NoSnapshot, NsChips, PageHead, useNsFilter } from "./shared";
+import { PageHead } from "capsomer/react/page-head";
+import { FilterEmpty, NoSnapshot, NsChips, useNsFilter } from "./shared";
 
 const SiteForm = lazy(() => import("./SiteConfig").then((m) => ({ default: m.SiteForm })));
 
@@ -230,34 +230,6 @@ function ErrorTotalsCell({ s }: { s: SiteSnapshot }) {
   );
 }
 
-// Only Capsid's own backup is in the feed; every other site's is no data, never "none" or a zero.
-const BACKUP_LIMIT_HOURS = 26;
-
-function BackupCell({ s }: { s: SiteSnapshot }) {
-  const { feed } = useApp();
-  const backup = s.namespace === "capsid" ? feed.snapshot?.health?.backup : undefined;
-  if (!backup)
-    return (
-      <Status tone="nodata" reason="not reported by the site" brief>
-        No data
-      </Status>
-    );
-  if (backup.age_hours == null) return <Status tone="crit">Never</Status>;
-  const age = backup.age_hours.toFixed(1);
-  return (
-    <Meter
-      size="sm"
-      label={<span className="cap-sr-only">Backup age</span>}
-      value={Math.min(backup.age_hours, BACKUP_LIMIT_HOURS)}
-      max={BACKUP_LIMIT_HOURS}
-      warnAt={0.75}
-      critAt={1}
-      valueText={`${age} of ${BACKUP_LIMIT_HOURS} hours`}
-      display={`${age}h / ${BACKUP_LIMIT_HOURS}h`}
-    />
-  );
-}
-
 function FleetTable({ sites }: { sites: SiteSnapshot[] }) {
   const { now } = useApp();
   return (
@@ -270,9 +242,6 @@ function FleetTable({ sites }: { sites: SiteSnapshot[] }) {
             <th>Uptime, 2-hour ticks</th>
             <th>Live deploy</th>
             <th>Errors 24h</th>
-            <th>
-              Backup age <span className="cap-table-note">only Capsid reports one</span>
-            </th>
             <th>Probe</th>
           </tr>
         </thead>
@@ -280,9 +249,11 @@ function FleetTable({ sites }: { sites: SiteSnapshot[] }) {
           {sites.map((s) => {
             const p = PROBE[s.state];
             return (
-              <tr key={siteKey(s)} data-row="" data-open={`site:${siteKey(s)}`} tabIndex={0}>
+              <tr key={siteKey(s)}>
                 <td className="site">
-                  <b>{s.name}</b>
+                  <Link href={sitePath(s.namespace)} data-row="">
+                    <b>{s.name}</b>
+                  </Link>
                   <span>{hostOf(s.origin)}</span>
                 </td>
                 <td data-label="Status">
@@ -302,9 +273,6 @@ function FleetTable({ sites }: { sites: SiteSnapshot[] }) {
                 </td>
                 <td data-label="Errors 24h">
                   <ErrorTotalsCell s={s} />
-                </td>
-                <td data-label="Backup age">
-                  <BackupCell s={s} />
                 </td>
                 <td data-label="Probe">
                   <span className="cap-num">

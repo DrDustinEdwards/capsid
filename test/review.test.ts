@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reviewCaller, reviewScope, REVIEW_OWNER_ID } from "../src/review.ts";
+import {
+  keepReview,
+  reviewCaller,
+  reviewKey,
+  reviewScope,
+  skippable,
+  REVIEW_OWNER_ID,
+} from "../src/review.ts";
 import { parseVerdict, toolArguments } from "../src/review-answer.ts";
 
 test("reviewCaller admits devkit's review.yml or pr.yml on a pull request in Dustin's repository and nothing else", () => {
@@ -87,6 +94,7 @@ test("reviewScope skips documents, tests and lockfiles alone and reviews any cod
       { filename: "README.md" },
       { filename: "test/a.test.ts" },
       { filename: "package-lock.json" },
+      { filename: "dashboard/src/styles.css" },
     ]).review,
     false,
   );
@@ -94,5 +102,65 @@ test("reviewScope skips documents, tests and lockfiles alone and reviews any cod
     reviewScope([{ filename: "README.md" }, { filename: "apps/web/app/routes/home.tsx" }]).review,
     true,
   );
+  assert.equal(
+    reviewScope([{ filename: "docs/a.md", previous_filename: "src/a.ts" }]).review,
+    true,
+    "a rename is judged under both names",
+  );
   assert.equal(reviewScope([]).review, false);
+});
+
+test("money, migrations, CI, scripts and deploy configuration are never skipped", () => {
+  for (const path of [
+    "app/billing/charge.md",
+    "src/payments.ts",
+    "test/stripe-client.test.ts",
+    "routes/checkout/index.tsx",
+    "docs/invoice-pdf.md",
+    "migrations/0040_x.sql",
+    "test/fixtures/migrations/0001.sql",
+    ".github/workflows/ci.yml",
+    "scripts/README.md",
+    "workers/cron/test/a.test.ts",
+    "wrangler.jsonc.example",
+    "tsconfig.test.json",
+    ".dev.vars.example",
+  ])
+    assert.equal(skippable(path), false, path);
+  for (const path of [
+    "app/routes/billboards.md",
+    "docs/repayment-history.md",
+    "test/unsubscribe-token.test.ts",
+    "package.json",
+    "dashboard/src/styles.css",
+  ])
+    assert.equal(skippable(path), true, path);
+});
+
+test("a verdict is kept per head commit, so a later push is reviewed again", () => {
+  const who = { owner: "Example", repo: "Sample", pr: 7 };
+  assert.notEqual(reviewKey(who, "a".repeat(40)), reviewKey(who, "b".repeat(40)));
+});
+
+test("keepReview keeps an approval and a skip, and never an error or a BLOCK, so a re-run asks again", () => {
+  const reviewed = (verdict: "APPROVE" | "CHANGES" | "BLOCK") => ({
+    status: "reviewed" as const,
+    verdict,
+    summary: "s",
+    findings: [],
+    model: "m",
+    head_sha: "a".repeat(40),
+  });
+  assert.equal(keepReview(reviewed("APPROVE")), true);
+  assert.equal(keepReview(reviewed("CHANGES")), true);
+  assert.equal(
+    keepReview({ status: "skipped", reasons: ["docs"], head_sha: "a".repeat(40) }),
+    true,
+  );
+  assert.equal(keepReview({ status: "error", error: "no AI", head_sha: "a".repeat(40) }), false);
+  assert.equal(
+    keepReview(reviewed("BLOCK")),
+    false,
+    "a cached BLOCK would hold the pull request after a fix",
+  );
 });

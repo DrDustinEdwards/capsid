@@ -1,14 +1,19 @@
 import { AGENT_TABS, tabOf, useApp } from "../app/ctx";
-import { KIND_STATUS } from "../lib/derive";
-import { agentState, archiveAgents, nsList, rosterAgents } from "../lib/agents";
-import { DAY, ago, pct } from "../lib/format";
+import { Link } from "../lib/router";
+import { archiveAgents, nsList } from "../lib/agents";
+import { useFigures } from "../lib/trends";
+import { ChartSlot } from "../ui/ChartSlot";
+import { Activity } from "./Activity";
+import { boardChart } from "./charts";
+import { DAY, ago } from "../lib/format";
 import { parse } from "capsomer/behavior/time";
 import { Status } from "capsomer/react/status";
 import { PageTabs, useTabParam } from "../ui/pagetabs";
 import { Panel } from "capsomer/react/panel";
-import { PageHead } from "./shared";
-import { Missing } from "capsomer/react/empty";
+import { PageHead } from "capsomer/react/page-head";
 import type { OpsAgent } from "../types";
+
+const RosterTable = boardChart("RosterTable");
 
 export function Agents() {
   const tab = tabOf(AGENT_TABS, useTabParam()) ?? AGENT_TABS[0].id;
@@ -16,15 +21,26 @@ export function Agents() {
     <div className="cap-admin-page">
       <PageHead title="Agents" />
       <PageTabs label="Agents" path="/agents" tabs={AGENT_TABS} current={tab} />
-      {tab === "archive" ? <Archive /> : tab === "access" ? <Access /> : <Roster />}
+      {tab === "archive" ? (
+        <Archive />
+      ) : tab === "access" ? (
+        <Access />
+      ) : tab === "activity" ? (
+        <Activity />
+      ) : (
+        <Roster />
+      )}
     </div>
   );
 }
 
 function AgentName({ a }: { a: OpsAgent }) {
+  const { href } = useApp();
   return (
     <td>
-      <b>{a.name}</b>
+      <Link href={href(`agent:${a.name}`)} data-row="">
+        <b>{a.name}</b>
+      </Link>
       <div className="src">
         {a.kind} · {nsList(a)}
       </div>
@@ -32,20 +48,7 @@ function AgentName({ a }: { a: OpsAgent }) {
   );
 }
 
-function AgentWork({ a }: { a: OpsAgent }) {
-  return (
-    <>
-      <td data-label="Done / failed / blocked" className="cap-num">
-        {a.jobs_done} / {a.jobs_failed} / {a.jobs_blocked}
-      </td>
-      <td data-label="PRs merged" className="cap-num">
-        {a.prs_merged} of {a.prs_opened}
-      </td>
-    </>
-  );
-}
-
-// Revoked agents wait 7 days in the live table (docs/auth.md; a one-job runner key leaves sooner), then are archived. Both are history, so rows open the drawer.
+// Revoked agents wait 7 days in the live table, then are archived. Each name opens its drawer.
 function Archive() {
   const { feed, now } = useApp();
   const rows = archiveAgents(feed.live.agents);
@@ -64,20 +67,12 @@ function Archive() {
                   <th>Agent</th>
                   <th>Revoked</th>
                   <th>Archive</th>
-                  <th>Done / failed / blocked</th>
-                  <th>PRs merged</th>
                   <th>Last seen</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((a) => (
-                  <tr
-                    key={a.name}
-                    className="click"
-                    data-row=""
-                    data-open={`agent:${a.name}`}
-                    tabIndex={0}
-                  >
+                  <tr key={a.name}>
                     <AgentName a={a} />
                     <td data-label="Revoked">{ago(parse(a.revoked_at as string), now)}</td>
                     <td data-label="Archive">
@@ -92,7 +87,6 @@ function Archive() {
                         </Status>
                       )}
                     </td>
-                    <AgentWork a={a} />
                     <td data-label="Last seen">
                       {a.last_seen ? ago(parse(a.last_seen), now) : "never"}
                     </td>
@@ -152,69 +146,14 @@ function Access() {
 }
 
 function Roster() {
-  const { feed, now } = useApp();
-  const live = feed.live;
+  const figs = useFigures("roster");
   return (
     <div className="cap-stack">
-      <Panel flush title="Roster">
-        <div className="cap-table-wrap" data-reflow="wide">
-          <table className="cap-table">
-            <thead>
-              <tr>
-                <th>Agent</th>
-                <th>Last seen</th>
-                <th>Done / failed / blocked</th>
-                <th>PRs merged</th>
-                <th>Merge rate</th>
-                <th>CI green</th>
-                <th>Median job</th>
-                <th>Flags</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rosterAgents(live.agents).map((a) => {
-                const st = agentState(a, now);
-                return (
-                  <tr
-                    key={a.name}
-                    className="click"
-                    data-row=""
-                    data-open={`agent:${a.name}`}
-                    tabIndex={0}
-                  >
-                    <AgentName a={a} />
-                    <td data-label="Last seen">
-                      <Status {...KIND_STATUS[st.kind]}>{st.label}</Status>
-                      <div className="src">
-                        {a.last_seen ? ago(parse(a.last_seen), now) : "never"}
-                      </div>
-                    </td>
-                    <AgentWork a={a} />
-                    <td data-label="Merge rate" className="cap-num">
-                      {pct(a.pr_merge_rate, 0)}
-                    </td>
-                    <td data-label="CI green" className="cap-num">
-                      {pct(a.ci_green_rate, 0)}
-                    </td>
-                    <td data-label="Median job" className="cap-num">
-                      {a.median_duration_minutes == null ? "-" : `${a.median_duration_minutes} min`}
-                    </td>
-                    <td data-label="Flags">
-                      {a.flags.length ? (
-                        a.flags.map((f) => (
-                          <span key={f} className="cap-pill" data-variant="outline">
-                            {f}
-                          </span>
-                        ))
-                      ) : (
-                        <Missing />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      <Panel flush title="Live agents">
+        <div className="body">
+          <ChartSlot>
+            <RosterTable actors={figs.data?.actors ?? null} />
+          </ChartSlot>
         </div>
       </Panel>
     </div>

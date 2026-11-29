@@ -2,31 +2,20 @@ import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:
 import { resetCapsidDb } from "./reset-db";
 import { expect } from "vitest";
 import worker from "../src/index";
-import { grantAgent } from "../src/agents";
 import { portalSessionCookie } from "../src/portal-auth";
 import type { Env } from "../src/env";
-import { APP_ROSTER } from "../src/roster";
-import { blockJob, claimJob, postJob } from "../src/jobs";
-import { AWAITING_SEAT_KEY } from "../src/auto-merge-tick";
 import {
   PORTAL_CSRF_HEADER,
   PORTAL_PERFORM_PATH,
   PORTAL_PREVIEW_PATH,
 } from "../src/portal-actions";
 import type { PortalPreview } from "../src/ops-types/portal";
-import { OVERNIGHT_DECISION_KEY, OVERNIGHT_MODE_KEY } from "../src/overnight";
-import { BREAKER_THRESHOLD_KEY, breakerResetKey } from "../src/job-breaker";
-import { AUTO_MERGE_POLICY_PATH } from "../src/auto-merge-policy";
-import { policyPin, policyPinKey, signTaskBody } from "../src/signed-docs";
-import { seedCapsidNamespace } from "./jobs-fixture";
-import { policyDocument } from "../test/policy-doc";
 
 export const ORIGIN = "https://capsid.test";
 export const SECRET = "integration-portal-cookie-key";
 export const CSRF = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 export const NOW = new Date();
 export const ACTOR = "access:admin@example.com";
-export const DRIVER = grantAgent("write", "agent:capsid-driver");
 
 export const OPERATOR_TOKEN = "integration-operator-token-0000000000000";
 
@@ -46,7 +35,6 @@ export function workerEnv(): Env {
 export const operatorCalls: Array<{ url: string; auth: string | null; body: string }> = [];
 export const githubCalls: string[] = [];
 export const GITHUB_PR = "https://api.github.com/repos/example/capsid/pulls/41";
-export const repo = { policy: "" };
 // The secret value is read here only to check both sides got the same one and that it reached no audit row.
 export const secretPuts: Array<{ script: string; name: string; text: string }> = [];
 export const SECRETS_URL = new RegExp(
@@ -74,26 +62,6 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         state: "closed",
         html_url: "https://github.com/example/capsid/pull/41",
       });
-    if (url === GITHUB_PR)
-      return Response.json({
-        head: { ref: "feat/sample", sha: "c".repeat(40), repo: { full_name: "example/capsid" } },
-        base: { ref: "main" },
-        state: "open",
-        merged: false,
-      });
-    if (url === "https://api.github.com/repos/example/capsid")
-      return Response.json({ default_branch: "main" });
-    if (url === "https://api.github.com/repos/example/capsid/contents/docs/policy/auto-merge.md") {
-      return Response.json({
-        type: "file",
-        encoding: "base64",
-        content: btoa(repo.policy),
-        size: repo.policy.length,
-        sha: "f".repeat(40),
-      });
-    }
-    if (url.endsWith("/git/refs/heads/feat/sample") && method === "DELETE")
-      return new Response(null, { status: 204 });
     return new Response("not stubbed", { status: 404 });
   }
   if (url !== "https://dustinedwards.info/api/operator") return passThrough(input, init);
@@ -140,48 +108,6 @@ export async function call(
   return response as unknown as Response;
 }
 
-export async function jobsEnv() {
-  return workerEnv() as unknown as Parameters<typeof postJob>[0];
-}
-
-export async function postedJob(title: string): Promise<string> {
-  const posted = await postJob(
-    await jobsEnv(),
-    grantAgent("write", "github:DrDustinEdwards"),
-    NOW,
-    { namespace: "capsid", title, body: "do the thing", gate_required: true },
-  );
-  expect(posted.ok, posted.refusal).toBe(true);
-  return posted.job!.id;
-}
-
-export async function claimedJob(title: string, by = DRIVER): Promise<string> {
-  const id = await postedJob(title);
-  const claimed = await claimJob(await jobsEnv(), by, NOW, { id });
-  expect(claimed.ok, claimed.refusal).toBe(true);
-  return id;
-}
-
-export async function blockedJob(title: string, by = DRIVER): Promise<string> {
-  const id = await claimedJob(title, by);
-  const blocked = await blockJob(await jobsEnv(), by, NOW, id, {
-    reason: "waiting on the push",
-    command: "git push -u origin feat/x",
-  });
-  expect(blocked.ok, blocked.refusal).toBe(true);
-  return id;
-}
-
-export async function parkedJob(title: string): Promise<string> {
-  const id = await postedJob(title);
-  await env.DB.prepare(
-    "UPDATE jobs SET status = 'parked', result_summary = 'comes back when the design is ruled' WHERE id = ?1",
-  )
-    .bind(id)
-    .run();
-  return id;
-}
-
 export async function auditRows(): Promise<
   Array<{ id: number; actor: string; action: string; params: string }>
 > {
@@ -191,21 +117,15 @@ export async function auditRows(): Promise<
   return results ?? [];
 }
 
-export const KEYS = [
-  OVERNIGHT_MODE_KEY,
-  OVERNIGHT_DECISION_KEY,
-  BREAKER_THRESHOLD_KEY,
-  ...APP_ROSTER.map(breakerResetKey),
-];
-
 export async function resetPortal() {
   await resetCapsidDb();
-  await seedCapsidNamespace();
+  await env.DB.prepare("INSERT OR IGNORE INTO namespaces (namespace, repos) VALUES (?1, ?2)")
+    .bind("capsid", JSON.stringify([{ repo: "example/capsid", label: "primary" }]))
+    .run();
   await env.DB.prepare("INSERT OR IGNORE INTO namespaces (namespace, repos) VALUES (?1, ?2)")
     .bind("sample", JSON.stringify([{ repo: "example/sample", label: "primary" }]))
     .run();
   await env.DB.prepare("DELETE FROM ops_sites WHERE namespace = 'sample'").run();
-  for (const key of KEYS) await env.APP_KV.delete(key);
 }
 
 export async function packageRow(name: string) {
@@ -220,46 +140,10 @@ export async function siteRow(namespace: string) {
     .first<Record<string, unknown>>();
 }
 
-// A signed auto-merge policy at version 7 and its pin, as a Worker that has loaded it before holds them.
-export async function signedPolicy(): Promise<void> {
-  const body = policyDocument("7");
-  const secret = (env as unknown as { IMPROVE_SCORE_SECRET: string }).IMPROVE_SCORE_SECRET;
-  await env.DB.prepare("DELETE FROM documents WHERE namespace = 'capsid' AND path = ?1")
-    .bind(AUTO_MERGE_POLICY_PATH)
-    .run();
-  await env.DB.prepare(
-    "INSERT INTO documents (namespace, path, title, body) VALUES ('capsid', ?1, 'Auto-merge policy', ?2)",
-  )
-    .bind(AUTO_MERGE_POLICY_PATH, await signTaskBody(secret, body))
-    .run();
-  await env.APP_KV.put(policyPinKey(AUTO_MERGE_POLICY_PATH), JSON.stringify(await policyPin(body)));
-}
-
 export type Case = {
   params: () => Promise<Record<string, string>>;
   after: (params: Record<string, string>) => Promise<void>;
 };
-
-export async function seedAwaitingPr(): Promise<void> {
-  await env.DB.prepare("DELETE FROM pr_approvals").run();
-  await env.APP_KV.put("gh:token:v3:example/capsid", "test-token");
-  await env.APP_KV.put(
-    AWAITING_SEAT_KEY,
-    JSON.stringify([
-      {
-        namespace: "capsid",
-        repo: "example/capsid",
-        number: 41,
-        failed: "path_class",
-        why: "a src change",
-        at: NOW.toISOString(),
-        class: "approve",
-        path_class: "src-routine",
-        class_reasons: [],
-      },
-    ]),
-  );
-}
 
 export const performToken = (token: string) =>
   call(PORTAL_PERFORM_PATH, { method: "POST", body: { token } });

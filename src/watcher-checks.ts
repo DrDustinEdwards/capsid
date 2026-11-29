@@ -1,14 +1,9 @@
-// The watcher's checks (src/watcher.ts runs the pass): which check owns each
-// fingerprint, and which class of finding it is.
-
-// Which check produces each fingerprint. An open job is cleared only when the check
-// that would find it again actually ran: a failed read is not evidence the problem
-// went away. A fingerprint no check owns is cleared.
+// Which check produces each fingerprint. An open finding is cleared only when the check that would find
+// it again actually ran: a failed read is not evidence the problem went away.
 export const WATCHER_CHECKS = [
   "health",
   "master head",
   "migrations",
-  "status",
   "offaccount",
   "offaccount drill",
   "offaccount coverage",
@@ -26,66 +21,40 @@ export const WATCHER_CHECKS = [
 ] as const;
 export type WatcherCheck = (typeof WATCHER_CHECKS)[number];
 
-const OWNERS: ReadonlyArray<readonly [RegExp, WatcherCheck]> = [
-  [/^(health-degraded|backup-stale|backup-never)$/, "health"],
-  [/^deploy-drift-/, "master head"],
-  [/^schema-behind-/, "migrations"],
-  [/^schema-ahead-/, "migrations"],
-  [/^breaker-open-/, "status"],
-  [/^offaccount-drill-/, "offaccount drill"],
-  [/^offaccount-uncovered-/, "offaccount coverage"],
-  [/^offaccount-late-/, "offaccount"],
-  [/^offaccount-/, "offaccount"],
-  [/^ci-red-/, "ci"],
-  [/^site-map-drift-/, "site map"],
-  [/^unmapped-repo/, "repo map"],
-  [/^site-down-/, "site probes"],
-  [/^site-(errors|cpu)-/, "cloudflare"],
-  [/^live-config-/, "live checks"],
-  [/^live-/, "live checks"],
-  [/^site-health-/, "site repairs"],
-  [/^site-weekly-/, "site repairs"],
-  [/^anomaly-/, "agent anomalies"],
-  [/^domain-expiry-/, "domains"],
-  [/^deploy-(rolled-back|rollback-failed)-/, "deploys"],
-  [/^stale-canon-/, "stale canon"],
+// What a finding is for: every alert actionable, the rest to a digest.
+export type FindingClass = "alert" | "digest" | "attention";
+
+// First match wins. A fingerprint no row matches has no owner (so it is cleared) and is an alert.
+const PATTERNS: ReadonlyArray<readonly [RegExp, WatcherCheck, FindingClass]> = [
+  [/^(health-degraded|backup-stale|backup-never)$/, "health", "alert"],
+  [/^deploy-drift-/, "master head", "alert"],
+  [/^schema-behind-/, "migrations", "alert"],
+  [/^schema-ahead-/, "migrations", "digest"],
+  [/^offaccount-drill-/, "offaccount drill", "alert"],
+  [/^offaccount-uncovered-/, "offaccount coverage", "alert"],
+  [/^offaccount-late-/, "offaccount", "attention"],
+  [/^offaccount-/, "offaccount", "alert"],
+  [/^ci-red-/, "ci", "alert"],
+  [/^site-map-drift-/, "site map", "alert"],
+  [/^unmapped-repo/, "repo map", "alert"],
+  [/^site-down-/, "site probes", "alert"],
+  [/^site-(errors|cpu)-/, "cloudflare", "alert"],
+  [/^live-config-/, "live checks", "alert"],
+  [/^live-/, "live checks", "digest"],
+  [/^site-health-/, "site repairs", "alert"],
+  [/^site-weekly-/, "site repairs", "digest"],
+  [/^anomaly-/, "agent anomalies", "attention"],
+  [/^domain-expiry-/, "domains", "alert"],
+  [/^deploy-(rolled-back|rollback-failed)-/, "deploys", "alert"],
+  [/^stale-canon-/, "stale canon", "digest"],
 ];
+
+const row = (fingerprint: string) => PATTERNS.find(([pattern]) => pattern.test(fingerprint));
 
 export function owningCheck(fingerprint: string): WatcherCheck | null {
-  return OWNERS.find(([pattern]) => pattern.test(fingerprint))?.[1] ?? null;
+  return row(fingerprint)?.[1] ?? null;
 }
-
-// WHAT A FINDING IS FOR (every alert actionable, the rest to a digest).
-export type FindingClass = "job" | "digest" | "attention";
-const CLASSES: ReadonlyArray<readonly [RegExp, FindingClass]> = [
-  [/^(health-degraded|backup-stale|backup-never)$/, "job"],
-  [/^deploy-drift-/, "job"],
-  [/^schema-behind-/, "job"],
-  [/^schema-ahead-/, "digest"],
-  [/^breaker-open-/, "attention"],
-  [/^offaccount-drill-/, "job"],
-  [/^offaccount-uncovered-/, "job"],
-  [/^offaccount-late-/, "attention"],
-  [/^offaccount-/, "job"],
-  [/^ci-red-/, "job"],
-  [/^site-map-drift-/, "job"],
-  [/^unmapped-repo/, "job"],
-  [/^site-down-/, "job"],
-  [/^site-(errors|cpu)-/, "job"],
-  [/^live-config-/, "job"],
-  [/^live-/, "digest"],
-  [/^site-health-/, "job"],
-  [/^site-weekly-/, "digest"],
-  [/^anomaly-/, "attention"],
-  [/^domain-expiry-/, "job"],
-  [/^deploy-(rolled-back|rollback-failed)-/, "job"],
-  [/^stale-canon-/, "digest"],
-];
 
 export function findingClass(fingerprint: string): FindingClass {
-  return CLASSES.find(([pattern]) => pattern.test(fingerprint))?.[1] ?? "job";
+  return row(fingerprint)?.[2] ?? "alert";
 }
-
-/** The patterns each table names, for the coverage test. */
-export const OWNER_PATTERNS: readonly string[] = OWNERS.map(([p]) => p.source);
-export const CLASS_PATTERNS: readonly string[] = CLASSES.map(([p]) => p.source);

@@ -6,7 +6,7 @@ import {
   runCheckedBackup,
   type DumpResult,
 } from "@dustinedwards/d1-dump";
-import { deleteInChunks, pruneD1, pruneDaily, pruneReports } from "./backup-prune";
+import { deleteInChunks, pruneD1, pruneDaily } from "./backup-prune";
 import type { Env } from "./env";
 import { BACKUP_LAST_OK_KEY } from "./health";
 import { probeFts } from "./store-probe";
@@ -22,35 +22,17 @@ const PUT_CONCURRENCY = 20;
 // the 13-day bucket lock (docs/backups.md) refuses deleting younger runs, so fewer only means refusals.
 export const DUMP_RETENTION = { daily: DEFAULT_RETENTION.daily, weekly: 4, monthly: 3 };
 
-// Two runs can both read the key empty, so a run re-reads the lease after its export and refuses
-// destructive steps unless it is still its own. Per-run token; runs are cron-only (src/site-jobs.ts), so the TTL just exceeds the 15-minute wall.
-const LEASE_KEY = "backup:lease";
-const LEASE_TTL_SECONDS = 16 * 60;
-
-export async function backupLeaseHeld(env: Env): Promise<boolean> {
-  return (await env.APP_KV.get(LEASE_KEY)) !== null;
-}
-
 // Tables page rather than load whole: holding every table in one batch killed the cron once version
 // bodies grew. Only append-only AUTOINCREMENT tables qualify: rows at or below the MAX(id) bound cannot change.
 const PAGED = {
   document_versions: { idColumn: "id", pageRows: 100 },
   audit_log: { idColumn: "id", pageRows: 1000 },
-  job_claims: { idColumn: "id", pageRows: 200 },
 };
-// wrangler's migration ledger; a restore builds the schema from migrations/. push_subscriptions (0041) is
-// left out: rows are push credentials and a dump leaves the account. A restore leaves it empty.
-export const EXCLUDED = ["d1_migrations", "push_subscriptions"] as const;
+// d1_migrations: a restore builds the schema from migrations/. push_subscriptions: its rows are push
+// credentials, and a dump leaves the account.
+const EXCLUDED = ["d1_migrations", "push_subscriptions"];
 
-// These columns match d1-dump's credential pattern by name but hold counts, not tokens.
-export const CREDENTIAL_ALLOW: Record<string, string> = {
-  "bench_runs.input_tokens": "a model token count",
-  "bench_runs.output_tokens": "a model token count",
-  "bench_runs.cache_read_tokens": "a model token count",
-  "bench_runs.cache_creation_tokens": "a model token count",
-};
-
-// Every real table; test/backup.test.ts derives this list from migrations/. Excluded: documents_fts and
+// Every real table; test-integration/backup-package.test.ts checks it against the migrated schema. Excluded: documents_fts and
 // its shadow tables (rebuilt by triggers) and sqlite_sequence.
 export const TABLES = [
   "documents",
@@ -58,32 +40,17 @@ export const TABLES = [
   "document_versions",
   "audit_log",
   "document_links",
-  // Never pruned (except task_runs), so a dump is the only copy outside D1. Outcome counts are verified
-  // against PRs GitHub can delete; revoked agents keep their row so audit entries still resolve.
-  "jobs",
-  "job_outcomes",
+  // Never pruned (except task_runs), so a dump is the only copy outside D1. Revoked agents keep their row so
+  // audit entries still resolve.
   "agents",
-  "job_outcome_prs",
   "ops_sites",
-  // Hand-edited configuration and weekly rows kept nowhere else (migrations/0028).
+  // Hand-edited configuration kept nowhere else.
   "ops_packages",
-  "ops_package_weeks",
-  "job_claims",
-  "job_evaluations",
-  "job_touches",
   "watcher_findings",
   "task_runs",
-  "job_versions",
   // Seeded by its migration, so a restore empties it before importing (0036).
   "shared_packages",
-  "pr_approvals",
   "deploy_outcomes",
-  // Insert-only and close-once by trigger (0047).
-  "bench_tasks",
-  "bench_runs",
-  // Insert-only by trigger (0049).
-  "bench_registration",
-  "bench_draw",
   // Pruned below: a jti matters only inside the signature window.
   "improve_jti",
   "page_404_daily",
@@ -91,8 +58,7 @@ export const TABLES = [
   "portal_session_ends",
 ] as const;
 
-interface BackupSummary {
-  ran: true;
+export interface BackupResult {
   json_prefix: string;
   json_keys: string[];
   documents: number;
@@ -101,7 +67,6 @@ interface BackupSummary {
   json_backups_kept: number;
   json_backups_pruned: number;
   json_backups_locked: number;
-  reports_pruned: number;
   versions_pruned: number;
   audit_pruned: number;
   deploys_pruned: number;
@@ -109,13 +74,6 @@ interface BackupSummary {
   prune_refused: string | null;
   preflight: { documents: number; fts: string };
 }
-
-interface BackupSkipped {
-  ran: false;
-  skipped: string;
-}
-
-export type BackupResult = BackupSummary | BackupSkipped;
 
 // R2 sometimes refuses a put (10001) and one refusal threw the whole run away; every put writes a
 // string under a fixed key, so retrying is safe.
@@ -145,40 +103,16 @@ function retryingPuts(bucket: R2Bucket, waitMs: number): R2Bucket {
   });
 }
 
+// One run at a time: src/site-jobs.ts runs it under the backup job's CronLock lease.
 export async function runBackup(env: Env, putRetryMs = PUT_RETRY_MS): Promise<BackupResult> {
-  const held = await env.APP_KV.get(LEASE_KEY);
-  if (held !== null) {
-    logEvent(
-      "BACKUP_LEASE_HELD",
-      {
-        message: `BACKUP_LEASE_HELD another run holds ${LEASE_KEY} (started ${held}); this run pruned nothing`,
-      },
-      { level: "error" },
-    );
-    return { ran: false, skipped: "lease-held" };
-  }
-  const now = new Date().toISOString();
-  const lease = `${now} ${crypto.randomUUID()}`;
-  await env.APP_KV.put(LEASE_KEY, lease, { expirationTtl: LEASE_TTL_SECONDS });
-  try {
-    return await exportAndPrune({ ...env, MEDIA: retryingPuts(env.MEDIA, putRetryMs) }, now, lease);
-  } finally {
-    // Release only this run's own lease: if the TTL lapsed and another run took it, deleting would let a third start.
-    const current = await env.APP_KV.get(LEASE_KEY);
-    if (current === lease) await env.APP_KV.delete(LEASE_KEY);
-    else
-      logEvent(
-        "BACKUP_LEASE_LOST",
-        {
-          message: `BACKUP_LEASE_LOST ${LEASE_KEY} is no longer this run's (now ${current}); left in place`,
-        },
-        { level: "error" },
-      );
-  }
+  return exportAndPrune(
+    { ...env, MEDIA: retryingPuts(env.MEDIA, putRetryMs) },
+    new Date().toISOString(),
+  );
 }
 
 // Allowlist, never a prefix sweep: APP_KV also holds the GitHub token cache and a dump leaves the
-// account. Every key below is a control value; backup:lease is this run's own bookkeeping.
+// account. Every key below is a control value.
 function kvPinKeys(): string[] {
   return [BACKUP_LAST_OK_KEY];
 }
@@ -257,7 +191,7 @@ async function mirrorMarkdown(env: Env, docs: DocRow[]): Promise<number> {
 
 // Any failed check refuses everything destructive as a unit: a run that cannot trust its read of
 // documents cannot trust content derived from it. The JSON dumps stay as evidence.
-async function exportAndPrune(env: Env, now: string, lease: string): Promise<BackupSummary> {
+async function exportAndPrune(env: Env, now: string): Promise<BackupResult> {
   let docs: DocRow[] = [];
   let fts = "not-run";
   // Capsid's reason, named so a log search finds it; the package's only when Capsid's found none.
@@ -276,17 +210,11 @@ async function exportAndPrune(env: Env, now: string, lease: string): Promise<Bac
       exclude: [...EXCLUDED],
       sidecars: { kv: { keys: await readKvPins(env) } },
       required: ["documents"],
-      credentials: { allow: CREDENTIAL_ALLOW },
       check: async (d) => {
         docs = await dumpedDocs(env, d);
         const checked = await preflight(env, docs);
         fts = checked.fts;
         ownReason = tablesMismatch(d) ?? checked.pruneRefused;
-        // The lease is get-then-put, so a concurrent run may hold it now; a run that lost it prunes nothing.
-        if (ownReason === null) {
-          const holder = await env.APP_KV.get(LEASE_KEY);
-          if (holder !== lease) ownReason = `lease-lost: ${LEASE_KEY} is now ${holder}`;
-        }
         return ownReason === null ? [] : [ownReason];
       },
     });
@@ -311,7 +239,6 @@ async function exportAndPrune(env: Env, now: string, lease: string): Promise<Bac
       { level: "error" },
     );
     return {
-      ran: true,
       json_prefix: jsonPrefix,
       json_keys: jsonKeys,
       documents: docs.length,
@@ -320,7 +247,6 @@ async function exportAndPrune(env: Env, now: string, lease: string): Promise<Bac
       json_backups_kept: 0,
       json_backups_pruned: 0,
       json_backups_locked: 0,
-      reports_pruned: 0,
       versions_pruned: 0,
       audit_pruned: 0,
       deploys_pruned: 0,
@@ -330,14 +256,12 @@ async function exportAndPrune(env: Env, now: string, lease: string): Promise<Bac
   }
 
   const markdownPruned = await mirrorMarkdown(env, docs);
-  const reports = await pruneReports(env, now);
   const history = await pruneD1(env);
   await pruneDaily(env, new Date(now));
 
   await env.APP_KV.put(BACKUP_LAST_OK_KEY, now);
 
   return {
-    ran: true,
     json_prefix: jsonPrefix,
     json_keys: jsonKeys,
     documents: docs.length,
@@ -346,7 +270,6 @@ async function exportAndPrune(env: Env, now: string, lease: string): Promise<Bac
     json_backups_kept: pruned.kept,
     json_backups_pruned: pruned.pruned,
     json_backups_locked: pruned.locked,
-    reports_pruned: reports,
     versions_pruned: history.versions,
     audit_pruned: history.audit,
     deploys_pruned: history.deploys,
@@ -356,14 +279,6 @@ async function exportAndPrune(env: Env, now: string, lease: string): Promise<Bac
 }
 
 export function backupTaskResult(result: BackupResult): TaskResult {
-  if (!result.ran) {
-    logEvent(
-      "BACKUP_CRON_SKIPPED",
-      { message: `BACKUP_CRON_SKIPPED ${result.skipped}` },
-      { level: "error" },
-    );
-    return { outcome: "skipped", reason: `skipped: ${result.skipped}` };
-  }
   if (result.prune_refused !== null) {
     logEvent(
       "BACKUP_CRON_REFUSED_PRUNE",

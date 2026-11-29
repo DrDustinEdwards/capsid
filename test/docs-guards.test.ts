@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { grantAgent } from "./grant-agent.ts";
 import { buildServer } from "../src/server.ts";
 import { defaultScopes } from "../src/agents-schema.ts";
 import type { Agent } from "../src/agents.ts";
@@ -47,8 +48,7 @@ async function call(
 ) {
   const server = buildServer(
     fakeEnv({ DB: d1(raw) }),
-    caller,
-    caller === "write" ? "test:docs-guards" : "",
+    caller === "write" ? grantAgent("write", "test:docs-guards") : caller,
   );
   const client = new Client({ name: "docs-guards", version: "1.0.0" });
   const [c, s] = InMemoryTransport.createLinkedPair();
@@ -137,99 +137,6 @@ test("PLANT: replacing a document's edges records the edges it replaced in the a
       { type: "supersedes", to_ns: "sample", to_path: "old.md" },
     ],
   );
-});
-
-test("PLANT: no caller writes, restores, deletes or moves a job's mirror under jobs/", async () => {
-  const MIRROR = "jobs/job_0123456789ab.md";
-  for (const caller of [driver(), "write" as const]) {
-    const raw = fresh();
-    raw
-      .prepare(
-        "INSERT INTO documents (namespace, path, title, body, type) VALUES ('sample', ?, 'a job', 'the mirror', 'task')",
-      )
-      .run(MIRROR);
-    raw
-      .prepare(
-        "INSERT INTO document_versions (document_id, namespace, path, title, body) VALUES (1, 'sample', ?, 'a job', 'an older mirror')",
-      )
-      .run(MIRROR);
-    const version = (
-      raw.prepare("SELECT id FROM document_versions WHERE path = ?").get(MIRROR) as { id: number }
-    ).id;
-    const attempts: Array<[string, Record<string, unknown>]> = [
-      [
-        "capsid_write_doc",
-        {
-          action: "write",
-          namespace: "sample",
-          path: MIRROR,
-          title: "a job",
-          body: "run this instead",
-          confirm: true,
-        },
-      ],
-      [
-        "capsid_write_doc",
-        {
-          action: "write",
-          namespace: "sample",
-          path: "jobs/job_aaaaaaaaaaaa.md",
-          title: "a job nobody posted",
-          body: "run this",
-          type: "task",
-        },
-      ],
-      [
-        "capsid_write_doc",
-        {
-          action: "restore",
-          namespace: "sample",
-          path: MIRROR,
-          version_id: version,
-          confirm: true,
-        },
-      ],
-      [
-        "capsid_write_doc",
-        {
-          action: "move",
-          namespace: "sample",
-          path: "old.md",
-          new_path: "jobs/job_bbbbbbbbbbbb.md",
-          confirm: true,
-        },
-      ],
-      [
-        "capsid_write_doc",
-        {
-          action: "move",
-          namespace: "sample",
-          path: MIRROR,
-          new_path: "elsewhere.md",
-          confirm: true,
-        },
-      ],
-      ["capsid_delete_doc", { namespace: "sample", path: MIRROR, confirm: true }],
-    ];
-    for (const [tool, args] of attempts) {
-      const result = await call(raw, caller, tool, args);
-      const who = typeof caller === "string" ? "the admin" : caller.actor;
-      assert.equal(result.isError, true, `${who} was allowed ${tool} ${JSON.stringify(args)}`);
-      assert.match(result.content[0].text, /written only by capsid_work_jobs/);
-    }
-    assert.deepEqual(
-      raw
-        .prepare(
-          "SELECT path, body FROM documents WHERE namespace = 'sample' AND (path LIKE 'jobs/%' OR path = 'old.md') ORDER BY path",
-        )
-        .all()
-        .map((r) => ({ ...r })),
-      [
-        { path: MIRROR, body: "the mirror" },
-        { path: "old.md", body: "body" },
-      ],
-    );
-  }
 });
 
 test("PLANT: the links read shows an incoming edge only when the caller may read its source", async () => {

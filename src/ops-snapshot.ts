@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import type { FetchLike } from "./http";
 import type { HealthReport } from "./health";
 import { healthOf, parseHealth } from "@dustinedwards/site-runtime/health-read";
 import { readCapped } from "@dustinedwards/site-runtime/body";
@@ -8,7 +9,6 @@ import type {
   ExpirySnapshot,
   OffaccountObservation,
   OpsSnapshot,
-  PackageSnapshot,
   SiteCloudflare,
   SiteMapDrift,
   SiteProbe,
@@ -119,13 +119,13 @@ export function ringReading(
   };
 }
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-
 interface Reached {
   status: number | null;
   latency_ms: number | null;
   body: string | null;
   error: string | null;
+  // The site answered with its Cloudflare Access sign-in: up, but not this URL's own answer.
+  signIn?: true;
 }
 
 async function reach(fetchImpl: FetchLike, url: string, withBody: boolean): Promise<Reached> {
@@ -145,6 +145,8 @@ async function reach(fetchImpl: FetchLike, url: string, withBody: boolean): Prom
     const offSite = redirectedOffSite(res, url);
     if (offSite) {
       await res.body?.cancel();
+      if (new URL(res.url).hostname.endsWith(".cloudflareaccess.com"))
+        return { status: res.status, latency_ms, body: null, error: null, signIn: true };
       return { status: null, latency_ms: null, body: null, error: offSite };
     }
     if (!withBody) {
@@ -231,7 +233,7 @@ export async function probeSite(
     home ? reach(fetchImpl, site.origin + "/", false) : Promise.resolve(null),
   ]);
   const read = parseHealth(health.body);
-  if (is2xx(health.status) && read.status !== "down") {
+  if (is2xx(health.status) && !health.signIn && read.status !== "down") {
     const homeFails = early !== null && (early.status === null || early.status >= 500);
     const problems = [
       read.status === "degraded" ? (read.problem ?? "the health route reports degraded") : null,
@@ -249,6 +251,7 @@ export async function probeSite(
   const root = early ?? (await reach(fetchImpl, site.origin + "/", false));
   const why =
     health.error ??
+    (health.signIn ? "health route redirects to the sign-in" : null) ??
     `health route answered ${health.status}${read.status === "down" ? " fail" : ""}${read.problem ? ` (${read.problem})` : ""}`;
   return is2xx(root.status)
     ? {
@@ -285,9 +288,6 @@ export interface SnapshotInput {
   // This pass's Cloudflare state per site, keyed by namespace (src/ops-cloudflare.ts).
   // A probed site with no entry is written without the field, never with last pass's.
   cloudflare?: Record<string, SiteCloudflare>;
-  // This pass's packages; undefined when they could not be read, and then the last
-  // pass's are kept rather than shown as gone.
-  packages?: PackageSnapshot[];
   // This pass's expiry dates; a part that could not be read is null, and then the last
   // pass's part is kept.
   expiry?: ExpirySnapshot;
@@ -333,11 +333,6 @@ export function buildSnapshot(prev: OpsSnapshot | null, input: SnapshotInput): O
     ci: input.ci,
     site_map: input.site_map,
     sites,
-    ...(input.packages
-      ? { packages: input.packages }
-      : prev?.packages
-        ? { packages: prev.packages }
-        : {}),
     ...(input.expiry || prev?.expiry
       ? {
           expiry: {

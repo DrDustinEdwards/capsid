@@ -1,43 +1,14 @@
 import { env } from "cloudflare:test";
 import { expect } from "vitest";
-import type { Env } from "../src/env";
-import { breakerResetKey } from "../src/job-breaker";
-import { AUTO_MERGE_POLICY_PATH, loadMergePolicy } from "../src/auto-merge-policy";
-import { splitSignedTask } from "../src/signed-docs";
-import { policyDocument } from "../test/policy-doc";
-import { LIFTED_KEY, SUSPENDED_KEY } from "../src/merge-units";
-import { LIFTED_KEY as SAFETY_LIFTED_KEY, PAUSED_KEY } from "../src/merge-safety";
 import {
   OPERATOR_TOKEN,
   operatorCalls,
-  repo,
   secretPuts,
   auditRows,
   packageRow,
   siteRow,
-  signedPolicy,
   Case,
 } from "./portal-actions-fixtures";
-
-async function signedPolicyBody(): Promise<string> {
-  const row = await env.DB.prepare(
-    "SELECT body FROM documents WHERE namespace = 'capsid' AND path = ?1",
-  )
-    .bind(AUTO_MERGE_POLICY_PATH)
-    .first<{ body: string }>();
-  const { signature, body } = splitSignedTask(row!.body);
-  expect(signature).toBeTruthy();
-  return body;
-}
-
-async function previousPolicyBody(): Promise<string | undefined> {
-  const version = await env.DB.prepare(
-    "SELECT body FROM document_versions WHERE namespace = 'capsid' AND path = ?1 ORDER BY id DESC LIMIT 1",
-  )
-    .bind(AUTO_MERGE_POLICY_PATH)
-    .first<{ body: string }>();
-  return version?.body;
-}
 
 function expectOperatorCall(tool: string, args: Record<string, unknown>) {
   expect(operatorCalls.map((c) => [c.url, c.auth, JSON.parse(c.body)])).toEqual([
@@ -87,10 +58,6 @@ export const SITE_CASES: Record<string, Case> = {
     },
     after: async () => expect(await siteRow("txasm")).toBeNull(),
   },
-  reset_breaker: {
-    params: async () => ({ namespace: "capsid" }),
-    after: async () => expect(await env.APP_KV.get(breakerResetKey("capsid"))).not.toBeNull(),
-  },
   package_add: {
     params: async () => ({
       name: "sample-pkg",
@@ -117,7 +84,10 @@ export const SITE_CASES: Record<string, Case> = {
       };
     },
     after: async () =>
-      expect(await packageRow("sample-pkg")).toMatchObject({ formerly: "sample-old", revision: 2 }),
+      expect(await packageRow("sample-pkg")).toMatchObject({
+        formerly: "sample-old",
+        revision: 2,
+      }),
   },
   package_remove: {
     params: async () => {
@@ -126,77 +96,11 @@ export const SITE_CASES: Record<string, Case> = {
     },
     after: async () => expect(await packageRow("sample-pkg")).toBeNull(),
   },
-  sign_policy_change: {
-    params: async () => {
-      await signedPolicy();
-      return { change: "promote", unit: "capsid/tests", confirm: "8" };
-    },
-    after: async () => {
-      const body = await signedPolicyBody();
-      expect(body).toMatch(/^- version: 8$/m);
-      expect(body).toContain("- unit `capsid / tests`");
-      const loaded = await loadMergePolicy(env as unknown as Env);
-      expect("policy" in loaded && loaded.policy.units).toEqual(["capsid / tests"]);
-      expect(await previousPolicyBody(), "version 7 was not snapshotted").toMatch(/- version: 7/);
-    },
-  },
-  sign_policy_from_repo: {
-    params: async () => {
-      await signedPolicy();
-      await env.APP_KV.put("gh:token:v3:example/capsid", "test-token");
-      repo.policy = policyDocument("8");
-      return { confirm: "8" };
-    },
-    after: async () => {
-      const body = await signedPolicyBody();
-      expect(body).toBe(policyDocument("8"));
-      const loaded = await loadMergePolicy(env as unknown as Env);
-      expect("policy" in loaded && loaded.policy.version).toBe("8");
-      expect(await previousPolicyBody(), "version 7 was not snapshotted").toMatch(/- version: 7/);
-      const audit = await env.DB.prepare(
-        "SELECT params FROM audit_log WHERE action = 'policy-loaded-from-repo' ORDER BY id DESC LIMIT 1",
-      ).first<{ params: string }>();
-      expect(JSON.parse(audit?.params ?? "{}")).toMatchObject({
-        from: "7",
-        to: "8",
-        source: "docs/policy/auto-merge.md",
-      });
-    },
-  },
-  unit_resume: {
-    params: async () => {
-      await env.APP_KV.put(
-        SUSPENDED_KEY,
-        JSON.stringify([
-          { unit: "capsid/docs", since: "2026-09-27T00:00:00.000Z", reason: "rolled back" },
-        ]),
-      );
-      await env.APP_KV.delete(LIFTED_KEY);
-      return { unit: "capsid/docs", reason: "the cause is fixed" };
-    },
-    after: async () => {
-      expect(JSON.parse((await env.APP_KV.get(SUSPENDED_KEY))!)).toEqual([]);
-      expect(Object.keys(JSON.parse((await env.APP_KV.get(LIFTED_KEY))!))).toEqual(["capsid/docs"]);
-    },
-  },
-  automerge_resume: {
-    params: async () => {
-      await env.APP_KV.put(
-        PAUSED_KEY,
-        JSON.stringify({ capsid: { since: "2026-09-27T00:00:00.000Z", reason: "2 rolled back" } }),
-      );
-      await env.APP_KV.delete(SAFETY_LIFTED_KEY);
-      return { namespace: "capsid", reason: "both are answered" };
-    },
-    after: async () => {
-      expect(JSON.parse((await env.APP_KV.get(PAUSED_KEY))!)).toEqual({});
-      expect(Object.keys(JSON.parse((await env.APP_KV.get(SAFETY_LIFTED_KEY))!))).toEqual([
-        "capsid",
-      ]);
-    },
-  },
   namespace_add: {
-    params: async () => ({ namespace: "sample-added", repo: "example/sample-added" }),
+    params: async () => ({
+      namespace: "sample-added",
+      repo: "example/sample-added",
+    }),
     after: async () => {
       const row = await env.DB.prepare(
         "SELECT repos FROM namespaces WHERE namespace = 'sample-added'",
@@ -224,31 +128,6 @@ export const SITE_CASES: Record<string, Case> = {
       expect(JSON.parse(JSON.parse(audit?.params ?? "{}").old)).toEqual([
         { repo: "example/sample", label: "primary" },
       ]);
-    },
-  },
-  namespace_remove: {
-    params: async () => {
-      await env.DB.prepare("INSERT INTO namespaces (namespace, repos) VALUES ('sample-gone', ?1)")
-        .bind(JSON.stringify([{ repo: "example/sample-gone", label: "primary" }]))
-        .run();
-      await env.DB.prepare(
-        "INSERT INTO documents (namespace, path, title, body) VALUES ('sample-gone', 'notes.md', 'Notes', 'lorem')",
-      ).run();
-      return { namespace: "sample-gone", cascade: "true" };
-    },
-    after: async () => {
-      expect(
-        await env.DB.prepare(
-          "SELECT namespace FROM namespaces WHERE namespace = 'sample-gone'",
-        ).first(),
-      ).toBeNull();
-      expect(
-        await env.DB.prepare("SELECT path FROM documents WHERE namespace = 'sample-gone'").first(),
-      ).toBeNull();
-      const kept = await env.DB.prepare(
-        "SELECT body FROM document_versions WHERE namespace = 'sample-gone' AND path = 'notes.md'",
-      ).first<{ body: string }>();
-      expect(kept?.body, "the document was not snapshotted before it went").toBe("lorem");
     },
   },
   site_key_rotate: {

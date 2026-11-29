@@ -31,74 +31,21 @@ async function row(name: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
-test("capsid_read_status action status carries the agent inventory, with last_seen", async () => {
+test("capsid_read_status action status carries the agent inventory, never a key or the stored verifier", async () => {
   const env = await statusEnv([
     await row("capsid-driver", { last_seen: "2026-09-11 02:00:00" }),
     await row("sample-driver"),
   ]);
   const status = await capsidStatus(env);
-  assert.ok(
-    Array.isArray(status.agents),
-    "capsid_read_status action status does not report the agents",
-  );
-  const capsid = status.agents.find((a) => a.name === "capsid-driver");
+  const capsid = status.agents?.find((a) => a.name === "capsid-driver");
   assert.ok(capsid, "the capsid driver is missing from the report");
   assert.equal(capsid.last_seen, "2026-09-11 02:00:00");
   assert.equal(capsid.kind, "driver");
-  assert.deepEqual(
-    capsid.namespaces,
-    ["capsid"],
-    "the report does not say what an agent may reach",
-  );
-});
-
-test("the report never carries a key or the stored verifier", async () => {
-  const env = await statusEnv([await row("capsid-driver")]);
-  const status = await capsidStatus(env);
+  assert.deepEqual(capsid.namespaces, ["capsid"]);
   const serialized = JSON.stringify(status.agents);
   assert.ok(
     !serialized.includes(await sha256Hex("capsid-driver")),
-    "capsid_read_status action status handed out the stored verifier",
+    "the stored verifier was handed out",
   );
-  assert.ok(
-    !/capsid_agent_/.test(serialized),
-    "capsid_read_status action status carries something shaped like a key",
-  );
-});
-
-test("capsid_read_status action status carries the auto-merge safety meter, null before the first pass, and a scoped caller sees its own namespaces", async () => {
-  const empty = await capsidStatus(await statusEnv([]));
-  assert.equal(empty.merge_safety, null);
-  const row = (namespace: string, paused: { since: string; reason: string } | null) => ({
-    namespace,
-    auto_merged: 3,
-    approved: 1,
-    deploys_verified: 4,
-    rolled_back: 1,
-    rollback_failed: 0,
-    reverts: 1,
-    bad_auto_7d: 2,
-    paused,
-  });
-  const report = {
-    generated: "2026-10-11T12:00:00.000Z",
-    namespaces: [
-      row("capsid", { since: "2026-10-11T11:00:00.000Z", reason: "2 rolled back" }),
-      row("carrel", null),
-    ],
-  };
-  const kv = fakeKv({ seed: { "merge-safety:report": JSON.stringify(report) } });
-  const env = fakeEnv({
-    DB: fakeD1({ agents: [] }).db,
-    APP_KV: kv.kv,
-    MEDIA: fakeR2().bucket,
-    HOLDOUT: fakeR2().bucket,
-  });
-  const status = await capsidStatus(env);
-  assert.deepEqual(status.merge_safety, report);
-  const scoped = await capsidStatus(env, undefined, { namespaces: ["carrel"], admin: false });
-  assert.deepEqual(
-    scoped.merge_safety?.namespaces.map((n) => n.namespace),
-    ["carrel"],
-  );
+  assert.ok(!/capsid_agent_/.test(serialized), "something shaped like a key was handed out");
 });

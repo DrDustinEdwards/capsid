@@ -16,11 +16,10 @@ import {
 import { portalCookiePath } from "./portal-host";
 import { LOGOUT_HEADERS } from "@dustinedwards/site-runtime/headers";
 import { refuseCrossSite } from "@dustinedwards/site-runtime/origin";
-import { requireJson } from "@dustinedwards/site-runtime/body";
+import { readCapped, requireJson } from "@dustinedwards/site-runtime/body";
 import type { Env } from "./env";
 import { capsidStatus } from "./status";
-import { parseReposList } from "./github";
-import { readBoundedText } from "./signed-requests";
+import { parseReposList } from "./github/client";
 import { opsFeed, OPS_RETURN_TO, PORTAL_CSRF_COOKIE, type OpsFeedData } from "./ops-feed";
 import { isoTime } from "./ops-live";
 import type { PortalActivity, PortalNamespaces, PortalPerformed } from "./ops-types/portal";
@@ -68,8 +67,8 @@ export async function gateActionRequest(request: Request, env: Env, now: Date): 
   const notJson = requireJson(request);
   if (notJson) return { ok: false, response: notJson };
 
-  const bounded = await readBoundedText(request, BODY_MAX_BYTES);
-  if (!bounded.ok)
+  const text = await readCapped(request, BODY_MAX_BYTES);
+  if (text === null)
     return {
       ok: false,
       response: new Response(null, { status: 413, headers: { "Cache-Control": "no-store" } }),
@@ -86,7 +85,7 @@ export async function gateActionRequest(request: Request, env: Env, now: Date): 
 
   let body: unknown;
   try {
-    body = JSON.parse(bounded.text);
+    body = JSON.parse(text);
   } catch (err) {
     return {
       ok: false,
@@ -208,22 +207,9 @@ export const handlePortalNamespaces = behindGate(async (_request, env, now) => {
     generated: now.toISOString(),
     namespaces: status.namespaces.map((ns) => ({
       namespace: ns.namespace,
-      breaker: {
-        open: ns.breaker.open,
-        failed: ns.breaker.failed,
-        threshold: ns.breaker.threshold,
-        since: ns.breaker.since,
-        reset_at: ns.breaker.reset_at,
-      },
       latest_report: ns.latest_report
         ? { integrity: ns.latest_report.integrity, generated: ns.latest_report.generated }
         : null,
-      jobs: {
-        queued: ns.jobs.queued,
-        claimed: ns.jobs.claimed,
-        blocked: ns.jobs.blocked,
-        done_today: ns.jobs.done_today,
-      },
       repos: reposOf.get(ns.namespace) ?? [],
     })),
   };

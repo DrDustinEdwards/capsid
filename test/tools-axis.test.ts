@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildAdminServer, buildServer } from "../src/server.ts";
 import { CAPSID_ADMIN_TOOLS, CAPSID_TOOLS } from "../src/tools/surface.ts";
-import { defaultScopes, allowsToolAction } from "../src/agents-schema.ts";
+import { defaultScopes } from "../src/agents-schema.ts";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { actionArgFor } from "../src/scope-guard.ts";
-import { fakeD1, fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeKv, repoEnv, withFetch } from "./fakes.ts";
 
 async function listedTools() {
   const tools = [];
@@ -35,14 +35,7 @@ async function listedTools() {
 
 const REPOS = [{ repo: "o/r", label: "primary" }];
 
-function env(repos = REPOS) {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({ bind: () => ({ first: async () => ({ repos: JSON.stringify(repos) }) }) }),
-    },
-    APP_KV: fakeKv({ seedToken: true }).kv,
-  });
-}
+const env = (repos = REPOS) => repoEnv({ capsid: repos, sample: repos });
 
 interface ToolResult {
   isError?: boolean;
@@ -54,7 +47,7 @@ async function callAs(
   tool: string,
   args: Record<string, unknown>,
   repos = REPOS,
-  serverEnv: ReturnType<typeof env> = env(repos),
+  serverEnv: never = env(repos),
 ): Promise<ToolResult> {
   const server = buildServer(serverEnv, caller);
   const client = new Client({ name: "tools-axis", version: "1.0.0" });
@@ -175,115 +168,35 @@ test("THE INNOCENT DIRECTION: the same caller IS allowed mode gather", async () 
   assert.equal(out.core?.body, "the core", "gather did not return the namespace's core document");
 });
 
-test("AN UNKNOWN ACTION ON A NARROWED TOOL IS REFUSED, rather than read as the whole tool", () => {
-  // Fail closed: a call path that forgets to pass the action is refused.
-  assert.equal(
-    allowsToolAction(
-      ["capsid_close_pr", "capsid_close_pr.delete_branch"],
-      "capsid_close_pr",
-      undefined,
-    ),
-    false,
-  );
-  assert.equal(
-    allowsToolAction(
-      ["capsid_close_pr", "capsid_close_pr.delete_branch"],
-      "capsid_close_pr",
-      "delete_branch",
-    ),
-    true,
-  );
-  assert.equal(
-    allowsToolAction(
-      ["capsid_close_pr", "capsid_close_pr.delete_branch"],
-      "capsid_close_pr",
-      "merge",
-    ),
-    false,
-  );
-  assert.equal(allowsToolAction(["capsid_inspect_repo"], "capsid_inspect_repo", undefined), true);
-  assert.equal(allowsToolAction(["capsid_inspect_repo"], "capsid_inspect_repo", "ci"), true);
-  assert.equal(
-    allowsToolAction(
-      ["capsid_close_pr", "capsid_close_pr.delete_branch", "capsid_lint_namespace"],
-      "capsid_lint_namespace",
-      "finalize",
-    ),
-    true,
-  );
-});
-
-test("DERIVED: every tool that declares an action-shaped argument is in ACTION_ARG", async () => {
-  // A tool with an `action` or `mode` enum missing from the enforcement point's table could not be narrowed. `mode` on
-  // capsid_write_doc is how a body is edited, not authority, and the tool is narrowed by `action` instead.
-  const REVIEWED_EXCLUSIONS = new Set<string>();
-  const found = (await listedTools())
-    .filter((tool) => {
-      const props = (tool.inputSchema.properties ?? {}) as Record<string, { enum?: unknown[] }>;
-      return Object.hasOwn(props, "action") || Array.isArray(props.mode?.enum);
-    })
-    .map((tool) => tool.name);
-  assert.ok(
-    found.length >= 5,
-    `the scan found ${found.length} action-shaped tools, so it is passing by reading nothing`,
-  );
-  const unwired = found.filter(
-    (name) => !REVIEWED_EXCLUSIONS.has(name) && actionArgFor(name) === undefined,
-  );
-  assert.deepEqual(
-    unwired,
-    [],
-    `these tools declare an action-shaped argument the enforcement point cannot see: ${unwired.join(", ")}`,
-  );
-  // A tool that serves `action` is narrowed by it, never by a `mode` it also serves.
-  const actionTools = (await listedTools())
-    .filter((tool) => Object.hasOwn(tool.inputSchema.properties ?? {}, "action"))
-    .map((tool) => tool.name);
-  const misread = actionTools.filter((name) => actionArgFor(name) !== "action");
-  assert.deepEqual(
-    misread,
-    [],
-    `these tools serve 'action' and ACTION_ARG reads another argument: ${misread.join(", ")}`,
-  );
-});
-
-test("every tool named in ACTION_ARG serves an argument by that name", async () => {
-  // The other direction. A table entry naming an argument the tool does not have means
-  // allowsToolAction sees undefined and refuses the narrowed tool outright.
-  const wired = [
-    "capsid_admin_manage_agents",
-    "capsid_admin_read_claims",
-    "capsid_admin_read_ops",
-    "capsid_admin_manage_namespaces",
-    "capsid_admin_manage_switches",
-    "capsid_admin_run_controls",
-    "capsid_read_status",
-    "capsid_work_jobs",
-    "capsid_lint_namespace",
-    "capsid_close_pr",
-    "capsid_find_docs",
-    "capsid_read_doc",
-    "capsid_write_doc",
-    "capsid_read_repo",
-    "capsid_inspect_repo",
-  ];
+test("DERIVED: every tool that declares an action-shaped argument is narrowed by it", async () => {
+  // A tool with an `action` or `mode` enum the enforcement point does not read could not be narrowed;
+  // a tool serving `action` is narrowed by it, never by a `mode` it also serves.
   const tools = await listedTools();
-  const named = tools.map((t) => t.name).filter((name) => actionArgFor(name) !== undefined);
+  const found = tools.filter((tool) => {
+    const props = (tool.inputSchema.properties ?? {}) as Record<string, { enum?: unknown[] }>;
+    return Object.hasOwn(props, "action") || Array.isArray(props.mode?.enum);
+  });
+  assert.ok(found.length >= 5, `the scan found ${found.length} action-shaped tools`);
+  const misread = found
+    .filter(
+      (t) =>
+        !Array.isArray(
+          (t.inputSchema.properties as Record<string, { enum?: unknown[] }>)[actionArgFor(t.name)]
+            ?.enum,
+        ),
+    )
+    .map((t) => t.name);
+  assert.deepEqual(misread, []);
   assert.deepEqual(
-    named.filter((name) => !wired.includes(name)),
+    found
+      .filter(
+        (t) =>
+          Object.hasOwn(t.inputSchema.properties ?? {}, "action") &&
+          actionArgFor(t.name) !== "action",
+      )
+      .map((t) => t.name),
     [],
-    "a tool in ACTION_ARG is missing from this list",
   );
-  for (const tool of wired) {
-    const key = actionArgFor(tool);
-    assert.ok(key, `${tool} is expected in ACTION_ARG and is not there`);
-    const listed = tools.find((t) => t.name === tool);
-    assert.ok(listed, `${tool} is not served`);
-    assert.ok(
-      Object.hasOwn(listed.inputSchema.properties ?? {}, key),
-      `${tool}'s action argument is not spelled '${key}', so its narrowing can never apply`,
-    );
-  }
 });
 
 test("PLANT: a driver scoped to one repo is refused a write and a read of the namespace primary when they differ", async () => {

@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { capsidStatus } from "../src/status";
 import { APP_ROSTER } from "../src/roster";
+import { updateNamespace } from "../src/namespace-admin";
 import type {
   PortalActivity,
   PortalNamespaces,
@@ -24,40 +25,36 @@ import {
 
 beforeEach(resetPortal);
 
-describe("the project actions against real D1", () => {
-  it("a project delete keeps the delete tool's refusals, and a project changed after its preview is refused at perform and kept", async () => {
-    await env.DB.prepare("INSERT INTO namespaces (namespace, repos) VALUES ('sample-kept', ?1)")
-      .bind(JSON.stringify([{ repo: "example/sample-kept", label: "primary" }]))
+describe("the namespace mapping", () => {
+  it("a mapping changed between the read and the write is refused, and the other edit stands", async () => {
+    await env.DB.prepare("INSERT INTO namespaces (namespace, repos) VALUES ('sample-race', ?1)")
+      .bind(JSON.stringify([{ repo: "example/sample-a", label: "primary" }]))
       .run();
-    await env.DB.prepare(
-      "INSERT INTO documents (namespace, path, title, body) VALUES ('sample-kept', 'notes.md', 'Notes', 'lorem')",
-    ).run();
-    const auditBefore = await auditRows();
-    const refused = await call(PORTAL_PREVIEW_PATH, {
-      method: "POST",
-      body: { action: "namespace_remove", params: { namespace: "sample-kept" } },
+    const other = JSON.stringify([{ repo: "example/sample-b", label: "primary" }]);
+    const racing = new Proxy(env.DB, {
+      get(target, prop) {
+        if (prop === "batch")
+          return async (statements: D1PreparedStatement[]) => {
+            await target
+              .prepare("UPDATE namespaces SET repos = ?1 WHERE namespace = 'sample-race'")
+              .bind(other)
+              .run();
+            return target.batch(statements);
+          };
+        const value = Reflect.get(target, prop);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
     });
-    expect(refused.status).toBe(400);
-    expect(await refused.text()).toMatch(/Pass cascade: true to delete them/);
-
-    const preview = (await (
-      await call(PORTAL_PREVIEW_PATH, {
-        method: "POST",
-        body: { action: "namespace_remove", params: { namespace: "sample-kept", cascade: "true" } },
-      })
-    ).json()) as PortalPreview;
-    await env.DB.prepare(
-      "INSERT INTO documents (namespace, path, title, body) VALUES ('sample-kept', 'later.md', 'Later', 'ipsum')",
-    ).run();
-    const res = await performToken(preview.token);
-    expect(res.status).toBe(400);
-    expect(await res.text()).toMatch(/changed since the preview/);
-    expect(
-      await env.DB.prepare(
-        "SELECT namespace FROM namespaces WHERE namespace = 'sample-kept'",
-      ).first(),
-    ).not.toBeNull();
-    expect(await auditRows(), "a refused delete wrote a row").toEqual(auditBefore);
+    const auditBefore = await auditRows();
+    const done = await updateNamespace(racing, "admin:test", "sample-race", [
+      { repo: "example/sample-c", label: "primary" },
+    ]);
+    expect(done.ok).toBe(false);
+    const row = await env.DB.prepare(
+      "SELECT repos FROM namespaces WHERE namespace = 'sample-race'",
+    ).first<{ repos: string }>();
+    expect(row?.repos).toBe(other);
+    expect(await auditRows(), "a refused update wrote a row").toEqual(auditBefore);
   });
 });
 
@@ -73,7 +70,10 @@ describe("the site actions against real D1", () => {
       platform: "cloudflare",
     };
     const preview = (await (
-      await call(PORTAL_PREVIEW_PATH, { method: "POST", body: { action: "site_edit", params } })
+      await call(PORTAL_PREVIEW_PATH, {
+        method: "POST",
+        body: { action: "site_edit", params },
+      })
     ).json()) as PortalPreview;
     await env.DB.prepare(
       "UPDATE ops_sites SET name = 'Foxing (renamed)', revision = revision + 1 WHERE namespace = 'foxing'",
@@ -143,7 +143,10 @@ describe("the site actions against real D1", () => {
         method: "POST",
         body: {
           action: "site_remove",
-          params: { namespace: "julieedwards", revision: String(row?.revision) },
+          params: {
+            namespace: "julieedwards",
+            revision: String(row?.revision),
+          },
         },
       })
     ).json()) as PortalPreview;
@@ -164,8 +167,7 @@ describe("the Portal's reads", () => {
     const status = await capsidStatus(workerEnv());
     for (const ns of status.namespaces) {
       const served = body.namespaces.find((n) => n.namespace === ns.namespace)!;
-      expect(served.breaker.open).toBe(ns.breaker?.open ?? false);
-      expect(served.jobs.queued).toBe(ns.jobs.queued);
+      expect(served.latest_report?.integrity ?? null).toBe(ns.latest_report?.integrity ?? null);
     }
   });
 
@@ -184,7 +186,11 @@ describe("the Portal's reads", () => {
     const response = await call(`${PORTAL_ACTIVITY_PATH}?namespace=sample&actor=agent:sample`);
     expect(response.status).toBe(200);
     const body = (await response.json()) as PortalActivity;
-    expect(body.filter).toEqual({ namespace: "sample", actor: "agent:sample", id: null });
+    expect(body.filter).toEqual({
+      namespace: "sample",
+      actor: "agent:sample",
+      id: null,
+    });
     expect(body.limit).toBe(50);
     expect(body.rows.map((r) => r.path)).toEqual(["a.md"]);
     expect(body.rows[0].at).toMatch(/T.*Z$/);
@@ -204,20 +210,5 @@ describe("the Portal's reads", () => {
       unreadable: false,
     });
     expect(Object.keys(one.rows[0]!)).not.toContain("params");
-  });
-
-  it("an activity id that is not a row id is refused with 400, never read as no filter", async () => {
-    const response = await call(`${PORTAL_ACTIVITY_PATH}?id=1%20OR%201=1`);
-    expect(response.status).toBe(400);
-    expect(await response.text()).toMatch(/^id must be an audit row id/);
-  });
-});
-
-describe("GET /portal/api/packages/history", () => {
-  it("answers only for a configured package, so the route cannot fetch an arbitrary name from npm", async () => {
-    const res = await call("/portal/api/packages/history?name=left-pad");
-    expect(res.status).toBe(404);
-    expect(await res.text()).toMatch(/left-pad is not a configured package/);
-    expect((await call("/portal/api/packages/history")).status).toBe(400);
   });
 });

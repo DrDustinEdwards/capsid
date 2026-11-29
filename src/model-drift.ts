@@ -1,12 +1,11 @@
 import type { Env } from "./env";
 import type { OpsMaintenanceItem } from "./ops-types/views";
-import { listInstalledRepos, parseReposList, type InstalledRepo } from "./github/client";
+import { listInstalledRepos, parseMappedRepos, type InstalledRepo } from "./github/client";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { readSiteConfig, sitesFrom } from "./ops-sites";
 import type { SystemModel } from "./system-model";
 
-// The model's drift check, the daily half (design capsid/research/design-system-explorer.md,
-// section 1; The check lists and never edits: the model changes by pull request.
+// The model's daily drift check. It lists and never edits: the model changes by pull request.
 
 const MAX_ITEMS = 50;
 
@@ -32,7 +31,7 @@ export function modelDrift(
   const known = (repo: string) =>
     modelRepos.has(repo.toLowerCase()) || leftOff.has(repo.toLowerCase());
   const add = (namespace: string, line: string) => {
-    if (items.length < MAX_ITEMS) items.push({ rule: "model-drift", namespace, job: null, line });
+    if (items.length < MAX_ITEMS) items.push({ rule: "model-drift", namespace, line });
   };
 
   const flagged = new Set<string>();
@@ -46,7 +45,6 @@ export function modelDrift(
     items.push({
       rule: "model-not-checked",
       namespace: "capsid",
-      job: null,
       line: "The App's repo list could not be read, so the model was not compared with GitHub today.",
     });
   } else {
@@ -99,14 +97,13 @@ export async function gatherModelDriftItems(
   const mapped: DriftFacts["mapped"] = [];
   const unreadable: OpsMaintenanceItem[] = [];
   for (const row of rows.results ?? []) {
-    const parsed = parseReposList(row.repos);
+    const parsed = parseMappedRepos(row.repos);
     if ("list" in parsed)
       for (const r of parsed.list) mapped.push({ namespace: row.namespace, repo: r.repo });
     else
       unreadable.push({
         rule: "model-not-checked",
         namespace: row.namespace,
-        job: null,
         line: `${row.namespace}'s repo mapping could not be read (${parsed.error}), so its repos were not compared with the model.`,
       });
   }

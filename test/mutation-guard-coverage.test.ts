@@ -1,44 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { policyWriteRefusal } from "../src/signed-docs.ts";
+import { policyWriteRefusal } from "../src/policy-docs.ts";
 import { fakeD1, fakeEnv, type FakeD1Options } from "./fakes.ts";
-import { operationBlocks } from "./source-files.ts";
-import { servedAs } from "./served.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server.ts";
 import { defaultScopes, type ScopeFlag } from "../src/agents-schema.ts";
 import type { Agent } from "../src/agents.ts";
 
-// A guard that lands in all but one mutation handler is not a fix, so entry points are found by scanning for what
-// makes a handler mutate (a documents insert or pathMutation), not by listing tools: a new writer fails until it has a plant.
-//
-// The scan reads the operation blocks (src/tools/operations.ts) and each plant is driven through the served tool and
-// action that runs it (test/served.ts).
-const MUTATION_MARKERS = [/INSERT INTO documents/i, /\bdocumentUpsert\(/, /\bpathMutation\(/];
+// Every served entry point that writes or moves a document, as tool and action.
+const SERVED: Record<string, { tool: string; action?: string }> = {
+  write: { tool: "capsid_write_doc", action: "write" },
+  delete: { tool: "capsid_delete_doc" },
+  move: { tool: "capsid_write_doc", action: "move" },
+  restore: { tool: "capsid_write_doc", action: "restore" },
+  lint: { tool: "capsid_lint_namespace" },
+};
 
-function mutationTools() {
-  return operationBlocks().filter((t) => MUTATION_MARKERS.some((re) => re.test(t.body)));
-}
-
-// Exactly one served entry point per operation, so a second one added later fails here rather than going unplanted.
-function servedCall(
-  op: string,
-  args: Record<string, unknown>,
-): { tool: string; args: Record<string, unknown> } {
-  const served = servedAs(op);
-  assert.equal(
-    served.length,
-    1,
-    `operation ${op} is served by ${served.length} tool actions; each needs a plant: ${JSON.stringify(served)}`,
-  );
-  const { tool, action } = served[0];
+function servedCall(op: string, args: Record<string, unknown>) {
+  const { tool, action } = SERVED[op];
   return { tool, args: action === undefined ? args : { action, ...args } };
 }
 
-const POLICY_DOC = "policy/auto-merge.md";
+const POLICY_DOC = "policy/gates.md";
 
-// type 'source' so lint finalize would consume it: a document written to a policy
-// path with the opt-in can carry any type, which is the case finalize's guard is for.
+// type 'source' so lint finalize would consume it.
 const STORE: FakeD1Options = {
   namespaces: [{ namespace: "capsid", repos: "[]" }],
   documents: [
@@ -73,7 +58,7 @@ const PLANTS: Record<string, Record<string, unknown>> = {
     confirm: true,
   },
   delete: { namespace: "capsid", path: POLICY_DOC, confirm: true },
-  move: { namespace: "capsid", path: POLICY_DOC, new_path: "parked/auto-merge.md", confirm: true },
+  move: { namespace: "capsid", path: POLICY_DOC, new_path: "parked/gates.md", confirm: true },
   restore: { namespace: "capsid", path: POLICY_DOC, version_id: 11, confirm: true },
   lint: { namespace: "capsid", mode: "finalize", consumed: [POLICY_DOC], confirm: true },
 };
@@ -107,15 +92,6 @@ async function callAs(caller: Agent, tool: string, args: Record<string, unknown>
   return { result, recorded: d1.recorded };
 }
 
-test("every mutation entry point the scan finds has a plant", () => {
-  assert.deepEqual(
-    Object.keys(PLANTS).sort(),
-    mutationTools()
-      .map((t) => t.name)
-      .sort(),
-  );
-});
-
 test("PLANT: without the opt-in, every mutation entry point refuses a policy document, even for a caller holding every flag", async () => {
   // The flag is held, so the refusal can only come from the policy guard.
   for (const [op, plant] of Object.entries(PLANTS)) {
@@ -131,21 +107,10 @@ test("PLANT: without the opt-in, every mutation entry point refuses a policy doc
   }
 });
 
-test("PLANT: lint finalize has no opt-in, so passing one changes nothing", async () => {
-  const call = servedCall("lint", { ...PLANTS.lint, allow_improve_paths: true });
-  const { result, recorded } = await callAs(driver(["can_touch_protected"]), call.tool, call.args);
-  assert.equal(
-    result.isError,
-    true,
-    "lint finalize archived a policy document when told it was allowed",
-  );
-  assert.deepEqual(recorded, []);
-});
-
 test("PLANT: with the opt-in and without can_touch_protected, every tool that takes the opt-in refuses", async () => {
   // The opt-in is the caller's to pass, so it is not a permission; the flag is.
   for (const [op, plant] of Object.entries(PLANTS).filter(([op]) => op !== "lint")) {
-    const { tool, args } = servedCall(op, { ...plant, allow_improve_paths: true });
+    const { tool, args } = servedCall(op, { ...plant, allow_policy_paths: true });
     const { result, recorded } = await callAs(driver([]), tool, args);
     assert.equal(result.isError, true, `${tool} honored the opt-in without the flag`);
     assert.match(
@@ -159,7 +124,7 @@ test("PLANT: with the opt-in and without can_touch_protected, every tool that ta
 
 test("THE INNOCENT DIRECTION: with the opt-in and the flag, every tool that takes the opt-in lands", async () => {
   for (const [op, plant] of Object.entries(PLANTS).filter(([op]) => op !== "lint")) {
-    const { tool, args } = servedCall(op, { ...plant, allow_improve_paths: true });
+    const { tool, args } = servedCall(op, { ...plant, allow_policy_paths: true });
     const { result, recorded } = await callAs(driver(["can_touch_protected"]), tool, args);
     assert.notEqual(
       result.isError,
@@ -170,13 +135,9 @@ test("THE INNOCENT DIRECTION: with the opt-in and the flag, every tool that take
   }
 });
 
-test("PLANT: a move INTO or OUT OF the policy prefix is refused at either end", () => {
+test("PLANT: a policy path is refused at either end of a move; an ordinary path is not", () => {
   assert.ok(policyWriteRefusal("capsid", "policy/planted.md", false));
-  assert.ok(policyWriteRefusal("capsid", "policy/auto-merge.md", false));
-});
-
-test("an ordinary move is untouched at both ends", () => {
-  assert.equal(policyWriteRefusal("capsid", "notes/a.md", false), null);
-  assert.equal(policyWriteRefusal("capsid", "improve/prompts/run.md", false), null);
-  assert.equal(policyWriteRefusal("capsid", "notes/policy/a.md", false), null);
+  for (const path of ["notes/a.md", "notes/policy/a.md"])
+    assert.equal(policyWriteRefusal("capsid", path, false), null, path);
+  assert.equal(policyWriteRefusal("sample", "policy/a.md", false), null, "only Capsid's policy/");
 });

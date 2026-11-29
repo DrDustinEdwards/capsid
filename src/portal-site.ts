@@ -1,8 +1,9 @@
 import { bingWebmaster } from "./bing-webmaster";
+import type { FetchLike } from "./http";
 import type { Env } from "./env";
 import { jsonResponse, textResponse } from "@dustinedwards/site-runtime/http";
 import { namespaceNameRefusal } from "./namespace-admin";
-import { cloudflareCredentials, type FetchLike } from "./ops-cloudflare";
+import { cloudflareCredentials } from "./ops-cloudflare";
 import { readSiteRow, sitesFrom } from "./ops-sites";
 import type {
   BingSearchData,
@@ -12,20 +13,16 @@ import type {
   SearchRow,
   SiteNoData,
   SiteSource,
-  TrafficAiCrawlers,
-  TrafficNotFound,
-  TrafficServerErrors,
-  TrafficWebVitals,
 } from "./ops-types/site-page";
 import { behindGate } from "./portal-auth";
-import { searchConsole } from "./search-console";
+import { searchConsole, type SearchConsoleArgs } from "./search-console";
 import { MAX_TRAFFIC_DAYS, siteTraffic } from "./site-traffic";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 import { plural } from "@drdustinedwards/site-helpers/text";
-// One site's own page in the Portal: its Search and traffic tab and its Deploys tab, read live for
-// one namespace. Four routes, each a door onto a library the chat tools already serve, so the
-// Portal and chat cannot disagree:
+
+// One site's Search and traffic tab in the Portal, read live through the libraries the chat tools
+// serve, so the Portal and chat cannot disagree.
 
 export const PORTAL_SITE_SEARCH_PATH = "/portal/api/site-search";
 export const PORTAL_SITE_TRAFFIC_PATH = "/portal/api/site-traffic";
@@ -36,14 +33,24 @@ export const none = (
   kind: SiteNoData,
   reason: string,
 ): { ok: false; kind: SiteNoData; reason: string } => ({ ok: false, kind, reason });
-const message = (err: unknown): string => errorMessage(err);
+
+// A report's answer as the report asked for, so its fields are typed; a library that answered
+// another report throws.
+type Answer<A, R> = A extends { report: infer K } ? (R extends K ? A : never) : never;
+function answered<A extends { report: string }, R extends A["report"]>(
+  answer: A,
+  report: R,
+): Answer<A, R> {
+  if (answer.report !== report) throw new Error(`asked for ${report}, answered ${answer.report}`);
+  return answer as Answer<A, R>;
+}
 
 /** A source's read: its data, or the read's own error as the reason. */
 export async function attempt<T>(read: () => Promise<SiteSource<T>>): Promise<SiteSource<T>> {
   try {
     return await read();
   } catch (err) {
-    return none("error", message(err));
+    return none("error", errorMessage(err));
   }
 }
 
@@ -81,44 +88,26 @@ export const noSite = (namespace: string, what: string) =>
 
 // Search: Google Search Console and Bing Webmaster.
 
-interface PerformanceAnswer {
-  origin: string;
-  property: string;
-  start_date: string;
-  end_date: string;
-  rows: Array<Record<string, unknown>>;
-  truncated: boolean;
-}
-
-interface BingStatsAnswer {
-  origin: string;
-  site: string;
-  start_date: string;
-  end_date: string;
-  note: string;
-  rows: Array<Record<string, unknown>>;
-  total_rows: number;
-}
-
 const num = (v: unknown): number => (typeof v === "number" ? v : 0);
 const numOrNull = (v: unknown): number | null => (typeof v === "number" ? v : null);
 
-function searchRow(r: Record<string, unknown>, key: "query" | "page"): SearchRow {
-  const clicks = num(r.clicks);
-  const impressions = num(r.impressions);
+function searchRow(r: object, key: "query" | "page"): SearchRow {
+  const row = r as Record<string, unknown>;
+  const clicks = num(row.clicks);
+  const impressions = num(row.impressions);
   // Bing gives no CTR; it is clicks over impressions, as Google computes it.
   const ctr =
-    r.ctr !== undefined
-      ? numOrNull(r.ctr)
+    row.ctr !== undefined
+      ? numOrNull(row.ctr)
       : impressions > 0
         ? Number((clicks / impressions).toFixed(4))
         : null;
   return {
-    key: typeof r[key] === "string" ? (r[key] as string) : "",
+    key: typeof row[key] === "string" ? (row[key] as string) : "",
     clicks,
     impressions,
     ctr,
-    position: numOrNull(r.position),
+    position: numOrNull(row.position),
   };
 }
 
@@ -136,29 +125,13 @@ async function googleSource(
   }
   return attempt(async () => {
     // The totals first, so the service account's token is fetched once for the three reads.
-    const totals = (await searchConsole(
-      env,
-      namespace,
-      { report: "performance", dimensions: [] },
-      fetchImpl,
-      now,
-    )) as unknown as PerformanceAnswer;
-    const [queries, pages] = (await Promise.all([
-      searchConsole(
-        env,
-        namespace,
-        { report: "performance", dimensions: ["query"] },
-        fetchImpl,
-        now,
-      ),
-      searchConsole(
-        env,
-        namespace,
-        { report: "performance", dimensions: ["page"] },
-        fetchImpl,
-        now,
-      ),
-    ])) as unknown as [PerformanceAnswer, PerformanceAnswer];
+    const performance = async (dimensions: SearchConsoleArgs["dimensions"]) =>
+      answered(
+        await searchConsole(env, namespace, { report: "performance", dimensions }, fetchImpl, now),
+        "performance",
+      );
+    const totals = await performance([]);
+    const [queries, pages] = await Promise.all([performance(["query"]), performance(["page"])]);
     const total = totals.rows[0];
     if (!total)
       return none(
@@ -200,23 +173,13 @@ async function bingSource(
     );
   }
   return attempt(async () => {
-    const [traffic, queries, pages] = (await Promise.all([
-      bingWebmaster(env, namespace, { report: "traffic" }, fetchImpl, now),
-      bingWebmaster(env, namespace, { report: "queries" }, fetchImpl, now),
-      bingWebmaster(env, namespace, { report: "pages" }, fetchImpl, now),
-    ])) as unknown as [
-      {
-        origin: string;
-        site: string;
-        start_date: string;
-        end_date: string;
-        clicks: number;
-        impressions: number;
-        days: BingSearchData["days"];
-      },
-      BingStatsAnswer,
-      BingStatsAnswer,
-    ];
+    const report = async <R extends "traffic" | "queries" | "pages">(name: R) =>
+      answered(await bingWebmaster(env, namespace, { report: name }, fetchImpl, now), name);
+    const [traffic, queries, pages] = await Promise.all([
+      report("traffic"),
+      report("queries"),
+      report("pages"),
+    ]);
     if (traffic.days.length === 0 && queries.total_rows === 0 && pages.total_rows === 0) {
       return none(
         "empty",
@@ -296,19 +259,21 @@ export async function readSiteTraffic(
       ai_crawlers: unavailable,
     };
 
-  const read = <T>(report: "not_found" | "server_errors" | "web_vitals" | "ai_crawlers") =>
-    attempt<T>(async () => ({
-      ok: true,
-      data: (await siteTraffic(env, namespace, { report, days }, fetchImpl, now)) as unknown as T,
+  const read = <R extends "not_found" | "server_errors" | "web_vitals" | "ai_crawlers">(
+    report: R,
+  ) =>
+    attempt(async () => ({
+      ok: true as const,
+      data: answered(await siteTraffic(env, namespace, { report, days }, fetchImpl, now), report),
     }));
   const [notFound, serverErrors, vitals, crawlers] = await Promise.all([
-    read<TrafficNotFound>("not_found"),
-    read<TrafficServerErrors>("server_errors"),
-    read<TrafficWebVitals>("web_vitals"),
-    read<TrafficAiCrawlers>("ai_crawlers"),
+    read("not_found"),
+    read("server_errors"),
+    read("web_vitals"),
+    read("ai_crawlers"),
   ]);
   // No page view measured is no data, never a vital of zero.
-  const webVitals: SiteSource<TrafficWebVitals> =
+  const webVitals =
     vitals.ok && vitals.data.page_views_measured === 0
       ? none(
           "empty",

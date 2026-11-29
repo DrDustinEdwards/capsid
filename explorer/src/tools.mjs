@@ -17,7 +17,7 @@ const sentence = (text) =>
     .replace(/:$/, ".") ?? text.split("\n\n")[0];
 
 /** @param {any} t */
-export function kindsOf(t) {
+function kindsOf(t) {
   const kinds = [t.hints.readOnlyHint ? "reads" : t.hints.destructiveHint ? "changes" : "adds"];
   if (t.server === "Capsid Admin") kinds.push("admin");
   if (t.hints.openWorldHint) kinds.push("outside");
@@ -41,7 +41,7 @@ const pills = (t) =>
     )
     .join("");
 
-// A run of lines each opened by an action's name ("post: queue a job") is a list; a long paragraph breaks where a
+// A run of lines each opened by an action's name ("read: show a document") is a list; a long paragraph breaks where a
 // sentence turns to the next action or mode.
 /** @param {string} para */
 function said(para) {
@@ -61,7 +61,7 @@ function said(para) {
 }
 
 /** @param {any[]} tools @param {string} asOf */
-export function toolsPage(tools, asOf) {
+function toolsPage(tools, asOf) {
   const servers = ["Capsid", "Capsid Admin"];
   const chips = [
     ["all", "All"],
@@ -81,7 +81,7 @@ ${servers
   .map(
     (server) => `<section aria-labelledby="srv-${server === "Capsid" ? "capsid" : "admin"}">
 <h2 id="srv-${server === "Capsid" ? "capsid" : "admin"}">${server}</h2>
-<p class="section-sub">${server === "Capsid" ? "On <code>/mcp</code> for the owners and <code>/ops/mcp</code> for agents with a key." : "On <code>/mcp/admin</code> and <code>/ops/mcp/admin</code>, for the administrator identity only."}</p>
+<p class="section-sub">${server === "Capsid" ? "On <code>/mcp</code> for the owners and <code>/ops/mcp</code> for agents with a key." : "On <code>/mcp/admin</code>, for the administrator identity only."}</p>
 <ul class="tool-cards">${tools
       .filter((t) => t.server === server)
       .map(
@@ -107,27 +107,9 @@ ${servers
   });
 }
 
-// A composite tool's description holds one paragraph per action, opened by its name in quotes; those go with their action.
-/** @param {any} t */
-function split(t) {
-  const names = new Set(t.actions.map((/** @type {any} */ a) => a.name));
-  /** @type {Map<string, string>} */
-  const byAction = new Map();
-  const rest = [];
-  for (const para of t.description.split("\n\n")) {
-    // A paragraph may open with several actions' names: '"merge", "close": ...'.
-    const m = para.match(/^((?:"[a-z_]+"(?:, )?)+): ([\s\S]*)$/);
-    const named = m ? [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]) : [];
-    if (m && named.length && named.every((n) => names.has(n)))
-      for (const n of named) byAction.set(n, m[2]);
-    else if (!para.startsWith("Actions: ")) rest.push(para);
-  }
-  return { byAction, rest };
-}
-
 /** @param {any} t @param {any[]} tools @param {string} asOf */
-export function toolPage(t, tools, asOf) {
-  const { byAction, rest } = split(t);
+function toolPage(t, tools, asOf) {
+  const rest = t.description.split("\n\n");
   const i = tools.indexOf(t);
   const near = [tools[i - 1], tools[i + 1]].filter(Boolean);
   const hint = (/** @type {boolean} */ on, /** @type {string} */ yes, /** @type {string} */ no) =>
@@ -151,7 +133,7 @@ export function toolPage(t, tools, asOf) {
 <dl class="actions">${t.actions
         .map(
           (/** @type {any} */ a) =>
-            `<div class="action" id="action-${escapeHtml(a.name)}"><dt><code>${escapeHtml(a.name)}</code> ${escapeHtml(a.summary)}</dt><dd>${byAction.has(a.name) ? `<p>${prose(byAction.get(a.name) ?? "")}</p>` : ""}<p class="hint">${
+            `<div class="action" id="action-${escapeHtml(a.name)}"><dt><code>${escapeHtml(a.name)}</code> ${escapeHtml(a.summary)}</dt><dd><p class="hint">${
               a.params.length
                 ? `Takes ${a.params.map((/** @type {string} */ p) => `<a href="#arg-${escapeHtml(p)}"><code>${escapeHtml(p)}</code></a>`).join(", ")}.`
                 : "Takes nothing else."

@@ -43,7 +43,6 @@ export async function readFactsDrift(
         {
           rule: "model-not-checked",
           namespace: "capsid",
-          job: null,
           line: "The nightly versions and secrets build has not run yet, so neither model was checked.",
         },
       ],
@@ -54,7 +53,6 @@ export async function readFactsDrift(
     items.unshift({
       rule: "model-not-checked",
       namespace: "capsid",
-      job: null,
       line: `The nightly versions and secrets build last ran ${stored.built_at.slice(0, 10)}: its lines below are that night's (the run ledger's system-facts task says why).`,
     });
   return { items, read: stored.read };
@@ -62,12 +60,5 @@ export async function readFactsDrift(
 
 /** The stored secrets and data model, or null before the first build. */
 export async function readResources(env: Pick<Env, "APP_KV">): Promise<ResourcesDoc | null> {
-  const doc = await readFactsJson<ResourcesDoc>(env, RESOURCES_KEY);
-  if (!doc) return null;
-  // The stored doc can predate a field the type has since gained.
-  // Fill what the type promises, so a reader never meets a missing list.
-  return {
-    ...doc,
-    workers: (doc.workers ?? []).map((w) => ({ ...w, previews: w.previews ?? [] })),
-  };
+  return readFactsJson<ResourcesDoc>(env, RESOURCES_KEY);
 }

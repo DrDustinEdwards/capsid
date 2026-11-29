@@ -4,12 +4,13 @@ import { validateDocStatus, validateDocType } from "../src/doc-meta.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildServer } from "../src/server.ts";
 import { type DocRow, fakeD1, fakeEnv } from "./fakes.ts";
+import { grantAgent } from "./grant-agent.ts";
 
 // Closure affects only the brief's task list. The lint loop must not filter on it, because only
 // the archive/ prefix takes a document out of memory.
 async function toolOut(name: string, documents: DocRow[]) {
   const fake = fakeD1({ documents, namespaces: [{ namespace: "capsid", repos: "[]" }] });
-  const server = buildServer(fakeEnv({ DB: fake.db }), "write", "test:doc-meta");
+  const server = buildServer(fakeEnv({ DB: fake.db }), grantAgent("write", "test:doc-meta"));
   const client = new Client({ name: "doc-meta", version: "1.0.0" });
   const [c, t] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(t), client.connect(c)]);
@@ -87,17 +88,7 @@ test("brief leaves a closed task out of its open tasks, and keeps an open one", 
   );
 });
 
-// An unvalidated status would be stored silently, with no error anywhere.
-test("an off-schema status is rejected and the message lists the valid set", () => {
-  const error = validateDocStatus("in-progress");
-  assert.ok(error, "expected 'in-progress' to be rejected");
-  assert.match(error, /unknown status 'in-progress'/);
-  assert.match(error, /published/);
-});
-
-test("an off-schema type is rejected and the message names episodic", () => {
-  const error = validateDocType("session");
-  assert.ok(error, "expected 'session' to be rejected");
-  assert.match(error, /unknown type 'session'/);
-  assert.match(error, /episodic/);
+test("an off-schema status or type is rejected, naming the valid set", () => {
+  assert.match(validateDocStatus("in-progress") ?? "", /unknown status 'in-progress'.*published/s);
+  assert.match(validateDocType("session") ?? "", /unknown type 'session'.*episodic/s);
 });

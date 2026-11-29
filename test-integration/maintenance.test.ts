@@ -1,38 +1,31 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { resetCapsidDb } from "./reset-db";
 import { beforeEach, describe, expect, it } from "vitest";
-import { postJob } from "../src/jobs";
 import {
-  gatherMaintenance,
   maintenanceTick,
   readMaintenance,
   MAINTENANCE_LAST_KEY,
+  MAINTENANCE_RETRY_KEY,
 } from "../src/maintenance";
-import { grantAgent } from "../src/agents";
 import type { PrReaders } from "../src/maintenance-prs";
 import {
   PRUNE_AUDIT_ACTION,
   PRUNE_SWITCH_KEY,
   type BranchReaders,
 } from "../src/maintenance-branches";
-import type { DeployReaders } from "../src/maintenance-deploys";
-import type { ReleaseReaders } from "../src/maintenance-releases";
 import worker from "../src/index";
 import type { Env } from "../src/env";
 import type { PortalMaintenance } from "../src/ops-types/views";
 import { portalSessionCookie } from "../src/portal-auth";
-import { PORTAL_MAINTENANCE_PATH } from "../src/portal-maintenance";
+import { PORTAL_MAINTENANCE_PATH } from "../src/maintenance";
 import { gatherModelDriftItems } from "../src/model-drift";
 import type { SystemModel } from "../src/system-model";
 import { gatherRuleDocItems, RULE_DOC_CAP_BYTES } from "../src/rule-docs";
-import { jobsEnv } from "./jobs-fixture";
 
-// The daily maintenance pass against a real D1. The rules are planted one at a time beside a clean job each must leave alone.
+// The daily maintenance pass against a real D1.
 
-const ADMIN = grantAgent("write", "github:DrDustinEdwards");
 const NOW = new Date("2026-10-08T12:00:00.000Z");
-const PR = "https://github.com/example-org/sample/pull/7";
-// The PR rules read GitHub (tested in test/maintenance.test.ts); here no repo has an open PR, so the job rules are seen alone.
+// The PR rules read GitHub (tested in test/maintenance.test.ts); here no repo has an open PR.
 const NO_PRS: PrReaders = {
   openPrs: async () => ({ repo: "example-org/sample", prs: [], problem: null }),
   failingStep: async () => ({ step: null, problem: "not called" }),
@@ -54,36 +47,19 @@ const NO_BRANCHES: BranchReaders = {
   prune: async () => ({ deleted: [], skipped: [], remaining: 0 }),
 };
 
-// The undeployed-merge rule reads the watcher snapshot (test/maintenance.test.ts); here there are no sites, so it is quiet.
-const NO_DEPLOYS: DeployReaders = {
-  snapshot: async () => ({ sites: [] }) as never,
-  defaultHead: async () => {
-    throw new Error("not called");
-  },
-};
 // The model drift check has its own tests (test/model-drift.test.ts); here it reads nothing.
 const NO_DRIFT = async () => ({ items: [], read: 0 });
-// The release-tag rule (test/maintenance-releases.test.ts) reads each shared package's repo; here there is none.
-const notCalled = async (): Promise<never> => {
-  throw new Error("not called");
-};
-const NO_RELEASES: ReleaseReaders = {
-  packages: async () => [],
-  head: notCalled,
-  tags: notCalled,
-  manifestCommits: notCalled,
-  versionAt: notCalled,
-  changelog: notCalled,
-  tag: notCalled,
-  release: notCalled,
-};
-
-async function post(title: string, body = "do the thing"): Promise<string> {
-  const posted = await postJob(jobsEnv(), ADMIN, NOW, { namespace: "sample", title, body });
-  expect(posted.ok, posted.refusal).toBe(true);
-  return posted.job!.id;
-}
-
+// One drift item, so a stored list holds something to read back.
+const ONE_DRIFT = async () => ({
+  items: [
+    {
+      rule: "model-drift" as const,
+      namespace: "capsid",
+      line: "example-org/new is not in the model",
+    },
+  ],
+  read: 1,
+});
 beforeEach(async () => {
   await resetCapsidDb();
   await env.DB.prepare("INSERT OR IGNORE INTO namespaces (namespace, repos) VALUES (?1, ?2)")
@@ -91,115 +67,7 @@ beforeEach(async () => {
     .run();
   await env.APP_KV.delete("maintenance:list");
   await env.APP_KV.delete(MAINTENANCE_LAST_KEY);
-});
-
-describe("gatherMaintenance", () => {
-  it("lists a queued LATER job whose date has passed, and leaves a future one alone", async () => {
-    const past = await post("LATER 2026-10-01: move the cron");
-    await post("LATER 2026-12-01: rename the tool");
-    const list = await gatherMaintenance(
-      env as never,
-      NOW,
-      NO_PRS,
-      NO_BRANCHES,
-      NO_DEPLOYS,
-      NO_DRIFT,
-      NO_RELEASES,
-    );
-    expect(list.items.filter((i) => i.rule === "later-passed").map((i) => i.job)).toEqual([past]);
-  });
-
-  it("lists a queued job whose pull request merged under another job, and not a prefix match", async () => {
-    const shipped = await post("Add the health route", `Open ${PR} when done.`);
-    const other = await post(
-      "Unrelated work",
-      "See https://github.com/example-org/sample/pull/70 for context.",
-    );
-    const done = await post("The job that shipped it");
-    await env.DB.prepare("INSERT INTO job_outcome_prs (job_id, pr_url, merged) VALUES (?1, ?2, 1)")
-      .bind(done, PR)
-      .run();
-    const list = await gatherMaintenance(
-      env as never,
-      NOW,
-      NO_PRS,
-      NO_BRANCHES,
-      NO_DEPLOYS,
-      NO_DRIFT,
-      NO_RELEASES,
-    );
-    const found = list.items.filter((i) => i.rule === "shipped-elsewhere");
-    expect(found.map((i) => i.job)).toEqual([shipped]);
-    expect(found[0].line).toContain(done);
-    expect(found.map((i) => i.job)).not.toContain(other);
-  });
-
-  it("lists a finished job that promised follow-ups when none was posted since, and not when one was", async () => {
-    const promised = await post("Design the thing");
-    await env.DB.prepare(
-      "UPDATE jobs SET status = 'done', result_summary = ?2, created_at = ?3, updated_at = ?4 WHERE id = ?1",
-    )
-      .bind(
-        promised,
-        "Design done. The build will follow as separate jobs.",
-        "2026-10-06T00:00:00.000Z",
-        "2026-10-07T00:00:00.000Z",
-      )
-      .run();
-    let list = await gatherMaintenance(
-      env as never,
-      NOW,
-      NO_PRS,
-      NO_BRANCHES,
-      NO_DEPLOYS,
-      NO_DRIFT,
-      NO_RELEASES,
-    );
-    expect(list.items.filter((i) => i.rule === "followups-missing").map((i) => i.job)).toEqual([
-      promised,
-    ]);
-
-    // A job posted after it moved is the follow-up. (postJob stamps created_at from `now`.)
-    const later = await postJob(jobsEnv(), ADMIN, new Date("2026-10-07T06:00:00.000Z"), {
-      namespace: "sample",
-      title: "Build the thing",
-      body: "go",
-    });
-    expect(later.ok, later.refusal).toBe(true);
-    list = await gatherMaintenance(
-      env as never,
-      NOW,
-      NO_PRS,
-      NO_BRANCHES,
-      NO_DEPLOYS,
-      NO_DRIFT,
-      NO_RELEASES,
-    );
-    expect(list.items.filter((i) => i.rule === "followups-missing")).toEqual([]);
-  });
-
-  it("reports a job the merge-resume step resumed in the last day, and not an older one", async () => {
-    const recent = await post("Resumed today");
-    const old = await post("Resumed last week");
-    const touch = (id: string, at: string) =>
-      env.DB.prepare(
-        "INSERT INTO job_touches (job_id, namespace, kind, actor, actor_kind, at) VALUES (?1, 'sample', 'resume', 'system:merge-resume', 'system', ?2)",
-      )
-        .bind(id, at)
-        .run();
-    await touch(recent, "2026-10-08T06:00:00.000Z");
-    await touch(old, "2026-10-01T06:00:00.000Z");
-    const list = await gatherMaintenance(
-      env as never,
-      NOW,
-      NO_PRS,
-      NO_BRANCHES,
-      NO_DEPLOYS,
-      NO_DRIFT,
-      NO_RELEASES,
-    );
-    expect(list.items.filter((i) => i.rule === "auto-resumed").map((i) => i.job)).toEqual([recent]);
-  });
+  await env.APP_KV.delete(MAINTENANCE_RETRY_KEY);
 });
 
 describe("gatherModelDriftItems", () => {
@@ -222,7 +90,7 @@ describe("gatherModelDriftItems", () => {
     relationships: [],
   };
 
-  it("names a mapped repo the model does not, and reports an unread App list", async () => {
+  it("names a mapped repo the model does not, reports an unread App list, and reads a namespace with no repos as none", async () => {
     await env.DB.prepare("INSERT OR REPLACE INTO namespaces (namespace, repos) VALUES (?1, ?2)")
       .bind(
         "drift-sample",
@@ -232,11 +100,14 @@ describe("gatherModelDriftItems", () => {
         ]),
       )
       .run();
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO namespaces (namespace, repos) VALUES ('drift-empty', '[]')",
+    ).run();
     const out = await gatherModelDriftItems(env as never, MODEL, async () => {
       throw new Error("no App key in tests");
     });
     const mine = out.items.filter(
-      (i) => i.namespace === "drift-sample" || i.rule === "model-not-checked",
+      (i) => i.namespace.startsWith("drift-") || i.rule === "model-not-checked",
     );
     expect(mine.map((i) => [i.rule, i.namespace])).toEqual([
       ["model-drift", "drift-sample"],
@@ -251,7 +122,7 @@ describe("rule documents", () => {
   it("PLANT: lists an over-cap rule document and one naming a stale tool, and leaves records and clean ones alone", async () => {
     const planted: Array<[string, string, string]> = [
       ["sample", "decisions.md", "x".repeat(RULE_DOC_CAP_BYTES + 1)],
-      ["capsid", "conventions-sample.md", "Use the `register_namespace` tool."],
+      ["capsid", "conventions-sample.md", "Use the `capsid_jobs` tool."],
       ["sample", "core.md", "Ask `capsid_find_docs` action `namespaces`."],
       ["capsid", "research/old-design.md", "manage_pr ".repeat(3000)],
       ["sample", "archive/decisions-old.md", "x".repeat(RULE_DOC_CAP_BYTES + 1)],
@@ -270,7 +141,7 @@ describe("rule documents", () => {
         ["rule-doc", "capsid", "capsid/conventions-sample.md"],
         ["rule-doc", "sample", "sample/decisions.md"],
       ]);
-      expect(mine[0].line).toContain("register_namespace");
+      expect(mine[0].line).toContain("capsid_jobs");
       expect(mine[1].line).toContain("over its 20480-byte cap");
       // Three rule documents were read; the research note and the archived volume are records.
       expect(out.read).toBeGreaterThanOrEqual(3);
@@ -285,31 +156,20 @@ describe("rule documents", () => {
 
 describe("maintenanceTick", () => {
   it("does not run before 11:00 UTC, runs once a day after, and stores the list", async () => {
-    await post("LATER 2026-10-01: stale");
     const early = await maintenanceTick(
       env as never,
       new Date("2026-10-08T09:00:00.000Z"),
       NO_PRS,
       NO_BRANCHES,
-      NO_DEPLOYS,
       NO_DRIFT,
-      NO_RELEASES,
     );
     expect(early.ran).toBe(false);
     expect(await readMaintenance(env as never)).toBeNull();
 
-    const first = await maintenanceTick(
-      env as never,
-      NOW,
-      NO_PRS,
-      NO_BRANCHES,
-      NO_DEPLOYS,
-      NO_DRIFT,
-      NO_RELEASES,
-    );
+    const first = await maintenanceTick(env as never, NOW, NO_PRS, NO_BRANCHES, ONE_DRIFT);
     expect(first.ran).toBe(true);
     expect((await readMaintenance(env as never))?.items.map((i) => i.rule)).toEqual([
-      "later-passed",
+      "model-drift",
     ]);
     // Every roster repo was read, and the count says so: zero open pull requests, not none read.
     expect(Object.values((await readMaintenance(env as never))?.prs_read ?? {})).toEqual([
@@ -324,9 +184,7 @@ describe("maintenanceTick", () => {
       new Date("2026-10-08T15:00:00.000Z"),
       NO_PRS,
       NO_BRANCHES,
-      NO_DEPLOYS,
       NO_DRIFT,
-      NO_RELEASES,
     );
     expect(second.ran).toBe(false);
     const nextDay = await maintenanceTick(
@@ -334,36 +192,40 @@ describe("maintenanceTick", () => {
       new Date("2026-10-09T12:00:00.000Z"),
       NO_PRS,
       NO_BRANCHES,
-      NO_DEPLOYS,
       NO_DRIFT,
-      NO_RELEASES,
     );
     expect(nextDay.ran).toBe(true);
   });
 
-  it("writes one audit_log row per branch the switched-on prune deleted, with the sha to put it back", async () => {
-    await env.APP_KV.put(PRUNE_SWITCH_KEY, "on");
+  it("a pass that throws waits an hour before it runs again", async () => {
+    let runs = 0;
+    const failing = async () => {
+      runs += 1;
+      throw new Error("GitHub answered 502");
+    };
+    const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+    await expect(maintenanceTick(env as never, NOW, NO_PRS, NO_BRANCHES, failing)).rejects.toThrow(
+      /502/,
+    );
+    const soon = await maintenanceTick(env as never, at(5), NO_PRS, NO_BRANCHES, failing);
+    expect(soon.ran).toBe(false);
+    expect(runs).toBe(1);
+  });
+
+  it("writes one audit_log row per branch the default-on prune deleted, with the sha to put it back", async () => {
     const ONE_MERGED: BranchReaders = {
       ...NO_BRANCHES,
       plan: async (namespace) => ({
         ...(await NO_BRANCHES.plan(namespace, [])),
         prune: namespace === "capsid" ? [{ branch: "feat/done", sha: "a1", pr: 3 }] : [],
       }),
-      prune: async (plan, cap, onDeleted) => {
-        for (const c of plan.prune.slice(0, cap)) await onDeleted(c);
+      prune: async (plan, cap, record) => {
+        for (const c of plan.prune.slice(0, cap)) await record(c);
         return { deleted: plan.prune.slice(0, cap), skipped: [], remaining: 0 };
       },
     };
     try {
-      const ran = await maintenanceTick(
-        env as never,
-        NOW,
-        NO_PRS,
-        ONE_MERGED,
-        NO_DEPLOYS,
-        NO_DRIFT,
-        NO_RELEASES,
-      );
+      const ran = await maintenanceTick(env as never, NOW, NO_PRS, ONE_MERGED, NO_DRIFT);
       expect(ran.ran && ran.note).toContain("1 pruned");
       const rows = await env.DB.prepare(
         "SELECT actor, namespace, params FROM audit_log WHERE action = ?1",
@@ -374,7 +236,13 @@ describe("maintenanceTick", () => {
         [
           "system:maintenance",
           "capsid",
-          { repo: "example-org/sample", branch: "feat/done", sha: "a1", pr: 3 },
+          {
+            repo: "example-org/sample",
+            branch: "feat/done",
+            sha: "a1",
+            pr: 3,
+            restore: "git push origin a1:refs/heads/feat/done",
+          },
         ],
       ]);
     } finally {
@@ -419,24 +287,13 @@ describe("GET /portal/api/maintenance, through the Worker", () => {
     expect(before.body.generated).toBeNull();
     expect(before.body.items).toEqual([]);
 
-    await post("LATER 2026-10-01: stale");
-    expect(
-      (
-        await maintenanceTick(
-          env as never,
-          NOW,
-          NO_PRS,
-          NO_BRANCHES,
-          NO_DEPLOYS,
-          NO_DRIFT,
-          NO_RELEASES,
-        )
-      ).ran,
-    ).toBe(true);
+    expect((await maintenanceTick(env as never, NOW, NO_PRS, NO_BRANCHES, ONE_DRIFT)).ran).toBe(
+      true,
+    );
     const after = await read();
     expect(after.cache).toBe("private, no-store");
     expect(after.body.generated).toBe(NOW.toISOString());
-    expect(after.body.items.map((i) => i.rule)).toEqual(["later-passed"]);
-    expect(after.body.read).toEqual({ prs: 0, branches: 7, repos: 7, roster: 7, deploys: 0 });
+    expect(after.body.items.map((i) => i.rule)).toEqual(["model-drift"]);
+    expect(after.body.read).toEqual({ prs: 0, branches: 7, repos: 7, roster: 7 });
   });
 });

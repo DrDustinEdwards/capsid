@@ -1,7 +1,7 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { action } from "./tool";
 import { z } from "zod";
-import { IMPROVE_OVERRIDE_FLAGS } from "../scope";
-import { toolSurfaceOf } from "./surface";
+import { POLICY_OVERRIDE_FLAGS } from "../scope";
+import type { Served } from "./tool";
 
 import {
   auditStatement,
@@ -12,7 +12,6 @@ import {
 } from "../store-guards";
 import { normalizeDashes } from "../normalize";
 import { parseLinks, type LinkEdge } from "../links";
-import { JOB_DOC_PREFIX } from "../jobs-schema";
 import { validateDocStatus, validateDocType } from "../doc-meta";
 import {
   bounded,
@@ -27,7 +26,7 @@ import {
   docPath,
 } from "../limits";
 import { assembleBody } from "../write-modes";
-import { policyWriteRefusal } from "../signed-docs";
+import { policyWriteRefusal } from "../policy-docs";
 import { concurrentEditWarning } from "../server";
 import { canonGuarded, canonRefusal } from "../canon";
 import { ruleDocWriteRefusal } from "../rule-docs";
@@ -50,55 +49,44 @@ export async function requireRegisteredNamespace(
   );
 }
 
-// allow_improve_paths is itself scoped: the document-side twin of the repo-side protected-path flag
-// (IMPROVE_OVERRIDE_FLAGS in src/scope.ts).
+// allow_policy_paths is itself scoped (POLICY_OVERRIDE_FLAGS in src/scope.ts).
 export function policyPathsRefusal(
   ctx: ToolCtx,
-  tool: "write" | "restore" | "delete" | "move",
+  at: Served,
   namespace: string,
-  allowImprovePaths: boolean | undefined,
+  allowPolicyPaths: boolean | undefined,
   paths: string[],
 ): string | null {
-  const allow = allowImprovePaths === true;
+  const allow = allowPolicyPaths === true;
   if (allow) {
     const overrideRefusal = ctx.scope({
-      ...toolSurfaceOf(tool),
+      ...at,
       namespace,
-      flags: IMPROVE_OVERRIDE_FLAGS,
+      flags: POLICY_OVERRIDE_FLAGS,
     });
     if (overrideRefusal) return overrideRefusal;
   }
   for (const path of paths) {
-    const refusal =
-      policyWriteRefusal(namespace, path, allow) ?? jobMirrorRefusal(tool, namespace, path);
+    const refusal = policyWriteRefusal(namespace, path, allow);
     if (refusal) return refusal;
   }
   return null;
 }
 
-// A jobs/ document is a job's mirror, written only by the jobs code in the row's batch; the brief
-// serves it as a task, so one written by hand could stand in for a signed job never posted.
-function jobMirrorRefusal(
-  tool: "write" | "restore" | "delete" | "move",
-  namespace: string,
-  path: string,
-): string | null {
-  if (!path.startsWith(JOB_DOC_PREFIX)) return null;
-  return (
-    `${namespace}/${path} is under ${JOB_DOC_PREFIX}, where each document mirrors a job and is written only by capsid_work_jobs. ` +
-    `A ${tool} here is refused for every caller. Nothing changed. Change the job through capsid_work_jobs.`
-  );
-}
-
 // A supersedes or replaces edge makes the daily pass mark its target superseded (src/supersede.ts),
 // so it asks what a write to the target asks.
-function supersedingEdgeRefusal(ctx: ToolCtx, namespace: string, edges: LinkEdge[]): string | null {
+function supersedingEdgeRefusal(
+  ctx: ToolCtx,
+  at: Served,
+  namespace: string,
+  edges: LinkEdge[],
+): string | null {
   for (const edge of edges) {
     if (edge.type !== "supersedes" && edge.type !== "replaces") continue;
     const target = `${edge.to_ns}/${edge.to_path}`;
     if (edge.to_ns !== namespace) {
       const refusal = ctx.scope({
-        ...toolSurfaceOf("write"),
+        ...at,
         grant: "write",
         namespace: edge.to_ns,
       });
@@ -112,49 +100,47 @@ function supersedingEdgeRefusal(ctx: ToolCtx, namespace: string, edges: LinkEdge
   return null;
 }
 
-export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
+export function writeDoc(ctx: ToolCtx) {
   const { db, actor, client } = ctx;
 
-  ctx.ops.define(
-    "write",
+  return action(
     {
-      description:
-        'Create or update a document. Snapshots the prior version and writes an audit log entry. mode selects how body is applied: \'replace\' (default, full body, needs title and body), \'append\' (body is added to the end; no title or confirmation needed), \'patch\' (needs find and replace_with; find must occur EXACTLY ONCE or the write is refused), or \'meta\' (change type, tags, status or title and leave the body byte-identical). Every response carries sha256 and bytes of the resulting body. Optional if_match: the sha256 of the body you believe is stored; when it does not match, the write is REFUSED and the error carries the current sha256. Overwriting with replace or patch needs confirmation: the server elicits it when the client supports elicitation, otherwise pass confirm: true. Optional links: a JSON array of outgoing edges [{"type":"references","to_path":"conventions.md","to_ns":"capsid"}] (types: governs, references, supersedes, replaces, depends-on; to_ns defaults to this namespace) that replaces this document\'s outgoing edges; omit it to keep them, pass [] to clear them. CANON: a write to capsid/conventions*.md, any namespace\'s core.md, decisions.md and its archived volumes, or a capsid/rulings/ record is REFUSED for an agent key; the admin and the seat write it like any document. Needs the write grant.',
-      inputSchema: {
-        namespace: nsName,
-        path: docPath,
-        // Optional in the schema because append and patch need no title; required for 'replace' and
-        // validated below.
-        title: bounded(MAX_TITLE).optional(),
-        body: bounded(MAX_BODY).optional(),
-        mode: z.enum(["replace", "append", "patch", "meta"]).optional(),
-        find: bounded(MAX_BODY).optional(),
-        replace_with: bounded(MAX_BODY).optional(),
-        type: bounded(MAX_DOC_TYPE).optional(),
-        tags: bounded(MAX_TAGS).optional(),
-        status: bounded(MAX_DOC_STATUS).optional(),
-        confirm: z.boolean().optional(),
-        links: bounded(MAX_LINKS_JSON).optional(),
-        if_match: bounded(MAX_SHA).optional(),
-        allow_improve_paths: z.boolean().optional(),
-      },
+      namespace: nsName,
+      path: docPath,
+      // Optional in the schema because append and patch need no title; required for 'replace' and
+      // validated below.
+      title: bounded(MAX_TITLE).optional(),
+      body: bounded(MAX_BODY).optional(),
+      mode: z.enum(["replace", "append", "patch", "meta"]).optional(),
+      find: bounded(MAX_BODY).optional(),
+      replace_with: bounded(MAX_BODY).optional(),
+      type: bounded(MAX_DOC_TYPE).optional(),
+      tags: bounded(MAX_TAGS).optional(),
+      status: bounded(MAX_DOC_STATUS).optional(),
+      confirm: z.boolean().optional(),
+      links: bounded(MAX_LINKS_JSON).optional(),
+      if_match: bounded(MAX_SHA).optional(),
+      allow_policy_paths: z.boolean().optional(),
     },
-    async ({
-      namespace,
-      path,
-      title,
-      body,
-      mode,
-      find,
-      replace_with,
-      type,
-      tags,
-      status,
-      confirm,
-      links,
-      if_match,
-      allow_improve_paths,
-    }) => {
+    async (
+      {
+        namespace,
+        path,
+        title,
+        body,
+        mode,
+        find,
+        replace_with,
+        type,
+        tags,
+        status,
+        confirm,
+        links,
+        if_match,
+        allow_policy_paths,
+      },
+      at,
+    ) => {
       const writeMode = mode ?? "replace";
       const typeError = type === undefined ? null : validateDocType(type);
       if (typeError) return fail(typeError);
@@ -163,7 +149,7 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
       const parsedLinks = links === undefined ? null : parseLinks(links, namespace);
       if (parsedLinks && "error" in parsedLinks) return fail(parsedLinks.error);
       const edgeRefusal = parsedLinks
-        ? supersedingEdgeRefusal(ctx, namespace, parsedLinks.edges)
+        ? supersedingEdgeRefusal(ctx, at, namespace, parsedLinks.edges)
         : null;
       if (edgeRefusal) return fail(edgeRefusal);
       const nsError = await requireRegisteredNamespace(db, namespace);
@@ -185,7 +171,7 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
         }>();
 
       // Optimistic concurrency: on an if_match mismatch nothing is written and the error carries
-      // the current sha. Opt-in, because append is safe by construction.
+      // the current sha.
       const commit = guardedCommit({
         db,
         namespace,
@@ -204,9 +190,11 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
             `Re-read the document and retry as an update if you still mean to change it.`,
           deletedInFlight: `conflict on ${namespace}/${path}: the document was deleted while this write was in flight. Nothing was written.`,
           bodyChanged: (currentSha, elicited) =>
-            `${if_match !== undefined ? "if_match mismatch" : "stale confirmation"} on ${namespace}/${path}: the stored body changed after this write read it${elicited && if_match === undefined ? " and while the overwrite confirmation was pending" : ""}. Nothing was written. ` +
-            `Current sha256 is ${currentSha}. ` +
-            `Re-read the document, reapply your change to the current body, and retry.`,
+            writeMode === "append"
+              ? `append conflict on ${namespace}/${path}: another write landed while this one ran. Nothing was written. An append does not depend on the body, so re-run the same call.`
+              : `${if_match !== undefined ? "if_match mismatch" : "stale confirmation"} on ${namespace}/${path}: the stored body changed after this write read it${elicited && if_match === undefined ? " and while the overwrite confirmation was pending" : ""}. Nothing was written. ` +
+                `Current sha256 is ${currentSha}. ` +
+                `Re-read the document, reapply your change to the current body, and retry.`,
           batchFailed: (reason) => `write failed, nothing was written: ${reason}`,
         },
       });
@@ -243,9 +231,7 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
         );
       }
 
-      const policyRefusal = policyPathsRefusal(ctx, "write", namespace, allow_improve_paths, [
-        path,
-      ]);
+      const policyRefusal = policyPathsRefusal(ctx, at, namespace, allow_policy_paths, [path]);
       if (policyRefusal) return fail(policyRefusal);
 
       // A rule document (src/rule-docs.ts) may not be made worse: over its cap and larger than
@@ -260,7 +246,7 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
       // destroys nothing). `elicited` arms the commit-time body guard.
       let elicited = false;
       if (prior && confirm !== true && writeMode !== "append" && writeMode !== "meta") {
-        const refusal = await requireConfirmation(server, confirm, {
+        const refusal = await requireConfirmation(ctx.server, confirm, {
           prompt: `Overwrite ${namespace}/${path}? The current version will be snapshotted to document_versions first.`,
           declined: `overwrite of ${namespace}/${path} declined`,
           unsupported: `confirmation required: ${namespace}/${path} already exists. Re-run capsid_write_doc with confirm: true to overwrite it. The current version will be snapshotted to document_versions first.`,
@@ -304,7 +290,7 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
             status,
             mode: writeMode,
             updated: Boolean(prior),
-            ...(allow_improve_paths === true ? { allow_improve_paths: true } : {}),
+            ...(allow_policy_paths === true ? { allow_policy_paths: true } : {}),
             ...(prior && metaChanged
               ? {
                   prior_meta: {
@@ -353,25 +339,36 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
             .bind(namespace, path)
             .first<{ updated_at: string }>()
         : null;
-      const committed = await commit.run(elicited, statements);
+      // An append rebuilds the whole body from the one it read, so it is guarded too: two at once
+      // must not drop one.
+      const committed = await commit.run(elicited || writeMode === "append", statements);
       if ("refusal" in committed) return fail(committed.refusal);
       // From the snapshot statement's own result: with no guard armed, a row deleted after the
       // pre-read is snapshotted by nothing.
       const snapshotted = Boolean(prior) && snapshotTaken(committed.results[0]);
       // Warn, do not reject, on a dangling edge: rejecting would block asserting an edge before its
       // target is written.
+      // Only targets the caller may read are checked, so the warning reveals nothing about others.
       let danglingTargets: string[] = [];
-      if (parsedLinks && "edges" in parsedLinks && parsedLinks.edges.length > 0) {
+      const checked =
+        parsedLinks && "edges" in parsedLinks
+          ? parsedLinks.edges.filter(
+              (edge) =>
+                ctx.scope({ tool: "capsid_read_doc", action: "read", namespace: edge.to_ns }) ===
+                null,
+            )
+          : [];
+      if (checked.length > 0) {
         // Runs after the commit, so a failure here must not be reported as a failed write.
         try {
           const checks = await db.batch(
-            parsedLinks.edges.map((edge) =>
+            checked.map((edge) =>
               db
                 .prepare("SELECT 1 AS ok FROM documents WHERE namespace = ?1 AND path = ?2")
                 .bind(edge.to_ns, edge.to_path),
             ),
           );
-          danglingTargets = parsedLinks.edges
+          danglingTargets = checked
             .filter((_, i) => (checks[i].results?.length ?? 0) === 0)
             .map((edge) => `${edge.to_ns}/${edge.to_path}`);
         } catch {}
@@ -392,7 +389,8 @@ export function defineWriteOperation(server: McpServer, ctx: ToolCtx): void {
           ? { bytes_before: new TextEncoder().encode(prior.body ?? "").length }
           : {}),
         snapshotted,
-        ...(prior && if_match === undefined
+        // An append is guarded at commit, so a racing write already refused it.
+        ...(prior && if_match === undefined && writeMode !== "append"
           ? (() => {
               const warning = concurrentEditWarning(
                 atCommit?.updated_at ?? prior.updated_at,

@@ -27,35 +27,12 @@
   color: var(--warn);
   white-space: nowrap;
 }
-kbd {
-  font-family: var(--mono);
-  font-size: var(--fs-label);
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-s);
-  border: var(--line-w) solid var(--line-strong);
-  background: var(--surface);
-  color: var(--muted);
-}
 
 /* main is the containing block for absolutely positioned children (.cap-sr-only in a table header): otherwise they sit against the document, past the scrolling table, and a mobile browser widens its layout. */
 main {
   min-width: 0;
   position: relative;
 }
-.pagehead {
-  display: flex;
-  align-items: end;
-  gap: var(--space-5);
-  flex-wrap: wrap;
-}
-.pagehead h1 {
-  margin: 0;
-  font-size: var(--fs-h3);
-  font-weight: var(--weight-heading);
-  letter-spacing: var(--tracking-tight);
-  text-wrap: balance;
-}
-
 .ns {
   font-family: var(--mono);
   font-size: var(--fs-label);
@@ -66,31 +43,8 @@ main {
   color: var(--dim);
 }
 
-.chev {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin: 0 var(--space-1-5) var(--space-1) var(--space-2-5);
-  border-right: var(--line-w-mid) solid var(--muted);
-  border-bottom: var(--line-w-mid) solid var(--muted);
-  transform: rotate(-45deg);
-  transition: transform var(--dur-fast);
-}
-
-.batch-list {
-  list-style: decimal;
-}
 summary {
   cursor: pointer;
-}
-summary.cap-btn::-webkit-details-marker {
-  display: none;
-}
-details[open] > summary .chev {
-  transform: rotate(45deg);
-}
-details > summary + .cap-cluster {
-  margin-block-start: var(--space-3);
 }
 
 .shared-read {
@@ -160,6 +114,9 @@ table.workers-stores .cap-status {
   align-items: start;
 }
 .upct {
+  gap: var(--space-2);
+  max-width: 420px;
+  white-space: nowrap;
   font-size: var(--fs-label);
   color: var(--muted);
   display: flex;
@@ -211,36 +168,29 @@ table.workers-stores .cap-status {
   color: var(--muted);
   text-align: right;
   white-space: nowrap;
+  width: 7rem;
+}
+.age-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: var(--space-1);
+  background: var(--line);
+}
+.age-bar rect {
+  fill: var(--warn);
+}
+.age-bar rect[data-tone="crit"] {
+  fill: var(--crit);
+}
+.age-meters {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-tr.click {
-  cursor: pointer;
-}
-
-.search {
-  height: 32px;
-  border: var(--line-w) solid var(--line-strong);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  padding: 0 var(--space-3-5);
-  min-width: 220px;
-}
-.search::placeholder {
-  color: var(--dim);
-}
-
-.section-title {
-  font-size: var(--fs-label);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-widest);
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 0 0 var(--space-3);
-}
-
-#root {
-  height: 100%;
-}
 .uptime-cell {
   width: 30%;
 }
@@ -253,9 +203,7 @@ tr.click {
 .body {
   padding: var(--space-4-5) var(--space-5);
 }
-.src.hot,
-.cap-mono.hot,
-.cap-num.hot {
+.src.hot {
   color: var(--crit);
 }
 .spark,
@@ -272,11 +220,13 @@ td.wrap {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.nowrap {
-  white-space: nowrap;
-}
 select.search {
-  padding-right: var(--space-2-5);
+  height: 32px;
+  border: var(--line-w) solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  padding: 0 var(--space-2-5) 0 var(--space-3-5);
+  min-width: 220px;
 }
 ul.plain {
   margin: 0;
@@ -284,9 +234,6 @@ ul.plain {
   display: grid;
   gap: var(--space-2);
   font-size: var(--fs-detail);
-}
-[data-open] {
-  cursor: pointer;
 }
 /* Selection is keyboard focus (j and k, App.tsx): the focused row wears the selected look, a ring at 3:1. */
 main [data-row]:focus-visible {
@@ -327,32 +274,107 @@ main .sev-crit[data-row]:focus-visible {
     overflow-wrap: anywhere;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition: none !important;
-    animation: none !important;
-  }
-}
-
-.visual-look {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-2);
-  color: var(--text);
-}
-.visual-look > span:first-child {
-  flex-basis: 100%;
-}
-.visual-look a {
-  white-space: nowrap;
-}
-
 .navicon {
   --icon-size: var(--title-6);
 }
 .navicon-lg {
   --icon-size: var(--title-4);
+}
+.fig-narrow {
+  display: none;
+}
+@media (max-width: 40rem) {
+  .fig-wide {
+    display: none;
+  }
+  .fig-narrow {
+    display: block;
+  }
+}
+
+.slot-swatch {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-inline-start: var(--space-2);
+  vertical-align: -0.05em;
+  border: 1px dashed var(--nodata);
+}
+.slot-swatch[data-kept] {
+  border: 0;
+  background: var(--enarratio-sequential-5, var(--ramp-5));
+}
+
+.enarratio-finding,
+.table-bare .enarratio-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.enarratio-table-chart td:not(:has(.enarratio-numeric)) {
+  text-align: start;
+}
+.enarratio-table-chart th[scope="row"] {
+  width: 40%;
+}
+@container cap-table (max-width: 639px) {
+  .enarratio-table-chart.cap-table-wrap > .cap-table > tbody > tr {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
+    & > :is(td, th) {
+      width: auto;
+      border: 0;
+      text-align: start;
+    }
+  }
+}
+#attention .cap-attention-src {
+  display: none;
+}
+.ring-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+.ring-head svg {
+  display: block;
+}
+#waiting :is(.cap-row-title, .cap-row-detail) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.uptime-cell .cap-uptime-strip svg {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+}
+@container cap-table (max-width: 1099px) {
+  .fleet .uptime-cell {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+}
+@media (max-width: 40rem) {
+  .cap-tabs-list {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    animation: tabs-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes tabs-fade {
+  to {
+    mask-image: none;
+  }
+}
+/* The year's 52 week columns are too narrow for every number: every other one is printed (the table has all). */
+#memory-writes [data-enarratio-mark="x-axis tick label"] text:nth-child(even) {
+  display: none;
+}
+.enarratio {
+  --enarratio-sequential-1: color-mix(in srgb, var(--ramp-1) 35%, var(--surface));
+  --enarratio-sequential-text-1: var(--text);
 }

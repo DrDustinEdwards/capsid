@@ -1,0 +1,48 @@
+{
+  "generated": "2026-10-01T12:00:00.000Z",
+  "namespace": "sample",
+  "days": 7,
+  "not_found": {
+    "ok": true,
+    "data": {
+      "since": "2026-09-24T12:00:00.000Z",
+      "note": "Cloudflare samples this record, so hits are estimates. probe marks a path scanners try on every site.",
+      "paths": [
+        { "path": "/protocols/old-sample", "hits": 23, "probe": false },
+        { "path": "/feed.xml", "hits": 6, "probe": false },
+        { "path": "/wp-login.php", "hits": 140, "probe": true }
+      ],
+      "total_paths": 3,
+      "probes": 1,
+      "truncated": false
+    }
+  },
+  "server_errors": {
+    "ok": true,
+    "data": {
+      "since": "2026-09-24T12:00:00.000Z",
+      "note": "Every 5xx the edge answered a visitor, by path and status, and by hour (UTC). Sampled, so hits are estimates; paths are what visitors sent.",
+      "failures": [{ "path": "/api/search", "status": 503, "hits": 4 }],
+      "hours": [{ "hour": "2026-10-01T07:00:00.000Z", "status": 503, "hits": 4 }],
+      "truncated": false
+    }
+  },
+  "web_vitals": {
+    "ok": false,
+    "kind": "empty",
+    "reason": "No visitor's browser reported web vitals for https://sample-a.example.com in the last 7 days."
+  },
+  "ai_crawlers": {
+    "ok": true,
+    "data": {
+      "since": "2026-09-24T12:00:00.000Z",
+      "note": "Sampled, so hits are estimates. The policy: search and ai_search free (200), training charged (402) or blocked (403), denied blocked. A user agent can be faked.",
+      "crawlers": [
+        { "name": "GPTBot", "kind": "training", "hits": 31, "statuses": { "402": 31 } },
+        { "name": "OAI-SearchBot", "kind": "ai_search", "hits": 12, "statuses": { "200": 12 } },
+        { "name": "Googlebot", "kind": "search", "hits": 220, "statuses": { "200": 214, "304": 6 } }
+      ],
+      "truncated": false
+    }
+  }
+}

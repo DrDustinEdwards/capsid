@@ -13,15 +13,13 @@ const OWN_REPO = "example/sample-repo";
 
 // Edges touching "sample": one inside it, one into "other", which this caller is not
 // scoped to. Both dangle, so each answers a different question about existence.
-const DANGLING = [
+const EDGES = [
   {
     from_ns: "sample",
     from_path: "spec.md",
     type: "implements",
     to_ns: "sample",
     to_path: "gone.md",
-    source_missing: 0,
-    target_missing: 1,
   },
   {
     from_ns: "sample",
@@ -29,17 +27,8 @@ const DANGLING = [
     type: "cites",
     to_ns: "other",
     to_path: "private-plan.md",
-    source_missing: 0,
-    target_missing: 1,
   },
 ];
-const EDGES = DANGLING.map(({ from_ns, from_path, type, to_ns, to_path }) => ({
-  from_ns,
-  from_path,
-  type,
-  to_ns,
-  to_path,
-}));
 const RULES = [
   { namespace: "capsid", path: "conventions.md", title: "Conventions", body: "lorem ipsum rules" },
 ];
@@ -66,36 +55,18 @@ async function connect(
   ],
 ) {
   const base = fakeD1({
-    documents: documents as never,
+    documents: [...RULES, { namespace: "sample", path: "spec.md" }, ...documents] as never,
     namespaces: [
       { namespace: "sample", repos: JSON.stringify([{ repo: OWN_REPO, label: "primary" }]) },
     ],
+    links: EDGES,
   });
-  const asked: string[] = [];
-  const canned = (results: unknown[]) => {
-    const s = {
-      bind: () => s,
-      all: async () => ({ results }),
-      first: async () => results[0] ?? null,
-    };
-    return s;
-  };
-  const db = {
-    ...base.db,
-    prepare: (sql: string) => {
-      const flat = sql.replace(/\s+/g, " ");
-      asked.push(flat);
-      if (/LEFT JOIN documents t/.test(flat)) return canned(DANGLING);
-      if (/FROM document_links WHERE from_ns/.test(flat)) return canned(EDGES);
-      if (/namespace = 'capsid' AND path IN/.test(flat)) return canned(RULES);
-      return base.db.prepare(sql);
-    },
-  };
-  const env = fakeEnv({ DB: db, APP_KV: fakeKv({ seedToken: true }).kv });
+  const env = fakeEnv({ DB: base.db, APP_KV: fakeKv({ seedToken: true }).kv });
   const server = buildServer(env, agent);
   const client = new Client({ name: "lint-scope", version: "1.0.0" });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(s), client.connect(c)]);
+  const asked = () => base.reads.map((r) => r.sql.replace(/\s+/g, " "));
   return { client, asked, recorded: base.recorded, close: () => client.close() };
 }
 
@@ -129,7 +100,7 @@ test("PLANT: gather for a caller scoped to one namespace gets the capsid rules a
     );
     assert.equal(packet.rules_withheld, undefined);
     // The exemption is that one path only: no other capsid document is read.
-    const capsidReads = asked.filter((sql) => /namespace = 'capsid'/.test(sql));
+    const capsidReads = asked().filter((sql) => /namespace = 'capsid'/.test(sql));
     assert.equal(capsidReads.length, 1);
     assert.match(capsidReads[0], /path IN \('conventions\.md'\)/);
     assert.deepEqual(
@@ -194,8 +165,8 @@ test("THE INNOCENT DIRECTION: an unrestricted caller still gets the rules, every
   }
 });
 
-test("PLANT: finalize archives no canon or job mirror a writer typed as episodic, and no write lands", async () => {
-  const guarded = ["core.md", "decisions.md", "jobs/20260101-abc.md"];
+test("PLANT: finalize archives no canon a writer typed as episodic, and no write lands", async () => {
+  const guarded = ["core.md", "decisions.md"];
   const { client, recorded, close } = await connect(
     scopedTo(["sample"], "*"),
     guarded.map((path) => ({ namespace: "sample", path, type: "episodic", body: "lorem" })),

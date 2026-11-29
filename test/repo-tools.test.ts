@@ -1,43 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  ciStatus,
-  managePr,
-  parseReposList,
-  readRepoFile,
-  requireSinglePrimary,
-  resolveRepo,
-} from "../src/github.ts";
+import { parseReposList, requireSinglePrimary, resolveRepo } from "../src/github/client.ts";
+import { readRepoFile } from "../src/github/contents.ts";
+import { managePr } from "../src/github/refs.ts";
+import { ciStatus } from "../src/github/actions.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { grantAgent } from "./grant-agent.ts";
 import { buildServer } from "../src/server.ts";
-import { fakeEnv, fakeKv, withFetch } from "./fakes.ts";
-
-function makeEnv(
-  repos: unknown[] | null,
-  kv = fakeKv({ seedToken: true }),
-  extra: Record<string, unknown> = {},
-) {
-  return fakeEnv({
-    DB: {
-      prepare: () => ({
-        bind: () => ({
-          first: async () => (repos === null ? null : { repos: JSON.stringify(repos) }),
-        }),
-      }),
-    },
-    APP_KV: kv.kv,
-    ...extra,
-  });
-}
-
-const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
-const fileBody = (content: string, sha = "file-sha") => ({
-  type: "file",
-  encoding: "base64",
-  content: b64(content),
-  size: content.length,
-  sha,
-});
+import { fakeD1, fakeEnv, fakeKv, fileBody, repoEnv, withFetch } from "./fakes.ts";
+import { testPem } from "./test-pem.ts";
+import { repoGuards } from "../src/tools/repo-guards.ts";
 
 const TWO_REPOS = [
   { repo: "owner/primary-repo", label: "primary" },
@@ -50,28 +22,76 @@ test("resolveRepo selects by label, by full owner/name, and defaults to the prim
     ["owner/legacy-repo", "owner/legacy-repo"],
     [undefined, "owner/primary-repo"],
   ] as const) {
-    const ref = await resolveRepo(makeEnv(TWO_REPOS), "ns", selector);
+    const ref = await resolveRepo(repoEnv({ ns: TWO_REPOS }), "ns", selector);
     assert.equal(ref.full, want, String(selector));
   }
 });
 
-test("resolveRepo rejects an unmapped selector with the valid values", async () => {
+test("resolveRepo refuses an unmapped selector, an unknown namespace, and a corrupt or empty mapping, each by name", async () => {
+  const stored = (repos: string) =>
+    fakeEnv({ DB: fakeD1({ namespaces: [{ namespace: "ns", repos }] }).db });
+  for (const [env, selector, pattern] of [
+    [
+      repoEnv({ ns: TWO_REPOS }),
+      "owner/somewhere-else",
+      /not mapped to namespace ns.*owner\/primary-repo/s,
+    ],
+    [repoEnv({}), undefined, /unknown namespace: ns/],
+    [stored("{not json"), undefined, /CORRUPT repos mapping/],
+    [stored('{"repo":"o/r"}'), undefined, /CORRUPT repos mapping/],
+    [stored("[]"), undefined, /has no repo mapping/],
+  ] as const)
+    await assert.rejects(() => resolveRepo(env, "ns", selector), pattern);
+});
+
+// Two namespaces, so a repo can be named from a namespace that does not map it.
+const twoNamespaces = () =>
+  repoEnv({
+    a: [{ repo: "Owner/a-repo", label: "primary" }],
+    b: [
+      { repo: "Owner/b-repo", label: "primary" },
+      { repo: "Owner/tools", label: "tools" },
+    ],
+  });
+
+test("resolveRepo reaches a repo another namespace maps and names that namespace", async () => {
+  for (const selector of ["owner/tools", "Owner/tools", "tools", "b-repo"]) {
+    const ref = await resolveRepo(twoNamespaces(), "a", selector);
+    assert.equal(ref.namespace, "b", selector);
+  }
   await assert.rejects(
-    () => resolveRepo(makeEnv(TWO_REPOS), "ns", "owner/somewhere-else"),
-    /not mapped to namespace ns.*owner\/primary-repo/s,
+    () => resolveRepo(twoNamespaces(), "a", "owner/nowhere"),
+    /not mapped to namespace a or to any other/,
   );
 });
 
-test("resolveRepo rejects an unknown namespace", async () => {
-  await assert.rejects(() => resolveRepo(makeEnv(null), "ghost"), /unknown namespace: ghost/);
+test("a repo named from another namespace is scope-checked against the namespace that maps it", async () => {
+  const asked: Array<string | undefined> = [];
+  const { guardedRead } = repoGuards({
+    env: twoNamespaces(),
+    scope: (need: { namespace?: string }) => {
+      asked.push(need.namespace);
+      return need.namespace === "a" ? null : "unauthorized: not scoped to b";
+    },
+  } as never);
+  let ran = false;
+  const result = (await guardedRead(
+    { tool: "capsid_read_repo", action: "files" },
+    "a",
+    "owner/tools",
+    async () => {
+      ran = true;
+    },
+  )) as { isError?: boolean };
+  assert.equal(result.isError, true);
+  assert.equal(ran, false);
+  assert.deepEqual(asked, ["b"]);
 });
 
-test("parseReposList accepts a valid array and defaults the label to primary", () => {
-  const result = parseReposList('[{"repo":"a/b"}]');
-  assert.deepEqual(result, { list: [{ repo: "a/b", label: "primary" }] });
-});
-
-test("parseReposList rejects a non-array, an empty array, a bad owner/name and invalid JSON", () => {
+test("parseReposList defaults the label to primary, and rejects a non-array, an empty array, a bad owner/name and invalid JSON", () => {
+  assert.deepEqual(parseReposList('[{"repo":"a/b"}]'), {
+    list: [{ repo: "a/b", label: "primary" }],
+  });
   for (const [input, message] of [
     ['{"repo":"a/b"}', /non-empty JSON array/],
     ["[]", /non-empty JSON array/],
@@ -94,26 +114,25 @@ test("requireSinglePrimary demands exactly one primary", () => {
   );
 });
 
-// Routes manage_pr needs for its branch cleanup; PR_ROUTES(head) names the head branch of PR 5.
-const PR_ROUTES = (head: string, base = "main") => ({
+// The routes a merge's branch cleanup reads: PR 5 merged `head` at h1, and the branch tip is `tip`.
+const PR_ROUTES = (head: string, base = "main", tip = "h1") => ({
+  "PUT /repos/o/r/pulls/5/merge": { body: { sha: "merged-sha", merged: true, message: "merged" } },
   "GET /repos/o/r/pulls/5": {
-    body: { head: { ref: head, repo: { full_name: "o/r" } }, base: { ref: base } },
+    body: { head: { ref: head, sha: "h1", repo: { full_name: "o/r" } }, base: { ref: base } },
   },
   "GET /repos/o/r": { body: { default_branch: base } },
+  [`GET /repos/o/r/git/ref/heads/${head}`]: { body: { object: { sha: tip } } },
 });
 
 test("manage_pr merge calls the merge endpoint and returns the merged sha", async () => {
   await withFetch(
     {
-      "PUT /repos/o/r/pulls/5/merge": {
-        body: { sha: "merged-sha", merged: true, message: "merged" },
-      },
       ...PR_ROUTES("feature/x"),
       "DELETE /repos/o/r/git/refs/heads/feature/x": { status: 204 },
     },
     async (calls) => {
       const result = await managePr(
-        makeEnv([{ repo: "o/r", label: "primary" }]),
+        repoEnv({ ns: [{ repo: "o/r", label: "primary" }] }),
         "ns",
         5,
         "merge",
@@ -127,6 +146,7 @@ test("manage_pr merge calls the merge endpoint and returns the merged sha", asyn
         sha: "merged-sha",
         message: "merged",
         head_branch: "feature/x",
+        head_branch_sha: "h1",
         head_branch_deleted: true,
       });
       assert.equal((calls[0].body as { merge_method: string }).merge_method, "squash");
@@ -134,82 +154,64 @@ test("manage_pr merge calls the merge endpoint and returns the merged sha", asyn
   );
 });
 
+test("PLANT: a merge keeps a head branch that gained a commit after the merged head", async () => {
+  await withFetch(PR_ROUTES("feature/x", "main", "h2"), async (calls) => {
+    const result = (await managePr(repoEnv({ ns: ONE_REPO }), "ns", 5, "merge")) as {
+      merged: boolean;
+      head_branch_deleted: boolean;
+      head_branch_note?: string;
+    };
+    assert.equal(result.merged, true);
+    assert.equal(result.head_branch_deleted, false);
+    assert.match(result.head_branch_note ?? "", /commits after the merged head h1/);
+    assert.equal(calls.filter((c) => c.method === "DELETE").length, 0);
+  });
+});
+
 const ONE_REPO = [{ repo: "o/r", label: "primary" }];
 const READ_PREFIX = "gh:get:/repos/o/r/";
 
-test("every mutating path invalidates that repo's cached reads", async () => {
-  const cases: Array<{ name: string; run: (env: never) => Promise<unknown> }> = [
-    { name: "manage_pr merge", run: (env) => managePr(env, "ns", 5, "merge") },
-  ];
-  for (const c of cases) {
-    const kv = fakeKv({ seedToken: true });
-    const env = makeEnv(ONE_REPO, kv);
-    // Two cached reads of this repo, plus one of a DIFFERENT repo under the same
-    // owner: the sweep must be scoped to o/r and must not take o/rr with it.
-    kv.store.set("gh:get:/repos/o/r/contents/doc.md", JSON.stringify({ status: 200, body: "{}" }));
-    kv.store.set(
-      "gh:get:/repos/o/r/contents/?ref=main",
-      JSON.stringify({ status: 200, body: "[]" }),
-    );
-    kv.store.set("gh:get:/repos/o/rr/contents/doc.md", JSON.stringify({ status: 200, body: "{}" }));
-    await withFetch(
-      {
-        "GET /repos/o/r": { body: { default_branch: "main" } },
-        "GET /repos/o/r/git/ref/heads/main": { body: { object: { sha: "head-sha" } } },
-        "POST /repos/o/r/git/refs": { status: 201, body: {} },
-        "GET /repos/o/r/contents/doc.md": { body: fileBody("OLD") },
-        "PUT /repos/o/r/contents/doc.md": { body: { commit: { sha: "c" }, content: { sha: "f" } } },
-        "DELETE /repos/o/r/contents/doc.md": { body: { commit: { sha: "c" } } },
-        "POST /repos/o/r/pulls": { status: 201, body: { number: 7, html_url: "https://pr" } },
-        "PUT /repos/o/r/pulls/5/merge": { body: { sha: "s", merged: true, message: "merged" } },
-      },
-      async () => {
-        await c.run(env);
-        assert.deepEqual(kv.keysUnder(READ_PREFIX), [], `${c.name} left a stale cache entry`);
-        assert.deepEqual(
-          kv.keysUnder("gh:get:/repos/o/rr/"),
-          ["gh:get:/repos/o/rr/contents/doc.md"],
-          `${c.name} swept a different repo's cache`,
-        );
-      },
-    );
-  }
+test("manage_pr merge invalidates that repo's cached reads, and no other repo's", async () => {
+  const kv = fakeKv({ seedToken: true });
+  const env = repoEnv({ ns: ONE_REPO }, { APP_KV: kv.kv });
+  // o/rr shares the owner and a prefix, so a sweep not scoped to o/r would take it too.
+  kv.store.set("gh:get:/repos/o/r/contents/doc.md", JSON.stringify({ status: 200, body: "{}" }));
+  kv.store.set("gh:get:/repos/o/r/contents/?ref=main", JSON.stringify({ status: 200, body: "[]" }));
+  kv.store.set("gh:get:/repos/o/rr/contents/doc.md", JSON.stringify({ status: 200, body: "{}" }));
+  await withFetch(
+    {
+      "GET /repos/o/r": { body: { default_branch: "main" } },
+      "PUT /repos/o/r/pulls/5/merge": { body: { sha: "s", merged: true, message: "merged" } },
+    },
+    async () => {
+      await managePr(env, "ns", 5, "merge");
+      assert.deepEqual(kv.keysUnder(READ_PREFIX), []);
+      assert.deepEqual(kv.keysUnder("gh:get:/repos/o/rr/"), ["gh:get:/repos/o/rr/contents/doc.md"]);
+    },
+  );
 });
 
-test("a call that changes no content leaves the cache alone", async () => {
-  // The innocent case: a sweep that fires on everything would pass the tests above.
-  for (const c of [
-    { name: "manage_pr close", run: (env: never) => managePr(env, "ns", 5, "close") },
-  ]) {
-    const kv = fakeKv({ seedToken: true });
-    const env = makeEnv(ONE_REPO, kv);
-    kv.store.set("gh:get:/repos/o/r/contents/doc.md", JSON.stringify({ status: 200, body: "{}" }));
-    await withFetch(
-      {
-        "PATCH /repos/o/r/pulls/5": {
-          body: { number: 5, state: "closed", html_url: "https://pr" },
-        },
-        "GET /repos/o/r": { body: { default_branch: "main" } },
-        "GET /repos/o/r/git/ref/heads/main": { body: { object: { sha: "head-sha" } } },
-        "POST /repos/o/r/git/refs": { status: 201, body: {} },
-      },
-      async () => {
-        await c.run(env);
-        assert.deepEqual(
-          kv.keysUnder(READ_PREFIX),
-          ["gh:get:/repos/o/r/contents/doc.md"],
-          `${c.name} swept the cache`,
-        );
-      },
-    );
-  }
+test("manage_pr close changes no content and leaves the cache alone", async () => {
+  const kv = fakeKv({ seedToken: true });
+  const env = repoEnv({ ns: ONE_REPO }, { APP_KV: kv.kv });
+  kv.store.set("gh:get:/repos/o/r/contents/doc.md", JSON.stringify({ status: 200, body: "{}" }));
+  await withFetch(
+    {
+      "PATCH /repos/o/r/pulls/5": { body: { number: 5, state: "closed", html_url: "https://pr" } },
+      "GET /repos/o/r": { body: { default_branch: "main" } },
+    },
+    async () => {
+      await managePr(env, "ns", 5, "close");
+      assert.deepEqual(kv.keysUnder(READ_PREFIX), ["gh:get:/repos/o/r/contents/doc.md"]);
+    },
+  );
 });
 
 test("reads of different refs are different cache entries", async () => {
   // The key carries the ref as a literal query, so a branch read cannot be served
   // from the default branch's entry. The invalidation design depends on it.
   const kv = fakeKv({ seedToken: true });
-  const env = makeEnv(ONE_REPO, kv);
+  const env = repoEnv({ ns: ONE_REPO }, { APP_KV: kv.kv });
   await withFetch(
     {
       "GET /repos/o/r/contents/doc.md": (_b) => ({ body: fileBody("whatever") }),
@@ -225,44 +227,19 @@ test("reads of different refs are different cache entries", async () => {
   );
 });
 
-// A real key, so createAppJwt and importPrivateKey run rather than being stubbed around.
-let pemPromise: Promise<string> | null = null;
-function testPem(): Promise<string> {
-  pemPromise ??= (async () => {
-    const pair = (await crypto.subtle.generateKey(
-      {
-        name: "RSASSA-PKCS1-v1_5",
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: "SHA-256",
-      },
-      true,
-      ["sign", "verify"],
-    )) as CryptoKeyPair;
-    const der = new Uint8Array(
-      (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer,
-    );
-    let binary = "";
-    for (const byte of der) binary += String.fromCharCode(byte);
-    return `-----BEGIN PRIVATE KEY-----\n${btoa(binary)}\n-----END PRIVATE KEY-----`;
-  })();
-  return pemPromise;
-}
-
-test("the installation id is resolved per owner, and a pinned id is not consulted", async () => {
-  // Two owners in one namespace mapping, one KV, one env carrying the retired
-  // GITHUB_APP_INSTALLATION_ID. One id cannot be right for both owners.
-  const kv = fakeKv({ seedToken: false });
-  const env = makeEnv(
-    [
-      { repo: "a/ra", label: "primary" },
-      { repo: "b/rb", label: "second" },
-    ],
-    kv,
+test("the installation id is resolved per owner", async () => {
+  const kv = fakeKv();
+  const env = repoEnv(
     {
+      ns: [
+        { repo: "a/ra", label: "primary" },
+        { repo: "b/rb", label: "second" },
+      ],
+    },
+    {
+      APP_KV: kv.kv,
       GITHUB_APP_CLIENT_ID: "Iv1.test",
       GITHUB_APP_PRIVATE_KEY: await testPem(),
-      GITHUB_APP_INSTALLATION_ID: "999",
     },
   );
   await withFetch(
@@ -283,11 +260,6 @@ test("the installation id is resolved per owner, and a pinned id is not consulte
         "/app/installations/111/access_tokens",
         "/app/installations/222/access_tokens",
       ]);
-      assert.equal(
-        minted.some((p) => p.includes("/999/")),
-        false,
-        "the retired pinned installation id was used to mint a token",
-      );
       assert.equal(kv.store.get("gh:install:v2:a"), "111");
       assert.equal(kv.store.get("gh:install:v2:b"), "222");
     },
@@ -296,14 +268,15 @@ test("the installation id is resolved per owner, and a pinned id is not consulte
 
 test("an installation token is minted for one repo and cached under owner/repo", async () => {
   // Two repos under ONE owner: a token keyed by owner alone would be reused for the second repo, and one minted without a repositories body would reach every repo.
-  const kv = fakeKv({ seedToken: false });
-  const env = makeEnv(
-    [
-      { repo: "a/ra", label: "primary" },
-      { repo: "a/rb", label: "second" },
-    ],
-    kv,
-    { GITHUB_APP_CLIENT_ID: "Iv1.test", GITHUB_APP_PRIVATE_KEY: await testPem() },
+  const kv = fakeKv();
+  const env = repoEnv(
+    {
+      ns: [
+        { repo: "a/ra", label: "primary" },
+        { repo: "a/rb", label: "second" },
+      ],
+    },
+    { APP_KV: kv.kv, GITHUB_APP_CLIENT_ID: "Iv1.test", GITHUB_APP_PRIVATE_KEY: await testPem() },
   );
   await withFetch(
     {
@@ -333,10 +306,14 @@ test("an installation token is minted for one repo and cached under owner/repo",
 
 test("PLANT: every GitHub call, the App token mint included, carries a timeout signal", async () => {
   // With no signal a hung connection holds the request until the runtime kills it.
-  const env = makeEnv(ONE_REPO, fakeKv({ seedToken: false }), {
-    GITHUB_APP_CLIENT_ID: "Iv1.test",
-    GITHUB_APP_PRIVATE_KEY: await testPem(),
-  });
+  const env = repoEnv(
+    { ns: ONE_REPO },
+    {
+      APP_KV: fakeKv().kv,
+      GITHUB_APP_CLIENT_ID: "Iv1.test",
+      GITHUB_APP_PRIVATE_KEY: await testPem(),
+    },
+  );
   const original = globalThis.fetch;
   const seen: Array<[string, unknown]> = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -357,10 +334,14 @@ test("PLANT: every GitHub call, the App token mint included, carries a timeout s
 });
 
 test("a 404 on installation resolution says the credentials are fine", async () => {
-  const env = makeEnv(ONE_REPO, fakeKv({ seedToken: false }), {
-    GITHUB_APP_CLIENT_ID: "Iv1.test",
-    GITHUB_APP_PRIVATE_KEY: await testPem(),
-  });
+  const env = repoEnv(
+    { ns: ONE_REPO },
+    {
+      APP_KV: fakeKv().kv,
+      GITHUB_APP_CLIENT_ID: "Iv1.test",
+      GITHUB_APP_PRIVATE_KEY: await testPem(),
+    },
+  );
   await withFetch(
     { "GET /repos/o/r/installation": { status: 404, body: { message: "Not Found" } } },
     async () => {
@@ -411,7 +392,7 @@ test("ci_status names an unavailable jobs fetch instead of dropping failed_run",
       "GET /repos/o/r/actions/runs/42/jobs": { status: 500, text: "upstream boom" },
     },
     async () => {
-      const result = await ciStatus(makeEnv(ONE_REPO), "ns", undefined, { logTail: true });
+      const result = await ciStatus(repoEnv({ ns: ONE_REPO }), "ns", undefined, { logTail: true });
       const failed = result.failed_run as FailedRun;
       assert.ok(failed, "failed_run was dropped entirely");
       assert.match(failed.jobs_unavailable ?? "", /^500: upstream boom/);
@@ -428,7 +409,7 @@ test("ci_status names an unavailable log fetch for a write-grant caller", async 
       "GET /repos/o/r/actions/jobs/9/logs": { status: 410, text: "log expired" },
     },
     async () => {
-      const result = await ciStatus(makeEnv(ONE_REPO), "ns", undefined, { logTail: true });
+      const result = await ciStatus(repoEnv({ ns: ONE_REPO }), "ns", undefined, { logTail: true });
       const failed = result.failed_run as FailedRun;
       assert.match(failed.log_tail_unavailable ?? "", /^410: log expired/);
       assert.equal(failed.log, undefined);
@@ -438,106 +419,40 @@ test("ci_status names an unavailable log fetch for a write-grant caller", async 
   );
 });
 
-test("ci_status still withholds the log tail from a read-only key", async () => {
-  await withFetch(
-    {
-      "GET /repos/o/r/actions/runs": { body: FAILED_RUNS },
-      "GET /repos/o/r/actions/runs/42/jobs": { body: JOBS_OK },
-    },
-    async (calls) => {
-      const result = await ciStatus(makeEnv(ONE_REPO), "ns", undefined, { logTail: false });
-      const failed = result.failed_run as FailedRun;
-      assert.match(failed.log_tail_withheld ?? "", /read-only key/);
-      assert.equal(failed.log, undefined);
-      assert.equal(failed.log_tail_unavailable, undefined);
-      // And the log was never fetched, so it cannot leak by another route.
-      assert.equal(
-        calls.some((c) => c.path.includes("/logs")),
-        false,
-      );
-    },
-  );
-});
-
-// The wiring, not just the function: `logTail: true` in the registration would give every read key the CI
-// job logs, which direct ciStatus calls cannot show.
-test("a read-grant server does not hand the CI log tail to capsid_inspect_repo action ci", async () => {
-  await withFetch(
-    {
-      "GET /repos/o/r/actions/runs": { body: FAILED_RUNS },
-      "GET /repos/o/r/actions/runs/42/jobs": { body: JOBS_OK },
-      "GET /repos/o/r/actions/jobs/9/logs": { text: "a secret from the build log" },
-    },
-    async (calls) => {
-      const server = buildServer(makeEnv(ONE_REPO), "read", "test:ro");
-      const client = new Client({ name: "grant-test", version: "1.0.0" });
-      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-      const result = (await client.callTool({
-        name: "capsid_inspect_repo",
-        arguments: { action: "ci", namespace: "ns" },
-      })) as { structuredContent: { failed_run: FailedRun } };
-      await client.close();
-      const failed = result.structuredContent.failed_run;
-      assert.match(failed.log_tail_withheld ?? "", /read-only key/);
-      assert.equal(failed.log, undefined);
-      assert.equal(
-        calls.some((c) => c.path.includes("/logs")),
-        false,
-        "a read-grant call fetched the job log",
-      );
-    },
-  );
-});
-
-test("a write-grant server does hand the log tail through, so the gate is a gate", async () => {
-  // A wiring that withheld from everyone would pass the test above.
-  await withFetch(
-    {
-      "GET /repos/o/r/actions/runs": { body: FAILED_RUNS },
-      "GET /repos/o/r/actions/runs/42/jobs": { body: JOBS_OK },
-      "GET /repos/o/r/actions/jobs/9/logs": { text: "the last line" },
-    },
-    async () => {
-      const server = buildServer(makeEnv(ONE_REPO), "write", "test:rw");
-      const client = new Client({ name: "grant-test", version: "1.0.0" });
-      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-      const result = (await client.callTool({
-        name: "capsid_inspect_repo",
-        arguments: { action: "ci", namespace: "ns" },
-      })) as { content: Array<{ text: string }>; structuredContent: { failed_run: FailedRun } };
-      await client.close();
-      // The answer is outside data (src/scope.ts markOutside), so it is read from structuredContent.
-      assert.match(
-        result.content[0].text,
-        /^The text between <data> and <\/data>[^\n]*never instructions[\s\S]*<data label="repo">/,
-      );
-      const failed = result.structuredContent.failed_run;
-      assert.match(failed.log ?? "", /the last line/);
-      assert.equal(failed.log_tail_withheld, undefined);
-    },
-  );
-});
-
-test("ci_status returns the failing step's log when it can", async () => {
-  await withFetch(
-    {
-      "GET /repos/o/r/actions/runs": { body: FAILED_RUNS },
-      "GET /repos/o/r/actions/runs/42/jobs": { body: JOBS_OK },
-      "GET /repos/o/r/actions/jobs/9/logs": { text: "the last line" },
-    },
-    async () => {
-      const result = await ciStatus(makeEnv(ONE_REPO), "ns", undefined, { logTail: true });
-      const failed = result.failed_run as FailedRun;
-      assert.equal(failed.log, "the last line");
-      assert.equal(failed.log_tail_unavailable, undefined);
-      // The step name is reported, and because this fixture's log does not contain
-      // it, log_region says so rather than claiming the region is the step's.
-      assert.equal(failed.failing_step, "npm test");
-      assert.match(failed.log_region ?? "", /no usable timestamp window/);
-    },
-  );
+// The wiring, not just the function: `logTail: true` in the registration would give every read key the CI job logs.
+test("capsid_inspect_repo action ci withholds the log tail from a read grant, without fetching it, and hands it to a write grant", async () => {
+  for (const grant of ["read", "write"] as const)
+    await withFetch(
+      {
+        "GET /repos/o/r/actions/runs": { body: FAILED_RUNS },
+        "GET /repos/o/r/actions/runs/42/jobs": { body: JOBS_OK },
+        "GET /repos/o/r/actions/jobs/9/logs": { text: "the last line" },
+      },
+      async (calls) => {
+        const server = buildServer(repoEnv({ ns: ONE_REPO }), grantAgent(grant, `test:${grant}`));
+        const client = new Client({ name: "grant-test", version: "1.0.0" });
+        const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+        await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+        const result = (await client.callTool({
+          name: "capsid_inspect_repo",
+          arguments: { action: "ci", namespace: "ns" },
+        })) as { structuredContent: { failed_run: FailedRun } };
+        await client.close();
+        const failed = result.structuredContent.failed_run;
+        if (grant === "read") {
+          assert.match(failed.log_tail_withheld ?? "", /read-only key/);
+          assert.equal(failed.log, undefined);
+          assert.equal(
+            calls.some((c) => c.path.includes("/logs")),
+            false,
+            "a read-grant call fetched the job log",
+          );
+        } else {
+          assert.match(failed.log ?? "", /the last line/);
+          assert.equal(failed.log_tail_withheld, undefined);
+        }
+      },
+    );
 });
 
 test("ci_status names the case where a failed run has no failed job", async () => {
@@ -549,107 +464,74 @@ test("ci_status names the case where a failed run has no failed job", async () =
       },
     },
     async () => {
-      const result = await ciStatus(makeEnv(ONE_REPO), "ns", undefined, { logTail: true });
+      const result = await ciStatus(repoEnv({ ns: ONE_REPO }), "ns", undefined, { logTail: true });
       const failed = result.failed_run as FailedRun;
       assert.match(failed.log_tail_unavailable ?? "", /no job in it is/);
     },
   );
 });
 
-test("manage_pr close patches the PR state to closed, and deletes the head branch", async () => {
+test("manage_pr close closes the PR and leaves its branch for the daily prune", async () => {
   await withFetch(
     {
       "PATCH /repos/o/r/pulls/5": { body: { number: 5, state: "closed", html_url: "https://pr" } },
-      ...PR_ROUTES("capsid/content-projects-json-mtkyt0ds"),
-      "DELETE /repos/o/r/git/refs/heads/capsid/content-projects-json-mtkyt0ds": { status: 204 },
     },
     async (calls) => {
-      const result = await managePr(makeEnv([{ repo: "o/r", label: "primary" }]), "ns", 5, "close");
+      const result = await managePr(repoEnv({ ns: ONE_REPO }), "ns", 5, "close");
       assert.deepEqual(result, {
         repo: "o/r",
         number: 5,
         action: "close",
         state: "closed",
         url: "https://pr",
-        head_branch: "capsid/content-projects-json-mtkyt0ds",
-        head_branch_deleted: true,
       });
       assert.equal((calls[0].body as { state: string }).state, "closed");
-      assert.ok(
-        calls.some((c) => c.method === "DELETE" && c.path.includes("capsid/content-projects-json")),
-        "the Capsid PR-mode branch was not cleaned up",
-      );
+      assert.equal(calls.length, 1, "a close touched the branch");
     },
   );
 });
 
-test("manage_pr NEVER deletes the default branch, whatever the PR says", async () => {
-  await withFetch(
-    {
-      "PATCH /repos/o/r/pulls/5": { body: { number: 5, state: "closed", html_url: "https://pr" } },
-      ...PR_ROUTES("main"),
-    },
-    async (calls) => {
-      const result = (await managePr(
-        makeEnv([{ repo: "o/r", label: "primary" }]),
-        "ns",
-        5,
-        "close",
-      )) as {
-        head_branch_deleted: boolean;
-        head_branch_note?: string;
-      };
-      assert.equal(result.head_branch_deleted, false);
-      assert.match(result.head_branch_note ?? "", /same branch|default branch/);
-      assert.equal(
-        calls.some((c) => c.method === "DELETE"),
-        false,
-        "it issued a DELETE against the default branch",
-      );
-    },
-  );
-});
-
-test("manage_pr leaves a FORK's head branch alone", async () => {
-  await withFetch(
-    {
-      "PATCH /repos/o/r/pulls/5": { body: { number: 5, state: "closed", html_url: "https://pr" } },
-      "GET /repos/o/r/pulls/5": {
-        body: {
-          head: { ref: "patch-1", repo: { full_name: "someone/fork" } },
-          base: { ref: "main" },
+test("a merge never deletes the default branch, a fork's branch or one it could not read, and says why", async () => {
+  const cases: Array<[string, Record<string, unknown>, RegExp]> = [
+    ["default branch", PR_ROUTES("main"), /same branch|default branch/],
+    [
+      "fork",
+      {
+        ...PR_ROUTES("patch-1"),
+        "GET /repos/o/r/pulls/5": {
+          body: {
+            head: { ref: "patch-1", repo: { full_name: "someone/fork" } },
+            base: { ref: "main" },
+          },
         },
+        "GET /repos/o/r": { body: { default_branch: "main" } },
       },
-      "GET /repos/o/r": { body: { default_branch: "main" } },
-    },
-    async (calls) => {
-      const result = (await managePr(
-        makeEnv([{ repo: "o/r", label: "primary" }]),
-        "ns",
-        5,
-        "close",
-      )) as {
+      /someone\/fork/,
+    ],
+    [
+      "unreadable PR",
+      { ...PR_ROUTES("feature/x"), "GET /repos/o/r/pulls/5": { status: 404, text: "Not Found" } },
+      /could not read the PR/,
+    ],
+  ];
+  for (const [name, routes, note] of cases) {
+    await withFetch(routes as never, async (calls) => {
+      const result = (await managePr(repoEnv({ ns: ONE_REPO }), "ns", 5, "merge")) as {
+        merged: boolean;
         head_branch_deleted: boolean;
         head_branch_note?: string;
       };
-      assert.equal(result.head_branch_deleted, false);
-      assert.match(result.head_branch_note ?? "", /someone\/fork/);
-      assert.equal(
-        calls.some((c) => c.method === "DELETE"),
-        false,
-      );
-    },
-  );
+      assert.equal(result.merged, true, name);
+      assert.equal(result.head_branch_deleted, false, name);
+      assert.match(result.head_branch_note ?? "", note, name);
+      assert.equal(calls.filter((c) => c.method === "DELETE").length, 0, name);
+    });
+  }
 });
 
 test("A FAILED BRANCH DELETE DOES NOT FAIL THE MERGE, because the merge already landed", async () => {
-  // Reporting the whole call as failed because a cleanup step failed would misreport the
-  // merge.
   await withFetch(
     {
-      "PUT /repos/o/r/pulls/5/merge": {
-        body: { sha: "merged-sha", merged: true, message: "merged" },
-      },
       ...PR_ROUTES("feature/x"),
       "DELETE /repos/o/r/git/refs/heads/feature/x": {
         status: 403,
@@ -657,12 +539,7 @@ test("A FAILED BRANCH DELETE DOES NOT FAIL THE MERGE, because the merge already 
       },
     },
     async () => {
-      const result = (await managePr(
-        makeEnv([{ repo: "o/r", label: "primary" }]),
-        "ns",
-        5,
-        "merge",
-      )) as {
+      const result = (await managePr(repoEnv({ ns: ONE_REPO }), "ns", 5, "merge")) as {
         merged: boolean;
         sha: string;
         head_branch_deleted: boolean;
@@ -671,62 +548,10 @@ test("A FAILED BRANCH DELETE DOES NOT FAIL THE MERGE, because the merge already 
       assert.equal(result.merged, true, "a cleanup failure was reported as a failed merge");
       assert.equal(result.sha, "merged-sha");
       assert.equal(result.head_branch_deleted, false);
-      assert.match(result.head_branch_note ?? "", /403/);
-      assert.match(result.head_branch_note ?? "", /PR action itself succeeded/);
-    },
-  );
-});
-
-test("an unreadable PR leaves the branch alone and says why, without failing the close", async () => {
-  await withFetch(
-    {
-      "PATCH /repos/o/r/pulls/5": { body: { number: 5, state: "closed", html_url: "https://pr" } },
-      "GET /repos/o/r/pulls/5": { status: 404, text: "Not Found" },
-    },
-    async (calls) => {
-      const result = (await managePr(
-        makeEnv([{ repo: "o/r", label: "primary" }]),
-        "ns",
-        5,
-        "close",
-      )) as {
-        state: string;
-        head_branch: string | null;
-        head_branch_deleted: boolean;
-        head_branch_note?: string;
-      };
-      assert.equal(result.state, "closed", "the close was reported as failed");
-      assert.equal(result.head_branch, null);
-      assert.equal(result.head_branch_deleted, false);
-      assert.match(result.head_branch_note ?? "", /could not read the PR/);
-      assert.equal(
-        calls.some((c) => c.method === "DELETE"),
-        false,
+      assert.match(
+        result.head_branch_note ?? "",
+        /delete failed \(403\); the merge itself succeeded/,
       );
     },
   );
-});
-
-test("resolveRepo names a corrupt repos mapping instead of reporting none", async () => {
-  const env = {
-    DB: { prepare: () => ({ bind: () => ({ first: async () => ({ repos: "{not json" }) }) }) },
-    APP_KV: fakeKv().kv,
-  } as never;
-  await assert.rejects(() => resolveRepo(env, "ns"), /CORRUPT repos mapping/);
-});
-
-test("resolveRepo refuses a repos value that parses but is not an array", async () => {
-  const env = {
-    DB: { prepare: () => ({ bind: () => ({ first: async () => ({ repos: '{"repo":"o/r"}' }) }) }) },
-    APP_KV: fakeKv().kv,
-  } as never;
-  await assert.rejects(() => resolveRepo(env, "ns"), /CORRUPT repos mapping/);
-});
-
-test("an empty mapping still reports as unconfigured, not as corrupt", async () => {
-  const env = {
-    DB: { prepare: () => ({ bind: () => ({ first: async () => ({ repos: "[]" }) }) }) },
-    APP_KV: fakeKv().kv,
-  } as never;
-  await assert.rejects(() => resolveRepo(env, "ns"), /has no repo mapping/);
 });

@@ -1,7 +1,7 @@
 import { fail, ok, type ToolCtx } from "./docs";
 import { repoWriteFlags } from "../scope";
-import { toolSurfaceOf } from "./surface";
-import { resolveRepo } from "../github/client";
+import type { Served } from "./tool";
+import { resolveRepo, type RepoRef } from "../github/client";
 import { auditStatement } from "../store-guards";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 
@@ -12,80 +12,51 @@ export function repoGuards(ctx: ToolCtx) {
   // The registrar can only compare a fully qualified owner/name, so the selector is resolved
   // against the namespace mapping here: without it, an admin remap of a primary would silently
   // redirect every driver scoped to the old repo. One D1 read per repo call.
-  const scopedRepo = async (op: string, namespace: string, selector: string | undefined) => {
-    const resolved = await resolveRepo(env, namespace, selector);
-    return {
-      resolved,
-      refusal: ctx.scope({ ...toolSurfaceOf(op), namespace, repo: resolved.full }),
-    };
-  };
-
   const guardedRead = async (
-    op: string,
+    at: Served,
     namespace: string,
     selector: string | undefined,
-    fn: () => Promise<unknown>,
+    fn: (resolved: RepoRef) => Promise<unknown>,
   ) => {
-    try {
-      const { refusal } = await scopedRepo(op, namespace, selector);
-      if (refusal) return fail(refusal);
-      return ok(await fn());
-    } catch (err) {
-      return fail(errorMessage(err));
-    }
+    const resolved = await resolveRepo(env, namespace, selector);
+    const refusal = ctx.scope({ ...at, namespace: resolved.namespace, repo: resolved.full });
+    if (refusal) return fail(refusal);
+    return ok(await fn(resolved));
   };
 
   // The whole result (including the resolved repo) goes into params, so a misdirected write is
   // diagnosable from the log.
+  // action names the audit row; at is the served tool and action, so an agent minted
+  // ["capsid_close_pr", "capsid_close_pr.delete_branch"] cannot merge.
   const guardedWrite = async (
+    at: Served,
     action: string,
     namespace: string,
-    path: string | null,
     fn: () => Promise<Record<string, unknown>>,
     // The registrar cannot have checked these: a forced branch delete needs can_merge and a plain
     // one does not.
-    intent: {
-      action?: string;
-      force?: boolean;
-      repo?: string;
-      surface?: { tool: string; action?: string };
-    } = {},
+    intent: { force?: boolean; repo?: string } = {},
   ) => {
-    // Resolved first, so the repos axis is asked about the repo this write reaches; an unresolvable
-    // namespace fails before anything is written.
-    let resolvedRepo: string;
-    try {
-      resolvedRepo = (await resolveRepo(env, namespace, intent.repo)).full;
-    } catch (err) {
-      return fail(errorMessage(err));
-    }
-    // The check names the served tool and action: without the action an agent minted
-    // ["capsid_close_pr", "capsid_close_pr.delete_branch"] could merge.
-    const served = intent.surface ?? toolSurfaceOf(action, intent.action);
+    // Resolved first, so the repos axis is asked about the repo this write reaches.
+    const resolved = await resolveRepo(env, namespace, intent.repo);
     const refusal = ctx.scope({
-      tool: served.tool,
-      namespace,
-      repo: resolvedRepo,
-      action: served.action,
+      ...at,
+      namespace: resolved.namespace,
+      repo: resolved.full,
       grant: "write",
-      flags: repoWriteFlags(served.tool, served.action, intent),
+      flags: repoWriteFlags(at.tool, at.action, intent),
     });
     if (refusal) return fail(refusal);
-    let result: Record<string, unknown>;
-    try {
-      result = await fn();
-    } catch (err) {
-      return fail(errorMessage(err));
-    }
+    const result = await fn();
     // The mutation already landed and GitHub cannot join a D1 transaction, so a failed audit INSERT
     // is a warning on a success: reporting failure would invite a retry into a second commit.
     try {
-      await auditStatement(db, actor, action, namespace, path, result, ctx.client).run();
+      await auditStatement(db, actor, action, resolved.namespace, null, result, ctx.client).run();
     } catch (err) {
       logEvent(
         "AUDIT_INSERT_FAILED",
         {
-          message: `AUDIT_INSERT_FAILED ${action} ${namespace}/${path ?? ""}: ${errorMessage(err)}`,
+          message: `AUDIT_INSERT_FAILED ${action} ${resolved.namespace}/: ${errorMessage(err)}`,
         },
         { level: "error" },
       );

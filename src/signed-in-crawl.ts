@@ -47,18 +47,20 @@ async function buildSignedInReport(env: Env, self: Fetch, now: Date) {
   );
 }
 
-/** On the tick: a fresh report once an hour, stored in KV. Null when the stored one is still fresh. */
+/** On the tick: a fresh report once an hour, stored in KV. */
 export async function signedInCrawlTick(
   env: Env,
   now: Date,
   self: Fetch,
-): Promise<{ note: string } | null> {
-  const stored = await env.APP_KV.get(SIGNED_IN_REPORT_KEY);
-  const at = stored ? Date.parse((JSON.parse(stored) as { at?: string }).at ?? "") : Number.NaN;
-  if (Number.isFinite(at) && now.getTime() - at < REFRESH_MS) return null;
+): Promise<{ ran: boolean; note: string }> {
+  const stored = (await env.APP_KV.get(SIGNED_IN_REPORT_KEY, "json").catch(() => null)) as {
+    at?: string;
+  } | null;
+  const at = Date.parse(stored?.at ?? "");
+  if (Number.isFinite(at) && now.getTime() - at < REFRESH_MS) return { ran: false, note: "fresh" };
   const report = await buildSignedInReport(env, self, now);
   await env.APP_KV.put(SIGNED_IN_REPORT_KEY, JSON.stringify(report));
-  return { note: signedInSummary(report) };
+  return { ran: true, note: signedInSummary(report) };
 }
 
 /** GET SIGNED_IN_REPORT_PATH: the stored report, as stored. Public: it holds findings only. */

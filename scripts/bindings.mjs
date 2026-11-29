@@ -1,5 +1,5 @@
 // Pinned Cloudflare binding identities, in one place: ci-config.mjs asserts the deploy against them and verify-live gate 2b reads the OAuth KV namespace, so two copies could drift.
-// Side-effect free (ci-config.mjs runs at module scope) and no node_modules imports (the live job skips npm ci). Inert without an API token: an assertion, not a credential.
+// Side-effect free and no node_modules imports (the live job skips npm ci). Inert without an API token: an assertion, not a credential.
 
 // Same string as wrangler.jsonc.example's compatibility_date (test/cloudflare-platform.test.ts asserts it).
 // nodejs_compat is default-on from 2026-08-04; the example's explicit flag is redundant but kept.
@@ -18,7 +18,7 @@ export const ACCESS_SAAS = {
   clientId: "b7122cf1f57ab7e092476f63dfc895bb98101499c8b9799d6ed9f4a43202111b",
 };
 
-// Two KV namespaces, each pinned and asserted independently. APP_KV holds the Worker's own state (gh caches, backup lease);
+// Two KV namespaces, each pinned and asserted independently. APP_KV holds the Worker's own state (gh caches, run-now asks);
 // OAUTH_KV holds the provider's keys, capsid:oauth-state and registrationLimited's counters.
 // Resolved elsewhere by exact title, refusing ambiguity: the account also has an unrelated "OAUTH_KV" (dustinedwards-mcp).
 export const APP_KV = { name: "capsid-app-kv-v2", id: "21465e558b464cbf893753d2b2cb7829" };
@@ -40,3 +40,25 @@ export const CANARY_CLIENT = {
   id: "eZK0jwhRDvjSc_SN",
   name: "capsid live-gate canary (do not delete; asserted by verify-live gate 2b)",
 };
+
+// wrangler.jsonc.example with every placeholder replaced by its pinned value. Throws when the example and this table have drifted, either way.
+export function fillExample(example) {
+  let config = example;
+  for (const [placeholder, value] of [
+    ["YOUR_D1_ID", D1.id],
+    ["YOUR_APP_KV_ID", APP_KV.id],
+    ["YOUR_OAUTH_KV_ID", OAUTH_KV.id],
+    ["YOUR_R2_BUCKET", R2.name],
+    ["YOUR_GITHUB_APP_CLIENT_ID", GITHUB_APP_CLIENT_ID],
+  ]) {
+    if (!config.includes(placeholder)) {
+      throw new Error(`wrangler.jsonc.example no longer contains the placeholder ${placeholder}`);
+    }
+    config = config.split(placeholder).join(value);
+  }
+  const leftover = config.match(/YOUR_[A-Z0-9_]+/g);
+  if (leftover) {
+    throw new Error(`unsubstituted placeholders remain: ${[...new Set(leftover)].join(", ")}`);
+  }
+  return config;
+}

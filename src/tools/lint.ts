@@ -1,7 +1,8 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { action } from "./tool";
 import { readDocument } from "../doc-reads";
 import { z } from "zod";
-import { repoBlobPaths, resolveRepo } from "../github";
+import { resolveRepo } from "../github/client";
+import { repoBlobPaths } from "../github/contents";
 import {
   auditStatement,
   documentUpsert,
@@ -26,28 +27,17 @@ import { fail, ok, pathMutation, requireConfirmation, type ToolCtx } from "./doc
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 const LINT_TOOL = "capsid_lint_namespace";
 
-// Exported so test/lint-description.test.ts can check it names every report id.
-export const LINT_DESCRIPTION =
-  "Consolidation loop and truth report for a namespace. mode 'gather' (default, read-only) returns current core.md, the concept and decision docs, every unconsolidated episodic and source doc, and capsid/conventions.md, the rules. After writing the updated core.md and concept docs with capsid_write_doc, call mode 'finalize' with consumed: the episodic/source paths that were compiled. Finalize moves them under archive/ (never deletes, never touches core or concept docs) and writes one audit row. mode 'report' measures the store instead of compiling it. It runs eight checks and the response names each one by these ids: `contradictions` (prose asserting a number the artifact disagrees with), `stale_decisions`, `unbound_specs`, `broken_links`, `doc_vs_code_drift` (a repo path named in canon that is no longer in the repo), `unconsolidated` (the episodic and source backlog), `rule_doc_caps` (a rule document over its cap: core.md 8KB, the others 20KB) and `stale_tool_names` (a rule document naming a tool or action the Worker does not serve). It also counts documents by type and returns one integrity percentage, which excludes a check that could not run. It stores the result as <namespace>/reports/lint-<date>.md. capsid_lint_namespace reads only what the caller is scoped to, except capsid/conventions.md, which every caller gets. An edge whose other end is in an out-of-scope namespace is left out of gather and report, and report skips the repo drift check when the namespace's repo is outside the caller's repo scope. finalize and report need the write grant. finalize, and a report that would overwrite one for the same date, need confirmation: elicited when the client supports it, otherwise pass confirm: true.";
-
-export function defineLintOperations(server: McpServer, ctx: ToolCtx): void {
+export function lintNamespace(ctx: ToolCtx) {
   const { env, db, actor } = ctx;
 
   // The Worker does no reasoning: a client calls gather, synthesizes with capsid_read_doc and
-  // capsid_write_doc, then finalize archives what it consumed. The report's checks are named by
-  // response id so a test can derive this list.
-  ctx.ops.define(
-    "lint",
+  // capsid_write_doc, then finalize archives what it consumed.
+  return action(
     {
-      description: LINT_DESCRIPTION,
-      inputSchema: {
-        namespace: nsName,
-        mode: z.enum(["gather", "finalize", "report"]).optional(),
-        // D1 caps a batch at 100 statements; finalize spends four per path plus one audit row
-        // (LINT_CONSUMED_MAX).
-        consumed: z.array(docPath).max(LINT_CONSUMED_MAX).optional(),
-        confirm: z.boolean().optional(),
-      },
+      namespace: nsName,
+      mode: z.enum(["gather", "finalize", "report"]).default("gather"),
+      consumed: z.array(docPath).max(LINT_CONSUMED_MAX).optional(),
+      confirm: z.boolean().optional(),
     },
     async ({ namespace, mode, consumed, confirm }) => {
       // gather and report also read the far end of every edge and the repo tree, so each is asked
@@ -59,8 +49,6 @@ export function defineLintOperations(server: McpServer, ctx: ToolCtx): void {
       const withinScope = <T extends { from_ns: unknown; to_ns: unknown }>(rows: T[]) =>
         rows.filter((e) => reaches(String(e.from_ns)) && reaches(String(e.to_ns)));
       if (action === "gather") {
-        // lint is an "action" tool, so the handler asks the read grant for gather, which returns
-        // before the write-grant check below.
         const gatherRefusal = ctx.scope({
           tool: LINT_TOOL,
           action: "gather",
@@ -193,7 +181,7 @@ export function defineLintOperations(server: McpServer, ctx: ToolCtx): void {
         });
       }
 
-      const modeRefusal = ctx.scope({ tool: LINT_TOOL, grant: "write", namespace });
+      const modeRefusal = ctx.scope({ tool: LINT_TOOL, action, grant: "write", namespace });
       if (modeRefusal) return fail(modeRefusal);
 
       // mode "report" stores the result so the trend is a document (capsid/conventions.md); one per
@@ -271,7 +259,7 @@ export function defineLintOperations(server: McpServer, ctx: ToolCtx): void {
         // Same confirmation as capsid_write_doc: a second report the same date overwrites the
         // first, and without asking the response never mentions the replacement.
         if (prior) {
-          const overwrite = await requireConfirmation(server, confirm, {
+          const overwrite = await requireConfirmation(ctx.server, confirm, {
             prompt: `Overwrite the truth report at ${namespace}/${path}? The current version will be snapshotted to document_versions first.`,
             declined: `report for ${namespace}/${path} declined; nothing was written`,
             unsupported: `confirmation required: ${namespace}/${path} already exists. Re-run capsid_lint_namespace mode report with confirm: true to overwrite it. The current version will be snapshotted to document_versions first.`,
@@ -318,8 +306,8 @@ export function defineLintOperations(server: McpServer, ctx: ToolCtx): void {
       }
       if (problems.length > 0)
         return fail(`finalize aborted, nothing archived:\n${problems.join("\n")}`);
-      // Archiving is a move: it asks what move asks (docs-lifecycle.ts), since a canon, policy or
-      // jobs/ document can carry an archivable type.
+      // Archiving is a move: it asks what move asks (docs-lifecycle.ts), since a canon or policy
+      // document can carry an archivable type.
       for (const consumedPath of paths) {
         for (const end of [consumedPath, `archive/${consumedPath}`]) {
           if (canonGuarded(ctx.agent, namespace, end))
@@ -328,9 +316,15 @@ export function defineLintOperations(server: McpServer, ctx: ToolCtx): void {
             );
         }
       }
-      const policyRefusal = policyPathsRefusal(ctx, "move", namespace, false, paths);
+      const policyRefusal = policyPathsRefusal(
+        ctx,
+        { tool: LINT_TOOL, action },
+        namespace,
+        false,
+        paths,
+      );
       if (policyRefusal) return fail(`finalize aborted, nothing archived:\n${policyRefusal}`);
-      const finalizeRefusal = await requireConfirmation(server, confirm, {
+      const finalizeRefusal = await requireConfirmation(ctx.server, confirm, {
         prompt: `Archive ${paths.length} document(s) in ${namespace} by moving them under archive/?`,
         declined: `finalize of ${namespace} declined`,
         unsupported: `confirmation required: re-run capsid_lint_namespace mode finalize with confirm: true to archive ${paths.length} document(s) in ${namespace}.`,

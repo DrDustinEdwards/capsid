@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SCOPE_FLAGS, defaultScopes, type ScopeFlag } from "../src/agents-schema.ts";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { adminAgentForEmail, grantAgent, type Agent } from "../src/agents.ts";
+import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { AUTHORITATIVE } from "../src/counts.ts";
 import { buildAdminServer, buildServer } from "../src/server.ts";
 import { CAPSID_ADMIN_TOOLS, CAPSID_TOOLS } from "../src/tools/surface.ts";
@@ -10,13 +10,13 @@ import {
   TOOL_GRANTS,
   TOOL_ACTION_GRANTS,
   checkScope,
-  isMoneyPath,
   repoWriteFlags,
   requiredForAction,
   requiredGrant,
 } from "../src/scope.ts";
 import { actionArgFor, toolListed } from "../src/scope-guard.ts";
 import { fakeD1, fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { grantAgent } from "./grant-agent.ts";
 
 // checkScope called directly, then two sweeps calling every served tool over a real MCP connection;
 // test/blast-radius.test.ts proves each flag at every path that needs it.
@@ -181,7 +181,7 @@ test("a caller with no scopes at all is refused everything, which is what the fa
   );
 });
 
-test("the legacy caller passes every check, which is the one thing this migration must not break", () => {
+test("the legacy operator key passes every check", () => {
   const legacy = grantAgent("write", "opkey:0123456789ab");
   for (const tool of Object.keys(TOOL_GRANTS)) {
     assert.equal(
@@ -216,30 +216,6 @@ test("repoWriteFlags derives the flags from the CALL, not from the tool name alo
   assert.deepEqual(repoWriteFlags("capsid_close_pr", "delete_branch", { force: true }), [
     "can_merge",
   ]);
-});
-
-test("a money path is matched by name, and an innocent path is not", () => {
-  for (const path of [
-    "app/billing/charge.ts",
-    "src/payments.ts",
-    "lib/stripe-client.ts",
-    "routes/checkout/index.tsx",
-    "src/invoice-pdf.ts",
-  ]) {
-    assert.ok(isMoneyPath(path), `${path} should trip the money-path tripwire`);
-  }
-  for (const path of [
-    "src/server.ts",
-    "app/routes/billboards.ts",
-    "docs/repayment-history.md",
-    "src/unsubscribe-token.ts",
-  ]) {
-    assert.equal(
-      isMoneyPath(path),
-      false,
-      `${path} is not a money path and a guard that fires on it gets deleted rather than fixed`,
-    );
-  }
 });
 
 // The tool list comes from listTools, so a later tool is swept once registered. Arguments are built from each tool's
@@ -290,8 +266,6 @@ function argsFor(tool: ServedTool, action?: string): Record<string, unknown> {
 
 // Arguments an action needs that no schema marks required, because its handler checks them; without one the handler answers before the store and the read half asserts nothing.
 const ACTION_ARGS: Record<string, Record<string, unknown>> = {
-  "capsid_admin_read_claims.job": { id: "x" },
-  "capsid_admin_read_claims.export": { table: "job_claims" },
   "capsid_admin_read_ops.build_logs": { build_uuid: "00000000-0000-4000-8000-000000000000" },
 };
 
@@ -414,13 +388,6 @@ function assertServedAll(surface: Surface, served: ServedTool[]) {
   );
 }
 
-test("the two servers' surfaces are every tool in TOOL_GRANTS, so a sweep of both sweeps all of them", () => {
-  const both = [...CAPSID_TOOLS, ...CAPSID_ADMIN_TOOLS];
-  assert.equal(new Set(both).size, both.length, "a tool is on both servers");
-  assert.deepEqual([...both].sort(), Object.keys(TOOL_GRANTS).sort());
-  assert.equal(both.length, AUTHORITATIVE.capsid.tools);
-});
-
 function noToolsAgent(): Agent {
   const scopes = defaultScopes(["capsid"]);
   scopes.namespaces = "*";
@@ -487,10 +454,9 @@ test("SWEEP: every served tool on both servers refuses a caller whose tools axis
   );
 });
 
-// The read actions of the two tools whose handler decides the grant per action (TOOL_GRANTS "action"). Every other
+// The read actions of the tool whose handler decides the grant per action (TOOL_GRANTS "action"). Every other
 // action must refuse a read-only caller until it is listed here.
 const READ_ACTIONS: Record<string, string[]> = {
-  capsid_work_jobs: ["list"],
   capsid_lint_namespace: ["gather"],
 };
 

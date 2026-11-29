@@ -4,6 +4,7 @@ import { buildServer } from "../src/server";
 import { integrityOf } from "../src/truth-report";
 import { capsidStatus } from "../src/status";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { grantAgent } from "../test/grant-agent";
 
 // test/truth-report.test.ts proves which statements the handler issues; this proves
 // the document lands in a real D1 and improve_status reads its number back. A fake
@@ -11,7 +12,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 // triggers fire, or whether ORDER BY path DESC returns the newest date.
 
 async function connect() {
-  const server = buildServer(env as never, "write", "test:integration");
+  const server = buildServer(env as never, grantAgent("write", "test:integration"));
   const client = new Client({ name: "truth-report", version: "1.0.0" });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(s), client.connect(c)]);

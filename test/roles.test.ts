@@ -10,12 +10,9 @@ import {
 } from "../src/agents-schema.ts";
 import { type Agent } from "../src/agents.ts";
 import { checkScope } from "../src/scope.ts";
-import { buildServer } from "../src/server.ts";
-import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
 
-// "Post a job and nothing else" is an action inside one tool, so a tools entry may be qualified
-// (`capsid_work_jobs.post`) and the registrar checks the qualified name.
+// "Write a document and nothing else" is an action inside one tool, so a tools entry may be
+// qualified (`capsid_write_doc.write`) and the registrar checks the qualified name.
 
 function scopedAgent(mutate: (scopes: ReturnType<typeof defaultScopes>) => void = () => {}): Agent {
   const scopes = defaultScopes(["capsid"]);
@@ -32,141 +29,71 @@ function scopedAgent(mutate: (scopes: ReturnType<typeof defaultScopes>) => void 
   };
 }
 
-test("a wildcard axis and an unqualified tool entry allow every action", () => {
-  assert.equal(allowsToolAction("*", "capsid_work_jobs", "post"), true);
-  assert.equal(allowsToolAction("*", "capsid_work_jobs", undefined), true);
-  const list = ["capsid_work_jobs", "capsid_read_doc"];
-  assert.equal(allowsToolAction(list, "capsid_work_jobs", "post"), true);
-  assert.equal(allowsToolAction(list, "capsid_work_jobs", "claim"), true);
-  assert.equal(allowsToolAction(list, "capsid_read_doc", undefined), true);
-});
-
-test("naming ONE action narrows the tool to the actions named, and the rest are refused", () => {
-  const list = ["capsid_work_jobs", "capsid_work_jobs.post"];
-  assert.equal(allowsToolAction(list, "capsid_work_jobs", "post"), true);
-  assert.equal(
-    allowsToolAction(list, "capsid_work_jobs", "claim"),
-    false,
-    "a qualified entry that did not narrow would be decoration",
-  );
-  assert.equal(allowsToolAction(list, "capsid_work_jobs", "complete"), false);
-  assert.equal(allowsToolAction(list, "capsid_work_jobs", "resume"), false);
-});
-
-test("a qualified entry narrows only its own tool, and a tool absent from the list is refused", () => {
-  const list = ["capsid_work_jobs", "capsid_work_jobs.post", "capsid_lint_namespace"];
-  assert.equal(allowsToolAction(list, "capsid_lint_namespace", "gather"), true);
-  assert.equal(allowsToolAction(list, "capsid_lint_namespace", "finalize"), true);
-  assert.equal(allowsToolAction(list, "capsid_write_doc", "post"), false);
-  assert.equal(allowsToolAction(list, "capsid_write_doc", undefined), false);
-  assert.equal(
-    allowsToolAction([], "capsid_work_jobs", "post"),
-    false,
-    "an empty list is the fail-closed value and must allow nothing",
-  );
+test("a wildcard or unqualified entry allows every action; a qualified one narrows only its tool; an absent tool and an empty list allow nothing", () => {
+  const plain = ["capsid_write_doc", "capsid_read_doc"];
+  const narrowed = ["capsid_write_doc", "capsid_write_doc.write", "capsid_lint_namespace"];
+  for (const [tools, tool, action, allowed] of [
+    ["*", "capsid_write_doc", "write", true],
+    ["*", "capsid_write_doc", undefined, true],
+    [plain, "capsid_write_doc", "write", true],
+    [plain, "capsid_write_doc", "move", true],
+    [plain, "capsid_read_doc", undefined, true],
+    [narrowed, "capsid_write_doc", "write", true],
+    [narrowed, "capsid_write_doc", "move", false],
+    [narrowed, "capsid_write_doc", "restore", false],
+    // A call path that forgets to pass the action is refused on a narrowed tool.
+    [narrowed, "capsid_write_doc", undefined, false],
+    [narrowed, "capsid_lint_namespace", "gather", true],
+    [narrowed, "capsid_lint_namespace", "finalize", true],
+    [narrowed, "capsid_close_pr", "close", false],
+    [narrowed, "capsid_close_pr", undefined, false],
+    [[], "capsid_write_doc", "write", false],
+  ] as const)
+    assert.equal(
+      allowsToolAction(tools as never, tool, action),
+      allowed,
+      `${String(tools)} ${tool}.${action}`,
+    );
 });
 
 test("the qualified name is what a scopes column round-trips, so the narrowing survives storage", () => {
   const scopes = defaultScopes(["capsid"]);
-  scopes.tools = ["capsid_work_jobs", "capsid_work_jobs.post"];
+  scopes.tools = ["capsid_write_doc", "capsid_write_doc.write"];
   const back = parseScopes(serializeScopes(scopes));
-  assert.deepEqual(back.tools, ["capsid_work_jobs", "capsid_work_jobs.post"]);
+  assert.deepEqual(back.tools, ["capsid_write_doc", "capsid_write_doc.write"]);
 });
 
 test("checkScope refuses an action the tools axis narrowed away, and names the action", () => {
-  const watcher = scopedAgent((s) => {
+  const writer = scopedAgent((s) => {
     s.namespaces = "*";
-    s.tools = ["capsid_work_jobs", "capsid_work_jobs.post"];
+    s.tools = ["capsid_write_doc", "capsid_write_doc.write"];
   });
   assert.equal(
-    checkScope(watcher, {
-      tool: "capsid_work_jobs",
-      action: "post",
+    checkScope(writer, {
+      tool: "capsid_write_doc",
+      action: "write",
       namespace: "capsid",
       grant: "write",
     }),
     null,
   );
 
-  const refusal = checkScope(watcher, {
-    tool: "capsid_work_jobs",
-    action: "claim",
+  const refusal = checkScope(writer, {
+    tool: "capsid_write_doc",
+    action: "move",
     namespace: "capsid",
     grant: "write",
   });
   assert.match(
     String(refusal),
-    /capsid_work_jobs\.claim/,
+    /capsid_write_doc\.move/,
     "a refusal that does not name the action leaves the caller guessing which half failed",
   );
   assert.match(
     String(refusal),
-    /capsid_work_jobs, capsid_work_jobs\.post/,
+    /capsid_write_doc, capsid_write_doc\.write/,
     "a refusal that does not say what the scope IS costs a round trip",
   );
-});
-
-test("the jobs tool asks the enforcement point about the qualified name", async () => {
-  // The action must reach the check. An agent narrowed to capsid_work_jobs.list is
-  // called through the real tool with two actions.
-  const lister = scopedAgent((s) => {
-    s.namespaces = "*";
-    s.tools = ["capsid_work_jobs", "capsid_work_jobs.list"];
-  });
-  const server = buildServer(fakeEnv({ DB: fakeD1({}).db, APP_KV: fakeKv({}).kv }), lister);
-  const client = new Client({ name: "roles", version: "1.0.0" });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  const call = async (action: string) =>
-    (
-      (await client.callTool({
-        name: "capsid_work_jobs",
-        arguments: { action, namespace: "capsid" },
-      })) as { content: Array<{ text: string }> }
-    ).content[0]?.text ?? "";
-  const claimed = await call("claim");
-  const listed = await call("list");
-  await client.close();
-  assert.match(
-    claimed,
-    /capsid_work_jobs\.claim/,
-    "a claim by an agent narrowed to capsid_work_jobs.list was not refused by the enforcement point",
-  );
-  assert.equal(
-    JSON.parse(listed).ok,
-    true,
-    `the narrowing refused the one action it allows: ${listed}`,
-  );
-});
-
-const byName = (name: string) => {
-  const role = ROLES.find((r: (typeof ROLES)[number]) => r.name === name);
-  assert.ok(role, `no role named ${name}`);
-  return role;
-};
-
-test("the watcher may post a job and cannot claim, complete or resume one", () => {
-  const watcher = byName("watcher");
-  assert.deepEqual(watcher.namespaces, ["*"]);
-  assert.equal(
-    watcher.flags,
-    undefined,
-    "a watcher with a blast-radius flag is a watcher that can act",
-  );
-  const tools = watcher.tools;
-  assert.ok(
-    tools,
-    "a watcher with no tools axis is scoped to every tool its grant allows, which is the hole this role exists to close",
-  );
-  assert.deepEqual(tools, ["capsid_work_jobs", "capsid_work_jobs.post"]);
-  for (const action of ["claim", "complete", "fail", "block", "resume"]) {
-    assert.equal(
-      allowsToolAction(tools, "capsid_work_jobs", action),
-      false,
-      `a watcher must not be able to ${action} a job`,
-    );
-  }
-  assert.equal(allowsToolAction(tools, "capsid_work_jobs", "post"), true);
 });
 
 test("DERIVED: every role names only flags this system has", () => {

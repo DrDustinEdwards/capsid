@@ -1,7 +1,5 @@
 import { sendEmail } from "@dustinedwards/site-runtime/email";
 import type { Env } from "./env";
-import { AWAITING_SEAT_KEY, type AwaitingSeat } from "./auto-merge-tick";
-import { readOvernightDigest } from "./overnight-digest";
 import { PORTAL_HOST } from "./portal-host";
 import type { DigestState } from "./ops-types/views";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
@@ -9,12 +7,14 @@ import { weeklyDigestLines } from "./watcher-digest";
 import { DAY_MS, utcDay } from "./time";
 
 // Once a UTC day, after DIGEST_HOUR_UTC, the tick mails one plain-text message to ALERT_EMAIL:
-// what waits on Dustin now, rollbacks, and what finished, blocked and became ready since the last
-// digest.
+// the rollbacks since the last digest, any device that stopped getting phone alerts, and on
+// Mondays the watcher's weekly digest.
 
 export const DIGEST_LAST_KEY = "digest:last";
 const DIGEST_HOUR_UTC = 12;
 const LIST_MAX = 15;
+// How long a device that stopped getting alerts is named, unless it is turned on again sooner.
+const GONE_NAMED_MS = 14 * DAY_MS;
 const PORTAL_URL = `https://${PORTAL_HOST}/`;
 
 interface LastDigest {
@@ -63,28 +63,11 @@ const list = <T>(items: T[], line: (t: T) => string): string[] => [
   ...(items.length > LIST_MAX ? [`- and ${items.length - LIST_MAX} more in the Portal`] : []),
 ];
 
-type DigestReader = typeof readOvernightDigest;
-
 async function composeDigest(
   env: Env,
   now: Date,
   since: string,
-  read: DigestReader = readOvernightDigest,
-): Promise<{ subject: string; text: string; waiting: number }> {
-  const raw = await env.APP_KV.get(AWAITING_SEAT_KEY).catch(() => null);
-  // A corrupt list reads as none, so one bad value cannot stop every tick's mail.
-  let parsed: unknown = [];
-  try {
-    parsed = raw ? JSON.parse(raw) : [];
-  } catch {
-    // parsed stays []
-  }
-  const awaiting = (Array.isArray(parsed) ? (parsed as AwaitingSeat[]) : []).filter(
-    (a) => a.class !== "auto" && a.class !== "wait",
-  );
-  const digest = await read(env, { since }, now);
-  const questions = digest.blocked.filter((b) => b.summary.startsWith("QUESTION:"));
-  const blocked = digest.blocked.filter((b) => !b.summary.startsWith("QUESTION:"));
+): Promise<{ subject: string; text: string }> {
   const rolled = await env.DB.prepare(
     `SELECT repo, head_sha, outcome FROM deploy_outcomes WHERE outcome IN ('rolled_back', 'rollback_failed') AND recorded_at >= ?1 ORDER BY recorded_at LIMIT 20`,
   )
@@ -92,28 +75,27 @@ async function composeDigest(
     .all<{ repo: string; head_sha: string; outcome: string }>();
   const rollbacks = rolled.results ?? [];
 
-  const waiting = awaiting.length + questions.length + blocked.length;
+  // A push service drops a subscription (410) and src/push.ts marks it gone without a word, so the
+  // device just goes quiet. Named here until a newer device with the same label is on.
+  const devices = await env.DB.prepare(
+    `SELECT label, status, created_at, closed_at FROM push_subscriptions WHERE status = 'active' OR status = 'gone' ORDER BY id LIMIT 50`,
+  ).all<{ label: string | null; status: string; created_at: string; closed_at: string | null }>();
+  const rows = devices.results ?? [];
+  const stopped = rows.filter(
+    (d) =>
+      d.status === "gone" &&
+      d.closed_at !== null &&
+      now.getTime() - Date.parse(d.closed_at) < GONE_NAMED_MS &&
+      !rows.some(
+        (a) => a.status === "active" && a.label === d.label && a.created_at > d.closed_at!,
+      ),
+  );
+
   const day = utcDay(now);
   const text: string[] = [`Capsid, ${day}. Since ${since.replace("T", " ").slice(0, 16)} UTC.`, ""];
   const section = (title: string, lines: string[]) => {
     if (lines.length) text.push(title, ...lines, "");
   };
-  section(
-    `Pull requests waiting on you (${awaiting.length})`,
-    list(
-      awaiting,
-      (a) =>
-        `${a.repo}#${a.number}, class ${a.class ?? "unclassed"}${a.class === "typed" ? " (money: approve by typing its number)" : ""}${a.visual ? ` (visual: look${a.visual.preview ? ` at ${a.visual.preview}` : ""} and approve in the Portal)` : ""}: https://github.com/${a.repo}/pull/${a.number}`,
-    ),
-  );
-  section(
-    `Questions (${questions.length})`,
-    list(questions, (q) => `${q.namespace} ${q.id}: ${q.title}`),
-  );
-  section(
-    `Blocked (${blocked.length})`,
-    list(blocked, (b) => `${b.namespace} ${b.id}: ${b.title}`),
-  );
   section(
     `Rollbacks (${rollbacks.length})`,
     list(
@@ -123,14 +105,11 @@ async function composeDigest(
     ),
   );
   section(
-    `Pull requests ready (${digest.pull_requests_ready.length})`,
-    list(digest.pull_requests_ready, (p) => `${p.namespace} ${p.job_id}: ${p.url}`),
-  );
-  section(
-    `Finished (${digest.finished.length}), ${digest.pull_requests_merged} pull request(s) merged`,
+    `Phone alerts stopped (${stopped.length})`,
     list(
-      digest.finished,
-      (j) => `${j.namespace} ${j.id}: ${j.title} (${j.result_kind ?? j.status})`,
+      stopped,
+      (d) =>
+        `${d.label ?? "A device"} stopped getting alerts on ${d.closed_at!.slice(0, 10)}. Open the Portal's Settings on that device and turn phone alerts on again.`,
     ),
   );
   // Mondays UTC only: the watcher's hygiene findings, per site (src/watcher-digest.ts). A failed
@@ -149,20 +128,12 @@ async function composeDigest(
     }
   }
   if (weekly.length) text.push(...weekly, "");
-  if (
-    waiting === 0 &&
-    rollbacks.length === 0 &&
-    digest.finished.length === 0 &&
-    digest.pull_requests_ready.length === 0
-  )
-    text.push("Nothing waits on you and nothing happened.", "");
-  if (digest.truncated.length)
-    text.push(`Some lists were cut: ${digest.truncated.join("; ")}.`, "");
+  if (rollbacks.length === 0 && stopped.length === 0 && weekly.length === 0)
+    text.push("Nothing happened.", "");
   text.push(`Open the Portal: ${PORTAL_URL}`);
   return {
-    subject: `Capsid digest ${day}: ${waiting === 0 ? "nothing waits on you" : `${waiting} waiting on you`}`,
+    subject: `Capsid digest ${day}: ${rollbacks.length === 0 ? "no rollbacks" : `${rollbacks.length} rollback(s)`}`,
     text: text.join("\n"),
-    waiting,
   };
 }
 
@@ -172,11 +143,7 @@ export interface DigestReport {
   sent: boolean;
 }
 
-export async function digestTick(
-  env: Env,
-  now: Date,
-  read: DigestReader = readOvernightDigest,
-): Promise<DigestReport> {
+export async function digestTick(env: Env, now: Date): Promise<DigestReport> {
   const problem = digestProblem(env);
   if (problem) return { ran: false, note: problem, sent: false };
   if (now.getUTCHours() < DIGEST_HOUR_UTC)
@@ -193,7 +160,7 @@ export async function digestTick(
       ? lastAt
       : now.getTime() - DAY_MS,
   ).toISOString();
-  const mail = await composeDigest(env, now, since, read);
+  const mail = await composeDigest(env, now, since);
   const sent = await sendEmail(env.EMAIL, {
     from: env.ALERT_FROM!,
     to: env.ALERT_EMAIL!,

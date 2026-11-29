@@ -12,12 +12,11 @@
     "build:demo": "node --import ../test/resolve-ts.mjs scripts/demo-api.mjs",
     "check": "node scripts/fixture-check.mjs && react-router typegen && tsc --noEmit -p .",
     "serve": "node --import ../test/resolve-ts.mjs dev/serve.ts",
-    "e2e": "playwright test",
-    "shots": "playwright test -c playwright.shots.config.ts"
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.2",
-    "capsomer": "github:DrDustinEdwards/capsomer#v0.164.11",
+    "capsomer": "github:DrDustinEdwards/capsomer#v0.164.12",
     "enarratio": "0.17.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",

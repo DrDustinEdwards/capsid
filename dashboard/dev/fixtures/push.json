@@ -1,0 +1,21 @@
+{
+  "generated": "2026-10-01T12:00:00.000Z",
+  "public_key": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "problem": null,
+  "devices": [
+    {
+      "id": 1,
+      "label": "Chrome on Android",
+      "created_at": "2026-09-29T12:00:00.000Z",
+      "last_sent_at": "2026-10-01T09:00:00.000Z",
+      "last_status": 201
+    }
+  ],
+  "digest": {
+    "on": false,
+    "problem": "Email Routing is not on: EMAIL_ROUTING is unset, not \"on\". The owner turns Email Routing on for the domain and verifies the address, then the seat sets EMAIL_ROUTING to \"on\" (docs/portal.md, \"Daily digest\").",
+    "to": null,
+    "hour_utc": 12,
+    "last": null
+  }
+}

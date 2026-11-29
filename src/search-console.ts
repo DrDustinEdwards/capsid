@@ -1,4 +1,5 @@
 import { isoDay } from "@drdustinedwards/site-helpers/xml";
+import type { FetchLike } from "./http";
 import {
   clearServiceAccountTokens,
   parseServiceAccountKey,
@@ -7,7 +8,6 @@ import {
 } from "@dustinedwards/site-runtime/google-service-account";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 import type { Env } from "./env";
-import type { FetchLike } from "./live-checks";
 import { checkInspectUrl, pageOnSite, reportSite } from "./site-reports";
 import { DAY_MS } from "./time";
 import { callSignal } from "./call-signal";
@@ -111,7 +111,7 @@ async function google(
 
 // The property that covers a host: a Domain property for the host or a parent domain
 // (the longest match), else the URL-prefix property for the origin. Unverified entries
-// are skipped. Pure, for the tests.
+// are skipped.
 export function pickProperty(
   origin: string,
   entries: Array<{ siteUrl?: string; permissionLevel?: string }>,
@@ -191,7 +191,7 @@ export async function searchConsole(
       `The service account (${key.clientEmail}) cannot read a Search Console property for ${site.origin}. In Search Console, open that property, then Settings, Users and permissions, and add ${key.clientEmail} as a Full user.`,
     );
   }
-  const base = { namespace, origin: site.origin, property, report };
+  const base = { namespace, origin: site.origin, property };
   const encoded = encodeURIComponent(property);
 
   if (report === "sitemaps") {
@@ -212,7 +212,7 @@ export async function searchConsole(
           }))
         : [],
     }));
-    return { ...base, sitemaps };
+    return { ...base, report: "sitemaps" as const, sitemaps };
   }
 
   if (report === "inspect") {
@@ -231,6 +231,7 @@ export async function searchConsole(
     const idx = r.indexStatusResult ?? {};
     return {
       ...base,
+      report: "inspect" as const,
       url: inspectUrl,
       verdict: idx.verdict ?? null,
       coverage: idx.coverageState ?? null,
@@ -291,6 +292,7 @@ export async function searchConsole(
   }));
   return {
     ...base,
+    report: "performance" as const,
     start_date: start,
     end_date: end,
     search_type: request.type,

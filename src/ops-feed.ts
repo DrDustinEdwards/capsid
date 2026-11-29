@@ -18,12 +18,13 @@ import type { OpsFeed, OpsUptime, OpsUptimeCounts } from "./ops-types/feed";
 import { DAILY_RETENTION_DAYS } from "./backup-prune";
 import { auditStatement } from "./store-guards";
 import { readTaskRuns, taskStates, TASKS } from "./task-runs";
-import { DEFAULT_CADENCE_MINUTES, watcherTick, type Gathered, type WatcherReport } from "./watcher";
+import { WATCHER_CADENCE_MINUTES, watcherTick, type Gathered, type WatcherReport } from "./watcher";
 import { gatherFindings } from "./watcher-gather";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
-import { warningHeaders } from "./http";
+import { rateLimiter, warningHeaders } from "./http";
+import { limit } from "@dustinedwards/site-runtime/rate-limit";
 import { jsonResponse, textResponse } from "@dustinedwards/site-runtime/http";
-import { MINUTE_MS, DAY_MS } from "./time";
+import { DAY_MS } from "./time";
 
 // The Watch Floor's one read (capsid/research/design-ops-console.md): GET /portal/api/ops returns
 // OpsFeed (src/ops-types/feed.ts), the watcher's last pass from KV plus what changes between
@@ -35,8 +36,8 @@ export const OPS_REFRESH_PATH = "/portal/api/ops/refresh";
 // Where a sign-in started from one of these routes lands afterwards: the app.
 export const OPS_RETURN_TO = PORTAL_PREFIX;
 
-// D1 statements: one per task, and 15 more, one of them the signed policy's read (liveMergePolicy).
-export const OPS_FEED_READS = { d1: 14 + TASKS.length, kv: 10 } as const;
+// D1 statements: one per task, and 7 more. KV gets: the snapshot twice.
+export const OPS_FEED_READS = { d1: 7 + TASKS.length, kv: 2 } as const;
 
 // The uptime target the Portal shows each site against.
 const UPTIME_TARGET = 0.999;
@@ -103,22 +104,23 @@ export function portalCsrf(request: Request): { value: string; setCookie: string
   };
 }
 
-// The refresh's rate limit: one on-demand pass per two minutes, stamped in KV.
-export const OPS_REFRESH_KEY = "ops:refresh:last";
-const OPS_REFRESH_INTERVAL_MS = 2 * MINUTE_MS;
+// The refresh's rate limit: one on-demand pass per two minutes, on the RateLimiter Durable Object.
+const OPS_REFRESH_KEY = "ops-refresh";
+const OPS_REFRESH_RULES = [{ limit: 1, windowSeconds: 2 * 60 }];
 // A cross-site form cannot set a custom header, and a cross-site fetch that sets one
 // is preflighted and refused, so its presence says the request came from this origin.
 export const OPS_REFRESH_HEADER = "X-Capsid-Ops";
 const OPS_REFRESH_HEADER_VALUE = "refresh";
 
-// When the next on-demand pass is allowed, or null when one is allowed now. A stamp that does not
-// parse allows one: the limiter's put writes a fresh stamp.
-export function refreshAllowedAt(last: string | null, now: Date): string | null {
-  if (last === null) return null;
-  const at = Date.parse(last);
-  if (Number.isNaN(at)) return null;
-  const next = at + OPS_REFRESH_INTERVAL_MS;
-  return next > now.getTime() ? new Date(next).toISOString() : null;
+// When the next on-demand pass is allowed, or null when one is allowed now.
+async function refreshAllowedAt(env: Env, now: Date): Promise<string | null> {
+  const verdict = await limit(rateLimiter(env), OPS_REFRESH_KEY, OPS_REFRESH_RULES, {
+    onUnavailable: "allow",
+    peek: true,
+  });
+  return verdict.status === "limited"
+    ? new Date(now.getTime() + verdict.retryAfterSeconds * 1000).toISOString()
+    : null;
 }
 
 // The feed without its csrf, which comes off the request (portalCsrf) and is added by
@@ -144,10 +146,10 @@ async function scheduled(
 }
 
 export async function opsFeed(env: Env, now: Date): Promise<OpsFeedData> {
-  const [snapshot, live, last, runs, uptime] = await Promise.all([
+  const [snapshot, live, allowedAt, runs, uptime] = await Promise.all([
     readSnapshot(env),
     opsLive(env, now),
-    env.APP_KV.get(OPS_REFRESH_KEY),
+    refreshAllowedAt(env, now),
     scheduled(env),
     siteUptime(env, now),
   ]);
@@ -159,10 +161,10 @@ export async function opsFeed(env: Env, now: Date): Promise<OpsFeedData> {
       "error" in runs
         ? { tasks: null, error: runs.error }
         : {
-            tasks: taskStates(runs.read, now, snapshot?.cadence_min ?? DEFAULT_CADENCE_MINUTES),
+            tasks: taskStates(runs.read, now, snapshot?.cadence_min ?? WATCHER_CADENCE_MINUTES),
             error: null,
           },
-    refresh_allowed_at: refreshAllowedAt(last, now),
+    refresh_allowed_at: allowedAt,
     cloudflare_configured: Boolean(env.CF_OPS_TOKEN),
   };
 }
@@ -201,46 +203,26 @@ export const handleOpsRefresh = behindGate(async (request, env, now, user, deps:
     );
   }
 
-  // The rate limit fails closed: a stamp that cannot be read or written refuses the
-  // pass, because an unlimited Refresh is a button that runs every GitHub read the
+  // The rate limit fails closed: an unlimited Refresh is a button that runs every GitHub read the
   // watcher makes as often as it is clicked.
-  let last: string | null;
-  try {
-    last = await env.APP_KV.get(OPS_REFRESH_KEY);
-  } catch (err) {
-    const message = errorMessage(err);
-    logEvent(
-      "OPS_REFRESH_LIMIT_UNREADABLE",
-      { message: `OPS_REFRESH_LIMIT_UNREADABLE ${message}` },
-      { level: "error" },
-    );
+  const verdict = await limit(rateLimiter(env), OPS_REFRESH_KEY, OPS_REFRESH_RULES, {
+    onUnavailable: "refuse",
+  });
+  if (verdict.status === "limited") {
     return textResponse(
-      `the refresh rate limit could not be read (${message}), so no pass was run. Try again shortly.`,
-      503,
-    );
-  }
-  const allowedAt = refreshAllowedAt(last, now);
-  if (allowedAt !== null) {
-    const seconds = Math.max(1, Math.ceil((Date.parse(allowedAt) - now.getTime()) / 1000));
-    return textResponse(
-      `a watcher pass was run on demand less than two minutes ago. The next is allowed at ${allowedAt}.`,
+      `a watcher pass was run on demand less than two minutes ago. The next is allowed at ${new Date(now.getTime() + verdict.retryAfterSeconds * 1000).toISOString()}.`,
       429,
-      {
-        "Retry-After": String(seconds),
-      },
+      { "Retry-After": String(verdict.retryAfterSeconds) },
     );
   }
-  try {
-    await env.APP_KV.put(OPS_REFRESH_KEY, now.toISOString());
-  } catch (err) {
-    const message = errorMessage(err);
+  if (verdict.status === "unavailable") {
     logEvent(
-      "OPS_REFRESH_LIMIT_UNWRITABLE",
-      { message: `OPS_REFRESH_LIMIT_UNWRITABLE ${message}` },
+      "OPS_REFRESH_LIMIT_UNAVAILABLE",
+      { message: `OPS_REFRESH_LIMIT_UNAVAILABLE ${verdict.detail}` },
       { level: "error" },
     );
     return textResponse(
-      `the refresh rate limit could not be written (${message}), so no pass was run. Try again shortly.`,
+      `the refresh rate limit could not be read (${verdict.detail}), so no pass was run. Try again shortly.`,
       503,
     );
   }
@@ -274,7 +256,7 @@ export const handleOpsRefresh = behindGate(async (request, env, now, user, deps:
       auditStatement(env.DB, actor, "portal-ops-refresh", null, null, {
         ran: report.ran,
         note: report.note,
-        posted: report.posted,
+        recorded: report.recorded,
         cleared: report.cleared,
         source_address: sourceAddress(request),
       }),

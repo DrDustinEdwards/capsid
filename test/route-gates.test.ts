@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { adminAgentForEmail } from "../src/agents.ts";
 import { PORTAL_CALLBACK_PATH, PORTAL_PATH, PORTAL_PREFIX } from "../src/portal-auth.ts";
 import { OPS_FEED_PATH, OPS_REFRESH_PATH } from "../src/ops-feed.ts";
 import {
@@ -14,36 +13,26 @@ import {
   PORTAL_PREVIEW_PATH,
   PORTAL_SIGN_OUT_PATH,
 } from "../src/portal-actions.ts";
-import { PORTAL_CLAIMS_PATH } from "../src/portal-claims.ts";
-import { PORTAL_STALE_PATH } from "../src/portal-stale.ts";
-import { PORTAL_DIGEST_PATH, PORTAL_PLAN_PATH } from "../src/portal-overnight.ts";
-import { PORTAL_MERGE_UNITS_PATH } from "../src/portal-merge-units.ts";
 import { PORTAL_BUILD_LOG_PATH, PORTAL_WORKERS_BUILDS_PATH } from "../src/portal-builds.ts";
 import { PORTAL_SITE_SEARCH_PATH, PORTAL_SITE_TRAFFIC_PATH } from "../src/portal-site.ts";
-import { PORTAL_MAINTENANCE_PATH } from "../src/portal-maintenance.ts";
-import { PORTAL_CONVERGENCE_PATH } from "../src/portal-convergence.ts";
-import { PORTAL_BACKUPS_PATH } from "../src/portal-backups.ts";
+import { PORTAL_MAINTENANCE_PATH } from "../src/maintenance.ts";
+import { PORTAL_CONVERGENCE_PATH } from "../src/site-convergence.ts";
+import { PORTAL_BACKUPS_PATH } from "../src/site-backup.ts";
 import {
   PORTAL_COMPLETENESS_PATH,
   PORTAL_NOT_FOUND_PATH,
-  PORTAL_PACKAGE_HISTORY_PATH,
   PORTAL_RESOURCES_PATH,
   PORTAL_SHARED_CODE_PATH,
 } from "../src/portal-packages.ts";
 import { PORTAL_PUSH_PATH } from "../src/push-portal.ts";
 import { PORTAL_LIBRARY_PATH } from "../src/portal-library.ts";
-import { PORTAL_TRENDS_PATH } from "../src/portal-trends.ts";
+import { PORTAL_TRENDS_PATH } from "../src/trends.ts";
+import { PORTAL_BOARD_PATH, PORTAL_PRS_PATH } from "../src/portal-board.ts";
+import { PORTAL_FIGURES_PATH } from "../src/portal-figures.ts";
 import { REPORT_PATH } from "../src/security-headers.ts";
 import { VERIFY_LIVE_CLIENT_PATH } from "../src/oauth-client-docs.ts";
 import { BACKUP_CREDENTIAL_PATH } from "../src/signed-requests.ts";
 import { OFFACCOUNT_REPORT_PATH } from "../src/offaccount.ts";
-import {
-  BENCH_DRAW_PATH,
-  BENCH_REPRO_PATH,
-  BENCH_SCORE_PATH,
-  BENCH_START_PATH,
-  BENCH_TASKS_PATH,
-} from "../src/bench.ts";
 import { REVIEW_RUN_PATH } from "../src/review.ts";
 import {
   PUBLIC_CODE_PATH,
@@ -52,11 +41,7 @@ import {
   PUBLIC_VERSIONS_PATH,
 } from "../src/public-data.ts";
 import { SIGNED_IN_REPORT_PATH } from "@dustinedwards/site-runtime/signed-in-crawl";
-import { requiredForAction } from "../src/scope.ts";
-import { ROUTE_GRANTS, UNGATED_ROUTES } from "../src/scope-routes.ts";
-import { fakeEnv, fakeKv } from "./fakes.ts";
-import { buildAdminServer, buildServer } from "../src/server.ts";
-import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { UNGATED_ROUTES } from "../src/scope-routes.ts";
 
 // A route that checks only the write grant lets a driver minted for one namespace act across all of them. Routes
 // run through the Worker in test-integration/; node cannot load src/routes.ts, so this checks every path is in a table.
@@ -68,11 +53,6 @@ const PATH_CONSTANTS: Record<string, string> = {
   VERIFY_LIVE_CLIENT_PATH,
   BACKUP_CREDENTIAL_PATH,
   OFFACCOUNT_REPORT_PATH,
-  BENCH_TASKS_PATH,
-  BENCH_DRAW_PATH,
-  BENCH_START_PATH,
-  BENCH_REPRO_PATH,
-  BENCH_SCORE_PATH,
   REVIEW_RUN_PATH,
   PORTAL_CALLBACK_PATH,
   OPS_FEED_PATH,
@@ -81,25 +61,22 @@ const PATH_CONSTANTS: Record<string, string> = {
   PORTAL_PERFORM_PATH,
   PORTAL_NAMESPACES_PATH,
   PORTAL_ACTIVITY_PATH,
-  PORTAL_CLAIMS_PATH,
-  PORTAL_STALE_PATH,
-  PORTAL_PLAN_PATH,
-  PORTAL_MERGE_UNITS_PATH,
   PORTAL_SITE_SEARCH_PATH,
   PORTAL_SITE_TRAFFIC_PATH,
   PORTAL_WORKERS_BUILDS_PATH,
   PORTAL_BUILD_LOG_PATH,
-  PORTAL_DIGEST_PATH,
   PORTAL_MAINTENANCE_PATH,
   PORTAL_CONVERGENCE_PATH,
   PORTAL_BACKUPS_PATH,
-  PORTAL_PACKAGE_HISTORY_PATH,
   PORTAL_SHARED_CODE_PATH,
   PORTAL_NOT_FOUND_PATH,
   PORTAL_RESOURCES_PATH,
   PORTAL_COMPLETENESS_PATH,
   PORTAL_LIBRARY_PATH,
   PORTAL_TRENDS_PATH,
+  PORTAL_BOARD_PATH,
+  PORTAL_PRS_PATH,
+  PORTAL_FIGURES_PATH,
   PORTAL_PUSH_PATH,
   PORTAL_SIGN_OUT_PATH,
   PORTAL_API_PREFIX,
@@ -132,12 +109,18 @@ function dispatches(): { path: string; handler: string }[] {
   // the tables as the prefix with a trailing `*` ("/portal/*").
   const prefix = /url\.pathname\.startsWith\(("[^"]+"|[A-Z_]+)\)[^\n]*?(?:\n\s*)?\breturn (\w+)\(/g;
   for (const m of body.matchAll(prefix)) found.push({ path: `${resolve(m[1])}*`, handler: m[2] });
+  // The Portal's route table: one `[`METHOD ${PATH}`]: handler` entry per route.
+  const entry = /\[`(?:GET|POST) \$\{([A-Z_]+)\}`\]: (\w+),/g;
+  const table = [...body.matchAll(entry)];
+  assert.ok(table.length > 0, "parsed no entry out of PORTAL_ROUTES");
+  for (const m of table) found.push({ path: resolve(m[1]), handler: m[2] });
   // A match written any other way (startsWith, a regex, a switch) would be missed by
   // the pattern above, so every mention of the pathname must be one the pattern read.
-  const mentions = body.match(/pathname/g)?.length ?? 0;
+  // The table's one lookup reads the pathname once for all its entries.
+  const mentions = (body.match(/pathname/g)?.length ?? 0) - 1;
   assert.equal(
     mentions,
-    found.length,
+    found.length - table.length,
     `defaultHandler reads url.pathname ${mentions} times and this test parsed ${found.length} dispatch lines`,
   );
   return found;
@@ -152,58 +135,6 @@ test("every route in defaultHandler is either gated through checkScope or listed
     "parsed no dispatch lines out of defaultHandler, so this guard is vacuous",
   );
 
-  for (const path of paths) {
-    const gated = Object.hasOwn(ROUTE_GRANTS, path);
-    const ungated = Object.hasOwn(UNGATED_ROUTES, path);
-    assert.ok(
-      gated || ungated,
-      `route ${path} is in neither ROUTE_GRANTS nor UNGATED_ROUTES in src/scope-routes.ts. Decide which.`,
-    );
-    assert.ok(!(gated && ungated), `route ${path} is in both ROUTE_GRANTS and UNGATED_ROUTES`);
-    if (ungated)
-      assert.ok(
-        UNGATED_ROUTES[path].trim().length > 20,
-        `route ${path} is listed as ungated with no real reason`,
-      );
-  }
-});
-
-async function servedActions(build: typeof buildServer, name: string): Promise<string[]> {
-  const server = build(fakeEnv({ APP_KV: fakeKv({}).kv }), adminAgentForEmail("admin@example.com"));
-  const client = new Client({ name: "route-gates", version: "1.0.0" });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  const { tools } = await client.listTools();
-  await client.close();
-  const served = tools.find((tool) => tool.name === name)?.inputSchema.properties?.action as
-    | { enum?: string[] }
-    | undefined;
-  return served?.enum ?? [];
-}
-
-test("capsid_read_status serves status and the versions model, as reads, and the admin's switches are admin", async () => {
-  // The actions come from the schemas the servers serve, so an action added to either
-  // tool without a decision here fails.
-  const driver = await servedActions(buildServer, "capsid_read_status");
-  assert.deepEqual(
-    driver,
-    ["status", "versions"],
-    "capsid_read_status's action list changed; decide its requirement here and in TOOL_ACTION_GRANTS",
-  );
-  assert.equal(requiredForAction("capsid_read_status", "status"), "read");
-  assert.equal(requiredForAction("capsid_read_status", "versions"), "read");
-
-  const admin = await servedActions(buildAdminServer, "capsid_admin_manage_switches");
-  assert.deepEqual(
-    [...admin].sort(),
-    ["breaker_reset", "overnight", "sign_policy"],
-    "capsid_admin_manage_switches's action list changed",
-  );
-  for (const action of admin)
-    assert.equal(
-      requiredForAction("capsid_admin_manage_switches", action),
-      "admin",
-      `capsid_admin_manage_switches.${action}`,
-    );
-  for (const action of admin) assert.ok(!driver.includes(action), `${action} is served to drivers`);
+  for (const path of paths)
+    assert.ok(UNGATED_ROUTES.has(path), `route ${path} is not in src/scope-routes.ts. Decide.`);
 });

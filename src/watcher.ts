@@ -1,15 +1,8 @@
 import type { Env } from "./env";
-import { runPass } from "./watcher-pass";
-import type { Agent } from "./agents";
-import { noFlags } from "./agents-schema";
 import { type HealthReport } from "./health";
-import { postJob } from "./jobs";
-import { OPEN_JOB_STATUSES } from "./jobs-schema";
-import { markJobFailed, readJob } from "./jobs-transition";
-import { CLEARED_SUMMARY, d1FindingMemory } from "./watcher-findings";
+import { d1FindingMemory, onSighting, type FindingMemory } from "./watcher-findings";
 import { type SiteMapDrift } from "./ops-sites";
-import { weekStatement } from "./ops-packages";
-import type { ExpirySnapshot, PackageSnapshot, SiteCloudflare } from "./ops-types/sites";
+import type { ExpirySnapshot, SiteCloudflare } from "./ops-types/sites";
 import { archiveRevokedAgents } from "./agents-archive";
 import {
   buildSnapshot,
@@ -25,57 +18,16 @@ import type { Finding } from "./watcher-detect";
 import { type WatcherCheck, WATCHER_CHECKS, owningCheck } from "./watcher-checks";
 import { MINUTE_MS } from "./time";
 
-// The watcher looks at the surface every half hour and, when something is wrong, posts a job. It
-// holds no blast-radius flag, cannot claim a job and cannot fix anything.
+// The watcher looks at the surface every half hour and records what is wrong in watcher_findings,
+// which the board shows. It holds no blast-radius flag and cannot fix anything.
 
 const WATCHER_NAME = "watcher";
 export const WATCHER_ACTOR = `agent:${WATCHER_NAME}`;
 
-const WATCHER_CADENCE_KEY = "watcher:cadence-minutes";
 export const WATCHER_LAST_KEY = "watcher:last";
 
-// KV-configurable. The tick runs every five minutes, so all but one invocation in six
-// returns after a single KV read.
-export const DEFAULT_CADENCE_MINUTES = 30;
-
-// The floor. Zero or a negative number would run every check on every tick, which
-// turns a bounded cost into an unbounded one, so an unusable value falls back rather
-// than being obeyed.
-const MIN_CADENCE_MINUTES = 5;
-
-// The watcher's identity inside the Worker, matching the minted `watcher` role in scripts/roles.ts
-// (every namespace, write, `capsid_work_jobs.post`, no flags), so the credential a person can mint
-// and the identity the tick uses are the same authority.
-export function watcherAgent(): Agent {
-  return {
-    id: WATCHER_ACTOR,
-    name: WATCHER_NAME,
-    kind: "cron",
-    actor: WATCHER_ACTOR,
-    scopes: {
-      namespaces: "*",
-      repos: [],
-      tools: ["capsid_work_jobs", "capsid_work_jobs.post"],
-      grants: ["write"],
-      flags: noFlags(),
-    },
-    admin: false,
-    row: null,
-  };
-}
-
-export async function cadenceMinutes(env: Env): Promise<number> {
-  try {
-    const raw = await env.APP_KV.get(WATCHER_CADENCE_KEY);
-    if (raw === null) return DEFAULT_CADENCE_MINUTES;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < MIN_CADENCE_MINUTES) return DEFAULT_CADENCE_MINUTES;
-    return Math.floor(parsed);
-  } catch {
-    // An unreadable store means the default.
-    return DEFAULT_CADENCE_MINUTES;
-  }
-}
+// The tick runs every five minutes, so all but one invocation in six returns after one KV read.
+export const WATCHER_CADENCE_MINUTES = 30;
 
 export type DueVerdict = { due: true; reason: string } | { due: false; reason: string };
 
@@ -104,53 +56,8 @@ export function passDue(lastIso: string | null, minutes: number, now: Date): Due
 export interface WatcherReport {
   ran: boolean;
   note: string;
-  posted: string[];
+  recorded: string[];
   cleared: string[];
-}
-
-// The fingerprints of every open watcher job, over every open status rather than queued alone. The
-// map decides what the pass skips posting, and a queued-only read would miss a claimed or blocked
-// copy and post a duplicate.
-export async function openWatcherFingerprints(env: Env): Promise<Map<string, string>> {
-  const placeholders = OPEN_JOB_STATUSES.map((_, i) => `?${i + 2}`).join(", ");
-  const { results } = await env.DB.prepare(
-    `SELECT id, title FROM jobs WHERE posted_by = ?1 AND status IN (${placeholders})`,
-  )
-    .bind(WATCHER_ACTOR, ...OPEN_JOB_STATUSES)
-    .all<{ id: string; title: string }>();
-  const open = new Map<string, string>();
-  for (const row of results ?? []) {
-    const match = /\[([^\]]+)\]\s*$/.exec(row.title);
-    if (match) open.set(match[1], row.id);
-  }
-  return open;
-}
-
-// A finding that is no longer found: the job is marked failed with "cleared", since nobody did the
-// work. Keyed on queued, so a job claimed between the read and the write is not closed underneath
-// its driver; RETURNING, not meta.changes.
-export async function clearFinding(
-  env: Env,
-  id: string,
-  now: Date,
-  summary: string = CLEARED_SUMMARY,
-): Promise<boolean> {
-  const job = await readJob(env.DB, id);
-  if (!job || job.status !== "queued" || job.posted_by !== WATCHER_ACTOR) return false;
-  // The mirror document closes in the same batch as the row (snapshot invariant, test/write-invariants.test.ts),
-  // and the batch is guarded on the status read above, so a job claimed in between is
-  // left alone.
-  const result = await markJobFailed(
-    env,
-    job,
-    "queued",
-    summary,
-    "job-cleared",
-    WATCHER_ACTOR,
-    {},
-    now,
-  );
-  return result.failed;
 }
 
 // What a pass saw, kept for the operations dashboard (src/ops-snapshot.ts). Null
@@ -164,9 +71,6 @@ export interface Observed {
   // Each site's Cloudflare state, keyed by namespace. Optional so a pass assembled
   // without it (a test's Gathered) still builds a snapshot.
   cloudflare?: Record<string, SiteCloudflare>;
-  // Each configured package as this pass read it; [] with none configured, absent when
-  // the configuration could not be read (the snapshot then keeps the last pass's).
-  packages?: PackageSnapshot[];
   // The TLS and domain expiry dates this pass read; a part that failed is null.
   expiry?: ExpirySnapshot;
 }
@@ -176,6 +80,60 @@ export interface Gathered {
   // The checks whose reads all succeeded this pass.
   ran: ReadonlySet<WatcherCheck>;
   observed: Observed;
+}
+
+// A keyed write that moved nothing lost a race with another pass (the tick and the Portal's Refresh);
+// the next pass reads the row again.
+function moved(ok: boolean, fingerprint: string, what: string): void {
+  if (!ok)
+    logEvent(
+      "WATCHER_FINDING_MOVED",
+      {
+        message: `WATCHER_FINDING_MOVED ${fingerprint}: the row changed between the read and the ${what}; left for the next pass`,
+      },
+      { level: "error" },
+    );
+}
+
+// Clears what is no longer found, then records what is seen: clearing first starts the quiet period
+// of a finding that flickers off before it is seen again. `held`: seen inside the quiet period.
+export async function runPass(
+  { findings: found, ran }: Pick<Gathered, "findings" | "ran">,
+  memory: FindingMemory,
+  now: Date,
+): Promise<{ recorded: string[]; cleared: string[]; held: string[] }> {
+  const seen = new Set(found.map((f) => f.fingerprint));
+  const rows = await memory.load([...seen]);
+
+  const cleared: string[] = [];
+  for (const row of rows.values()) {
+    if (row.state === "cleared" || seen.has(row.fingerprint)) continue;
+    const owner = owningCheck(row.fingerprint);
+    if (owner && !ran.has(owner)) continue;
+    const ok = await memory.clear(row, now);
+    moved(ok, row.fingerprint, "clear");
+    if (ok) cleared.push(row.fingerprint);
+  }
+
+  const recorded: string[] = [];
+  const held: string[] = [];
+  for (const f of found) {
+    const row = rows.get(f.fingerprint);
+    const verdict = onSighting(row ?? null, now);
+    if (row && verdict.do === "quiet") {
+      held.push(f.fingerprint);
+      moved(await memory.sight(row, f, now), f.fingerprint, `sighting (${verdict.why})`);
+      continue;
+    }
+    recorded.push(f.fingerprint);
+    const ok = !row
+      ? await memory.insert(f, now)
+      : row.state === "open"
+        ? await memory.sight(row, f, now)
+        : await memory.open(row, f, now);
+    moved(ok, f.fingerprint, "record");
+  }
+  return { recorded, cleared, held };
 }
 
 /** The snapshot's check list: every check, as clear, finding, or could not run. */
@@ -200,39 +158,15 @@ export async function watcherTick(
   gather: () => Promise<Gathered>,
   opts: { force?: boolean } = {},
 ): Promise<WatcherReport> {
-  const minutes = await cadenceMinutes(env);
   const last = await env.APP_KV.get(WATCHER_LAST_KEY).catch(() => null);
   const due: DueVerdict = opts.force
     ? { due: true, reason: "an on-demand pass." }
-    : passDue(last, minutes, now);
-  if (!due.due) return { ran: false, note: due.reason, posted: [], cleared: [] };
+    : passDue(last, WATCHER_CADENCE_MINUTES, now);
+  if (!due.due) return { ran: false, note: due.reason, recorded: [], cleared: [] };
 
-  const agent = watcherAgent();
   const started = Date.now();
   const gathered = await gather();
-  const { posted, cleared, held, routed } = await runPass(
-    {
-      findings: async () => gathered,
-      open: () => openWatcherFingerprints(env),
-      clear: (id, summary) => clearFinding(env, id, now, summary),
-      post: async (f) => {
-        const result = await postJob(env, agent, now, {
-          namespace: f.namespace,
-          title: f.title,
-          body: f.body,
-          priority: 9,
-          // A finding is not a gate. The work it leads to may hit one and block then;
-          // marking it here would demand a human confirmation before anyone read it.
-          gate_required: false,
-        });
-        return result.ok && result.job
-          ? { ok: true as const, jobId: result.job.id }
-          : { ok: false as const, refusal: result.refusal };
-      },
-      memory: d1FindingMemory(env),
-    },
-    now,
-  );
+  const { recorded, cleared, held } = await runPass(gathered, d1FindingMemory(env), now);
 
   // The pass, kept for the dashboard. Before the stamp: a snapshot that fails to write
   // throws, the stamp is not written, and the next tick runs the pass again.
@@ -242,7 +176,7 @@ export async function watcherTick(
     buildSnapshot(await readSnapshot(env), {
       now,
       pass_ms: Date.now() - started,
-      cadence_min: minutes,
+      cadence_min: WATCHER_CADENCE_MINUTES,
       checks: checkStates(gathered),
       health: o.health,
       offaccount: o.offaccount,
@@ -250,29 +184,9 @@ export async function watcherTick(
       site_map: o.siteMap,
       probes: o.probes,
       cloudflare: o.cloudflare,
-      packages: o.packages,
       expiry: o.expiry,
     }),
   );
-  // The week's GitHub numbers, once per package per ISO week (ops_package_weeks). A
-  // failed write loses one week's row, not the pass: it is logged, and the next pass
-  // that week writes it.
-  const weekly = (o.packages ?? [])
-    .map((p) => weekStatement(env.DB, p, now))
-    .filter((st): st is D1PreparedStatement => st !== null);
-  if (weekly.length > 0) {
-    try {
-      await env.DB.batch(weekly);
-    } catch (err) {
-      logEvent(
-        "WATCHER_PACKAGE_WEEKS_FAILED",
-        {
-          message: `WATCHER_PACKAGE_WEEKS_FAILED: ${errorMessage(err)}`,
-        },
-        { level: "error" },
-      );
-    }
-  }
 
   // Revoked agents out of the live table, history kept (src/agents-archive.ts). A failed
   // move is logged and retried next pass; it never stops the pass.
@@ -298,8 +212,8 @@ export async function watcherTick(
   await env.APP_KV.put(WATCHER_LAST_KEY, now.toISOString());
   return {
     ran: true,
-    note: `${due.reason} posted ${posted.length}, cleared ${cleared.length}, held ${held.length}, routed ${routed.length} to the digest or attention list.`,
-    posted,
+    note: `${due.reason} recorded ${recorded.length}, cleared ${cleared.length}, held ${held.length}.`,
+    recorded,
     cleared,
   };
 }
