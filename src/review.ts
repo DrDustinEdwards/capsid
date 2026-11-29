@@ -63,8 +63,8 @@ const MAX_CONTEXT_CHARS = 20_000;
 // as an error and asked again next push.
 const MODEL_TIMEOUT_MS = 6 * 60_000;
 // Thinking and the answer together. The answer (a verdict, five findings at most) is about a
-// thousand tokens; on DeepSeek a 16,000 allowance let a quarter of reviews reason until it ran
-// out with no answer, so a run that cannot answer now stops early and cheaply.
+// thousand tokens; a 16,000 allowance once let a quarter of reviews reason until it ran out
+// with no answer, so a run that cannot answer now stops early and cheaply.
 const MAX_OUTPUT_TOKENS = 8_000;
 
 export type ReviewResult =
