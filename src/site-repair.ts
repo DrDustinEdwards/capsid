@@ -13,7 +13,7 @@ import { rateLimiter } from "./http";
 
 export const REPAIR_AUDIT_ACTION = "site-repair";
 const PERSON_RULES = [{ limit: 1, windowSeconds: 2 * 60 }];
-export const AUTO_PER_DAY = 4;
+const AUTO_PER_DAY = 4;
 const WATCHER_RULES = [
   { limit: 1, windowSeconds: 30 * 60 },
   { limit: AUTO_PER_DAY, windowSeconds: 86_400 },
