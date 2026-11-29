@@ -8,7 +8,7 @@ import {
   skippable,
   REVIEW_OWNER_ID,
 } from "../src/review.ts";
-import { parseVerdict, toolArguments } from "../src/review-answer.ts";
+import { parseVerdict } from "../src/review-answer.ts";
 
 test("reviewCaller admits devkit's review.yml or pr.yml on a pull request in Dustin's repository and nothing else", () => {
   const claims = {
@@ -51,7 +51,7 @@ test("reviewCaller admits devkit's review.yml or pr.yml on a pull request in Dus
   );
 });
 
-test("toolArguments and parseVerdict keep a known verdict and only findings on changed files", () => {
+test("parseVerdict keeps a known verdict and only findings on changed files", () => {
   const changed = new Set(["src/a.ts"]);
   const args = {
     verdict: "changes",
@@ -67,25 +67,9 @@ test("toolArguments and parseVerdict keep a known verdict and only findings on c
     summary: "One bug.",
     findings: [{ kind: "bug", file: "src/a.ts", line: 12, note: "Off by one." }],
   };
-  assert.deepEqual(
-    parseVerdict(
-      toolArguments({ tool_calls: [{ name: "report_review", arguments: args }] }),
-      changed,
-    ),
-    expected,
-  );
-  const openAi = {
-    choices: [
-      {
-        message: {
-          tool_calls: [{ function: { name: "report_review", arguments: JSON.stringify(args) } }],
-        },
-      },
-    ],
-  };
-  assert.deepEqual(parseVerdict(toolArguments(openAi), changed), expected);
+  assert.deepEqual(parseVerdict(args, changed), expected);
   assert.equal(parseVerdict({ verdict: "MAYBE", findings: [] }, changed), null);
-  assert.equal(parseVerdict(toolArguments({ response: "I could not decide." }), changed), null);
+  assert.equal(parseVerdict(null, changed), null);
 });
 
 test("reviewScope skips documents, tests and lockfiles alone and reviews any code", () => {

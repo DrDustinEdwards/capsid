@@ -20,78 +20,34 @@ export interface Finding {
   note: string;
 }
 
-// The answer as structured output: one call of this tool, its arguments read whole. DeepSeek
-// V4.1 Flash supports function calling on Workers AI; JSON mode does not list it yet.
-export const REPORT_TOOL = {
-  type: "function",
-  function: {
-    name: "report_review",
-    description: "Report the review of this pull request.",
-    parameters: {
-      type: "object",
-      properties: {
-        verdict: { type: "string", enum: [...VERDICTS] },
-        summary: { type: "string", description: "One or two plain sentences." },
-        findings: {
-          type: "array",
-          maxItems: MAX_FINDINGS,
-          items: {
-            type: "object",
-            properties: {
-              kind: { type: "string", enum: [...FINDING_KINDS] },
-              file: { type: "string", description: "A path from the diff." },
-              line: {
-                type: ["integer", "null"],
-                description: "The line in the new file, or null.",
-              },
-              note: {
-                type: "string",
-                description: "What is wrong and why, in one or two sentences.",
-              },
-            },
-            required: ["kind", "file", "line", "note"],
+// The answer as a structured output (site-runtime ./anthropic structured), parsed whole. Anthropic's
+// schemas take no array length, so parseVerdict keeps the first MAX_FINDINGS.
+export const REPORT_SCHEMA = {
+  type: "object",
+  properties: {
+    verdict: { type: "string", enum: [...VERDICTS] },
+    summary: { type: "string", description: "One or two plain sentences." },
+    findings: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: [...FINDING_KINDS] },
+          file: { type: "string", description: "A path from the diff." },
+          line: {
+            anyOf: [{ type: "integer" }, { type: "null" }],
+            description: "The line in the new file, or null.",
           },
+          note: { type: "string", description: "What is wrong and why, in one or two sentences." },
         },
+        required: ["kind", "file", "line", "note"],
+        additionalProperties: false,
       },
-      required: ["verdict", "summary", "findings"],
     },
   },
-} as const;
-
-// The arguments of the model's report_review call, in either answer shape Workers AI gives (its own
-// `tool_calls`, or the OpenAI `choices`), parsed whole. Null when there is none.
-export function toolArguments(answer: unknown): unknown {
-  const a = answer as {
-    tool_calls?: Array<{
-      name?: string;
-      arguments?: unknown;
-      function?: { name?: string; arguments?: unknown };
-    }>;
-    choices?: Array<{
-      message?: { tool_calls?: Array<{ function?: { name?: string; arguments?: unknown } }> };
-    }>;
-  } | null;
-  const calls = [...(a?.tool_calls ?? []), ...(a?.choices?.[0]?.message?.tool_calls ?? [])];
-  const call = calls.find(
-    (c) => ((c as { name?: string }).name ?? c.function?.name) === "report_review",
-  );
-  const args =
-    (call as { arguments?: unknown } | undefined)?.arguments ?? call?.function?.arguments;
-  if (typeof args !== "string") return args ?? null;
-  try {
-    return JSON.parse(args);
-  } catch {
-    return null;
-  }
-}
-
-/** Whether the model stopped at max_tokens, which leaves no tool call to read. */
-export function ranOut(answer: unknown): boolean {
-  return (
-    (answer as { choices?: Array<{ finish_reason?: string }> } | null)?.choices?.[0]
-      ?.finish_reason === "length"
-  );
-}
+  required: ["verdict", "summary", "findings"],
+  additionalProperties: false,
+};
 
 // The model's answer, held to the shape the check shows: a known verdict, at most five findings of
 // a known kind on a file the pull request changed. Anything else is null.
