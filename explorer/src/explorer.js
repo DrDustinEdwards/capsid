@@ -9,11 +9,10 @@ import { enhance as enhanceMeters } from "capsomer/behavior/meter";
 import { trustedHtml } from "capsomer/behavior/trusted-html";
 import { startPage } from "@dustinedwards/site-runtime/page-client";
 import { reachSentence, reaches } from "./rules.mjs";
+import { reducedMotion } from "capsomer/behavior/hooks";
 
 // First, before anything renders: the Trusted Types default policy and INP reporting (site-runtime ./page-client).
 startPage();
-
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
 enhanceHeader(document, {
   suggest: async (query) =>
@@ -240,7 +239,7 @@ for (const box of document.querySelectorAll("[data-session]")) {
     let total = 0;
     said.textContent = "Reading the project's notes\u2026";
     for (const li of shown) {
-      await new Promise((r) => setTimeout(r, reduced.matches ? 0 : 220));
+      await new Promise((r) => setTimeout(r, reducedMotion() ? 0 : 220));
       if (mine0 !== run) return;
       li.hidden = false;
       total += kb(li);
@@ -427,7 +426,7 @@ if (field) {
   field.focus();
 }
 
-if (!reduced.matches && "IntersectionObserver" in window) {
+if (!reducedMotion() && "IntersectionObserver" in window) {
   const parts = document.querySelectorAll("main.wide > section:not(.board) > *");
   const seen = new IntersectionObserver(
     (entries) => {
