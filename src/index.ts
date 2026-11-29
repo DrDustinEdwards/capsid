@@ -3,7 +3,7 @@ import { adminEmails } from "@dustinedwards/site-runtime/access";
 import { adminGrantEmail } from "./auth";
 import { adminAgentForEmail } from "./agents";
 import { readLastStepUp } from "./scope";
-import { CAPSID_JOBS, runCapsidJob, runQueuedCapsidJobs } from "./site-jobs";
+import { CAPSID_JOBS, runCapsidJob } from "./site-jobs";
 import { defaultHandler } from "./routes";
 import { withSecurityHeaders } from "./security-headers";
 import type { Env, Props } from "./env";
@@ -15,13 +15,12 @@ import {
   registrationLimited,
   registrationRefusal,
 } from "@dustinedwards/site-runtime/mcp-login";
-import { runTick } from "./tick";
-import { runTask, type TaskResult } from "./task-runs";
+import { runTickCron, tickMissed } from "./tick";
 import { isPortalHost, portalHostRequest } from "./portal-host";
 import { handlePortalDemo, isDemoRequest } from "./portal-demo";
 import { portalAsset } from "./portal-app";
 import { hostRefusal, MCP_HOST, MCP_URL } from "./mcp-host";
-import { errorMessage, logEvent, withRequestLog } from "@dustinedwards/site-runtime/log";
+import { logEvent, withRequestLog } from "@dustinedwards/site-runtime/log";
 import { withSiteSentry } from "@dustinedwards/site-runtime/sentry";
 import { maintenanceOn, maintenanceResponse } from "@dustinedwards/site-runtime/maintenance";
 import { countNotFound } from "@dustinedwards/site-runtime/not-found";
@@ -33,12 +32,23 @@ const SECURITY_TXT_PATH = "/.well-known/security.txt";
 const SECURITY_TXT_EXPIRES = "2027-10-25T00:00:00Z";
 
 export { RateLimiter } from "@dustinedwards/site-runtime/rate-limit/durable-object";
+export { CronLock } from "@dustinedwards/site-runtime/cron-lock/durable-object";
+import { CronTicker as SharedCronTicker } from "@dustinedwards/site-runtime/cron-lock/durable-object";
+import { ensureTickerArmed, TICKER_NAME } from "@dustinedwards/site-runtime/cron-lock";
 import { ToolCallLog as SharedToolCallLog } from "@dustinedwards/site-runtime/audit-log";
 import { withAuditKey } from "./audit-key";
 
 export class ToolCallLog extends SharedToolCallLog {
   constructor(state: DurableObjectState, env: Env) {
     super(state, withAuditKey(env));
+  }
+}
+
+// Cloudflare can stop firing TICK_CRON while it still lists it; then this alarm runs the tick every five minutes. The
+// signed-in crawl, which needs the request context, waits for the trigger.
+export class CronTicker extends SharedCronTicker<Env> {
+  async run(): Promise<void> {
+    if (await tickMissed(this.env, new Date())) await runTickCron(this.env);
   }
 }
 
@@ -240,6 +250,7 @@ export default withSiteSentry({
   // Each branch is its own task so a throwing tick cannot stop the backup; runTask rethrows so the
   // invocation shows as failed.
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(ensureTickerArmed(env.CRON_TICKER, TICKER_NAME));
     const cron = controller.cron;
     // A key with no branch (a trigger added in the dashboard, or renamed here and not there) would run
     // nothing silently, so it is logged as an error.
@@ -256,30 +267,9 @@ export default withSiteSentry({
       for (const job of CAPSID_JOBS) ctx.waitUntil(runCapsidJob(env, job, true));
     }
 
-    if (cron === TICK_CRON) {
-      ctx.waitUntil(
-        runQueuedCapsidJobs(env).catch((err: unknown) =>
-          logEvent(
-            "RUN_NOW_THREW",
-            { message: `RUN_NOW_THREW ${errorMessage(err)}` },
-            { level: "error" },
-          ),
-        ),
-      );
-      ctx.waitUntil(
-        runTask(
-          env,
-          "tick",
-          // The tick's signed-in crawl asks serve() for the Portal's pages in-process, past the
-          // request log and the 404 count, so a crawl is never recorded as a visit.
-          () => runTick(env, new Date(), (request) => serve(request, env, ctx)),
-          (): TaskResult => ({
-            outcome: "ok",
-            reason: "the tick's steps ran; each records its own run",
-          }),
-          { tag: "TICK_THREW", rethrow: true },
-        ),
-      );
-    }
+    if (cron === TICK_CRON)
+      // The tick's signed-in crawl asks serve() for the Portal's pages in-process, past the
+      // request log and the 404 count, so a crawl is never recorded as a visit.
+      ctx.waitUntil(runTickCron(env, (request) => serve(request, env, ctx)));
   },
 } satisfies ExportedHandler<Env>);

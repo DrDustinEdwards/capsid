@@ -67,6 +67,8 @@ Two Cron Triggers are declared, and their expressions are defined once in `src/i
 | `*/5 * * * *`  | The tick: site watcher, search indexing, phone alerts, the daily email digest, and the daily build of the public model and statistics. |
 | `0 9 * * *`    | Database backup to R2, followed by pruning of old document versions and audit rows.                                                    |
 
+Each job runs under its own CronLock lease, so a trigger, a run now and the fallback ticker never run one job twice at once. The `CronTicker` alarm runs the tick when Cloudflare stops firing its trigger.
+
 ## Components
 
 ### Knowledge base

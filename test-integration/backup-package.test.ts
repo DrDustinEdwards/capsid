@@ -18,8 +18,6 @@ describe("the nightly dump on a migrated D1", () => {
     ).run();
 
     const result = await runBackup(ENV);
-    expect(result.ran).toBe(true);
-    if (!result.ran) return;
     expect(result.prune_refused, "the live schema is not the one TABLES lists").toBeNull();
 
     const files = result.json_keys.map((k) => k.slice(result.json_prefix.length));
