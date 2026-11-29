@@ -1,9 +1,9 @@
+import { dayKey } from "@dustinedwards/site-runtime/time";
 import type { Env } from "./env";
 import type { FetchLike } from "./http";
 import { checkInspectUrl, pageOnSite, reportSite } from "./site-reports";
 import { dateWindow } from "./search-console";
 import { callSignal } from "./call-signal";
-import { utcDay } from "./time";
 
 // THE NAMESPACE PICKS THE SITE, as in src/search-console.ts: the verified Bing site matching the
 // namespace's ops_sites origin, and an inspected URL must be on it. What Bing returns is data.
@@ -57,7 +57,7 @@ const NOT_CONFIGURED =
 
 export function bingDay(value: unknown): string | null {
   const m = typeof value === "string" ? /\/Date\((-?\d+)(?:[+-]\d{4})?\)\//.exec(value) : null;
-  return m ? utcDay(new Date(Number(m[1]))) : null;
+  return m ? dayKey(new Date(Number(m[1])), "UTC") : null;
 }
 
 function bingTime(value: unknown): string | null {

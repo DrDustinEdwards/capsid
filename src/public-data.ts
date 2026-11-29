@@ -1,3 +1,4 @@
+import { dayKey } from "@dustinedwards/site-runtime/time";
 import type { Env } from "./env";
 import rawModel from "../system/model.json" with { type: "json" };
 import { listInstalledRepos, type InstalledRepo } from "./github/client";
@@ -6,7 +7,7 @@ import { rateLimiter } from "./http";
 import { parseSystemModel, toPublic, type SystemModel } from "./system-model";
 import { readStatsRows, summarize, type StatsRows } from "./public-stats";
 import { buildPublicCode, readCodeMap } from "./public-code";
-import { HOUR_MS, utcDay } from "./time";
+import { HOUR_MS } from "./time";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 // The public data build (design capsid/research/design-system-explorer.md, section 2;
@@ -70,7 +71,7 @@ export async function publicBuildTick(
   readers: PublicBuildReaders = LIVE,
   model: SystemModel = bundledModel(),
 ): Promise<PublicBuildReport> {
-  const today = utcDay(now);
+  const today = dayKey(now, "UTC");
   const last = await env.APP_KV.get(PUBLIC_BUILD_LAST_KEY);
   if (last && last.slice(0, 10) === today) {
     const codeLast = await env.APP_KV.get(PUBLIC_CODE_LAST_KEY);

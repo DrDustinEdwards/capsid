@@ -1,9 +1,10 @@
+import { dayKey } from "@dustinedwards/site-runtime/time";
 import type { Env } from "./env";
 import { healthReport } from "./health";
 import { probeSite } from "./ops-snapshot";
 import { readSiteConfig, sitesFrom } from "./ops-sites";
 import type { SiteProbe } from "./ops-types/sites";
-import { DAY_MS, utcDay } from "./time";
+import { DAY_MS } from "./time";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 
 // The five-minute pulse: it tells Dustin when a site goes down (the watcher's half-hourly probe
@@ -76,7 +77,7 @@ function degradedChecks(reason: string): string[] {
 // src/push.ts turns these into once per outage and once a day.
 export function pulseAlerts(state: PulseState, now: Date): SiteAlert[] {
   const out: SiteAlert[] = [];
-  const day = utcDay(now);
+  const day = dayKey(now, "UTC");
   for (const [namespace, s] of Object.entries(state)) {
     if (s.down_since) {
       out.push({
@@ -143,7 +144,7 @@ export async function sitePulseTick(
   const next: PulseState = {};
   const changed: string[] = [];
   const counts: D1PreparedStatement[] = [];
-  const day = utcDay(now);
+  const day = dayKey(now, "UTC");
   for (const site of sites) {
     const probe = await probeSite(site, fetchImpl, now, self);
     counts.push(uptimeCount(env.DB, site.namespace, day, probe.state !== "down"));

@@ -1,3 +1,4 @@
+import { dayKey } from "@dustinedwards/site-runtime/time";
 import type { Env } from "./env";
 import { listInstalledRepos, type InstalledRepo } from "./github/client";
 import type { OpsMaintenanceItem } from "./ops-types/views";
@@ -23,7 +24,7 @@ import {
 } from "./system-versions";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
-import { utcDay } from "./time";
+
 // THE NIGHTLY SYSTEM FACTS BUILD.
 
 const AFTER_UTC_HOUR = 6;
@@ -48,7 +49,7 @@ export async function systemFactsTick(
   readers: FactsReaders = LIVE,
   model: SystemModel = bundledModel(),
 ): Promise<{ ran: false; note: string } | { ran: true; note: string; failed: boolean }> {
-  const today = utcDay(now);
+  const today = dayKey(now, "UTC");
   if (now.getUTCHours() < AFTER_UTC_HOUR)
     return { ran: false, note: `before ${AFTER_UTC_HOUR}:00 UTC` };
   const last = await env.APP_KV.get(FACTS_LAST_KEY);
