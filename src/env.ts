@@ -23,6 +23,8 @@ export interface Env extends Omit<
   ACCESS_DRIFT_AUD?: string;
   CF_OPS_TOKEN?: string;
   AI_GATEWAY_ID?: string;
+  // The PR reviewer's key (src/review.ts), from the Anthropic Console workspace that caps its spend.
+  ANTHROPIC_API_KEY?: string;
   CF_ACCOUNT_ID?: string;
   // The Portal's site_key_rotate control (src/site-key.ts): a token with Workers Scripts Edit, to
   // set a site's key as a secret on its Worker and on Carrel. Apart from CF_OPS_TOKEN because it

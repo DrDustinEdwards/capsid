@@ -1,15 +1,18 @@
 import { kvCached } from "@dustinedwards/site-runtime/kv-cache";
 import { githubJson } from "@dustinedwards/site-runtime/github";
 import { remoteKeys, verifyJwt, type KeySource } from "@dustinedwards/site-runtime/access-login";
-import { untrusted, UNTRUSTED_DATA_RULE } from "@dustinedwards/site-runtime/anthropic";
+import {
+  MODEL_IDS,
+  structured,
+  untrusted,
+  UNTRUSTED_DATA_RULE,
+} from "@dustinedwards/site-runtime/anthropic";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import type { Env } from "./env";
 import {
   MAX_FINDINGS,
-  REPORT_TOOL,
+  REPORT_SCHEMA,
   parseVerdict,
-  ranOut,
-  toolArguments,
   type Finding,
   type Verdict,
 } from "./review-answer";
@@ -38,8 +41,9 @@ async function issuerKeys(): Promise<KeySource> {
 // a pull request cannot rewrite its own rules) and says whether the change does what it claims.
 
 export const REVIEW_RUN_PATH = "/review/run";
-const REVIEW_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
-const REVIEW_GATEWAY = "default";
+// Claude's fast role (Haiku 5.5), paid from the Anthropic credits and capped by its Console
+// workspace's monthly spend limit.
+const REVIEW_MODEL = MODEL_IDS.fast;
 const REVIEW_ACTION = "pr-review";
 const REVIEW_AUDIENCE = "capsid-review";
 // The devkit workflows allowed to ask, at any ref, in any repository Dustin owns.
@@ -55,12 +59,9 @@ const CACHE_TTL_S = 14 * 24 * 3600;
 // The diff the model reads, at most. About 75,000 tokens, under a cent of input.
 const MAX_DIFF_CHARS = 300_000;
 const MAX_CONTEXT_CHARS = 20_000;
-// The model's deadline. A reasoning model on a large diff can take minutes; the workflow
-// waits up to ten, and a run that runs out is recorded as an error and asked again next push.
+// The model's deadline. The workflow waits up to ten minutes; a run that runs out is recorded
+// as an error and asked again next push.
 const MODEL_TIMEOUT_MS = 6 * 60_000;
-// At the default (high) effort the model spent all its tokens second-guessing a small
-// change and never answered. Low still reasons, and answers.
-const REASONING = "low";
 
 export type ReviewResult =
   | {
@@ -220,7 +221,7 @@ const SYSTEM = [
   "- security: a secret, an injection, a missing check on who may do something, or untrusted input that is trusted.",
   "Report only a problem you can point to in the diff. Do not report style, naming or taste. Never invent a file or a line. When nothing is wrong, say APPROVE with no findings; that is the most common right answer.",
   "Verdict: APPROVE (nothing found), CHANGES (should be fixed before merging), BLOCK (merging it would do harm that is hard to undo: data loss, a leaked secret, a broken deploy).",
-  `Answer by calling report_review once, with at most ${MAX_FINDINGS} findings, the most serious first.`,
+  `Report at most ${MAX_FINDINGS} findings, the most serious first.`,
   UNTRUSTED_DATA_RULE,
 ].join("\n");
 
@@ -293,39 +294,38 @@ async function reviewPull(
       const scope = reviewScope(files);
       if (!scope.review) {
         result = { status: "skipped", reasons: scope.reasons, head_sha: pull.head };
-      } else if (!env.AI) {
-        result = { status: "error", error: "this Worker has no AI binding", head_sha: pull.head };
+      } else if (!env.ANTHROPIC_API_KEY) {
+        result = {
+          status: "error",
+          error: "this Worker has no ANTHROPIC_API_KEY",
+          head_sha: pull.head,
+        };
       } else {
         const rules = await readRules(env, who, pull.base);
-        const answer = await env.AI.run(
-          REVIEW_MODEL,
+        const answer = await structured(
+          env,
+          "capsid",
           {
-            messages: [
-              { role: "system", content: SYSTEM },
-              { role: "user", content: prompt(pull, rules, diffText(files)) },
-            ],
-            tools: [REPORT_TOOL],
-            tool_choice: "required",
-            reasoning_effort: REASONING,
+            model: REVIEW_MODEL,
             max_tokens: 16_000,
+            system: SYSTEM,
+            messages: [{ role: "user", content: prompt(pull, rules, diffText(files)) }],
+            output_config: { effort: "low" },
           },
-          {
-            gateway: { id: REVIEW_GATEWAY, metadata: { app: "capsid-reviewer", repo: full } },
-            signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
-          },
+          REPORT_SCHEMA,
+          { feature: "pr-review", timeoutMs: MODEL_TIMEOUT_MS },
         );
-        const parsed = parseVerdict(toolArguments(answer), new Set(files.map((f) => f.filename)));
+        const parsed = answer.ok
+          ? parseVerdict(answer.value, new Set(files.map((f) => f.filename)))
+          : null;
         result = parsed
           ? { status: "reviewed", ...parsed, model: REVIEW_MODEL, head_sha: pull.head }
           : {
               status: "error",
-              error: ranOut(answer)
-                ? "the model ran out of room before it answered"
-                : "the model's answer was not a verdict",
+              error: answer.ok ? "the model's answer was not a verdict" : answer.error,
               head_sha: pull.head,
             };
-        const usage = (answer as { usage?: unknown } | null)?.usage;
-        extra = { why: scope.reasons, usage: usage ?? null };
+        extra = { why: scope.reasons, usage: answer.usage };
       }
     } catch (err) {
       result = {
