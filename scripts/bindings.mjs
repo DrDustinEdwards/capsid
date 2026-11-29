@@ -18,7 +18,7 @@ export const ACCESS_SAAS = {
   clientId: "b7122cf1f57ab7e092476f63dfc895bb98101499c8b9799d6ed9f4a43202111b",
 };
 
-// Two KV namespaces, each pinned and asserted independently. APP_KV holds the Worker's own state (gh caches, backup lease);
+// Two KV namespaces, each pinned and asserted independently. APP_KV holds the Worker's own state (gh caches, run-now asks);
 // OAUTH_KV holds the provider's keys, capsid:oauth-state and registrationLimited's counters.
 // Resolved elsewhere by exact title, refusing ambiguity: the account also has an unrelated "OAUTH_KV" (dustinedwards-mcp).
 export const APP_KV = { name: "capsid-app-kv-v2", id: "21465e558b464cbf893753d2b2cb7829" };

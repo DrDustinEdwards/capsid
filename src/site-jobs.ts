@@ -1,10 +1,11 @@
 import type { Env } from "./env";
 import type { FetchLike } from "./http";
 import { exportAuditLog } from "@dustinedwards/site-runtime/audit-log";
-import { describeRuns, runsSucceeded } from "@dustinedwards/site-runtime/cron";
+import { CRON_SKIPPED, describeRuns, runsSucceeded } from "@dustinedwards/site-runtime/cron";
+import { withLease } from "@dustinedwards/site-runtime/cron-lock";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { withAuditKey } from "./audit-key";
-import { backupLeaseHeld, backupTaskResult, runBackup } from "./backup";
+import { backupTaskResult, runBackup } from "./backup";
 import { readSiteRow } from "./ops-sites";
 import type { SiteOperator } from "./ops-types/sites";
 import { callOperator, tokenSet } from "./site-operator";
@@ -12,6 +13,7 @@ import { takeLimit } from "./site-repair";
 import { auditStatement } from "./store-guards";
 import { supersedePass } from "./supersede";
 import { runTask, taskRunStatements, type TaskId, type TaskResult } from "./task-runs";
+import { MINUTE_MS } from "./time";
 
 // RUN A SCHEDULED JOB NOW, ON ANY SITE One control, run_job { namespace, name }, in place of a "run
 // now" copy of a job's work on each site.
@@ -72,20 +74,39 @@ export type CapsidJob = keyof typeof CAPSID_JOB_BODIES;
 export const CAPSID_JOBS = Object.keys(CAPSID_JOB_BODIES) as CapsidJob[];
 const isCapsidJob = (name: string): name is CapsidJob => Object.hasOwn(CAPSID_JOB_BODIES, name);
 
-// One of Capsid's own BACKUP_CRON jobs through runTask; only the nightly trigger rethrows a throw.
-export async function runCapsidJob(env: Env, name: CapsidJob, rethrow: boolean): Promise<Judged> {
+// Past the 15-minute cron wall, so a run cut off there still holds its lease.
+const JOB_LEASE_MS = 16 * MINUTE_MS;
+
+// One of Capsid's own BACKUP_CRON jobs through runTask, under its CronLock lease, so a trigger and a run now never run
+// it at once; `claim` runs once the lease is held. Only the nightly trigger rethrows a throw.
+export async function runCapsidJob(
+  env: Env,
+  name: CapsidJob,
+  rethrow: boolean,
+  claim: () => Promise<void> = async () => {},
+): Promise<Judged> {
   const job = CAPSID_JOB_BODIES[name];
   let judged: TaskResult = null;
+  let skipped = false;
   await runTask(
     env,
     job.task,
-    () => job.run(env) as Promise<unknown>,
+    () =>
+      withLease(env.CRON_LOCK, name, JOB_LEASE_MS, async () => {
+        await claim();
+        return job.run(env) as Promise<unknown>;
+      }),
     (value) => {
+      if (value === CRON_SKIPPED) {
+        skipped = true;
+        return null;
+      }
       judged = (job.judge as (v: unknown) => TaskResult)(value);
       return judged;
     },
     { tag: `${job.tag}${rethrow ? "_CRON" : "_NOW"}_THREW`, rethrow },
   );
+  if (skipped) return { ok: true, line: `capsid ${name}: skipped; another run holds its lease` };
   const result = judged as TaskResult;
   if (result)
     return {
@@ -111,14 +132,12 @@ async function queueCapsidJob(env: Env, name: CapsidJob, actor: string): Promise
   };
 }
 
-// Each ask runs once; a backup asked while the lease is held waits for a later tick.
+// Each ask runs once; one asked while its job's lease is held waits for a later tick.
 export async function runQueuedCapsidJobs(env: Env): Promise<void> {
   await Promise.all(
     CAPSID_JOBS.map(async (name) => {
       if ((await env.APP_KV.get(RUN_NOW_KEY(name))) === null) return;
-      if (name === "backup" && (await backupLeaseHeld(env))) return;
-      await env.APP_KV.delete(RUN_NOW_KEY(name));
-      await runCapsidJob(env, name, false);
+      await runCapsidJob(env, name, false, () => env.APP_KV.delete(RUN_NOW_KEY(name)));
     }),
   );
 }

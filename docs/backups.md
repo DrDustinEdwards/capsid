@@ -6,7 +6,7 @@ D1 Time Travel gives 30-day point-in-time recovery. Backups are for longer reten
 
 The 09:00 UTC cron exports the database to `MEDIA`:
 
-- `backups/json/<timestamp>/<table>.json.gz`: one gzipped JSON file per table, plus `_schema.json` (the CREATE statements) and `_kv.json`. The dump is [`@dustinedwards/d1-dump`](https://github.com/DrDustinEdwards/d1-dump)'s `runCheckedBackup`, the job every site runs, with Capsid's own checks beside it (`tables-mismatch`, the preflight, the lease).
+- `backups/json/<timestamp>/<table>.json.gz`: one gzipped JSON file per table, plus `_schema.json` (the CREATE statements) and `_kv.json`. The dump is [`@dustinedwards/d1-dump`](https://github.com/DrDustinEdwards/d1-dump)'s `runCheckedBackup`, the job every site runs, with Capsid's own checks beside it (`tables-mismatch`, the preflight), under the job's CronLock lease.
 - `backups/markdown/<namespace>/<path>`: a Markdown mirror of every document body, tracking current state.
 
 `TABLES` in `src/backup.ts` is the list of dumped tables; `test/backup.test.ts` checks it against `migrations/`. A run whose dumped tables differ from it is refused as `tables-mismatch`. The dump skips `documents_fts` and its shadow tables (FTS5 derives them from `documents`), `d1_migrations`, and `push_subscriptions`, whose rows hold each device's push keys: after a restore each device turns phone alerts on again.

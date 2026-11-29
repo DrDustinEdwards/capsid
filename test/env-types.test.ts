@@ -43,10 +43,12 @@ function generatedBindings(): Map<string, string> {
   for (const line of body.split("\n")) {
     const m = /^\s*(\w+): (.+?)(?: \/\*.*\*\/)?;$/.exec(line);
     if (!m) continue;
+    // A Durable Object binding is typed by its class: DurableObjectNamespace<import("./src/index").CronLock>.
+    const type = m[2].replace(/^DurableObjectNamespace<.*>$/, "DurableObjectNamespace");
     found.set(
       m[1],
-      [...Object.values(TYPES), "DurableObjectNamespace", "Ai", "SendEmail"].includes(m[2])
-        ? m[2]
+      [...Object.values(TYPES), "DurableObjectNamespace", "Ai", "SendEmail"].includes(type)
+        ? type
         : "var",
     );
   }

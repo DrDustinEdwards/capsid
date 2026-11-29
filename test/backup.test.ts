@@ -39,8 +39,6 @@ const MIRROR = {
 test("a healthy run prunes genuinely stale markdown and keeps the current mirror", async () => {
   const { env, r2 } = makeEnv({ documents: DOCS }, MIRROR);
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.equal(result.prune_refused, null);
   assert.equal(result.markdown_pruned, 1);
@@ -53,8 +51,6 @@ test("an empty documents read refuses the prune, loudly, deletes nothing and doe
   // The SELECT succeeds and returns no rows, so every mirror object looks stale.
   const { env, r2, kv } = makeEnv({ documents: [] }, MIRROR);
   const { result, errors: logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.equal(result.prune_refused, "documents-empty");
   assert.equal(result.preflight.documents, 0);
@@ -85,8 +81,6 @@ test("a failing FTS probe refuses the prune even when documents has rows", async
   const { env, r2, sql } = makeEnv({ documents: DOCS }, MIRROR);
   sql.exec("INSERT INTO documents_fts(documents_fts) VALUES('delete-all')");
   const { result, errors: logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.match(result.prune_refused ?? "", /^fts-probe-failed/);
   assert.deepEqual(r2.deleted, []);
@@ -98,8 +92,6 @@ test("a live table TABLES does not list refuses the run, keeps the dumps, and ma
   const { env, r2, kv, sql } = makeEnv({ documents: DOCS }, MIRROR);
   sql.exec("CREATE TABLE stray (id INTEGER PRIMARY KEY)");
   const { result, errors: logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.equal(result.prune_refused, "tables-mismatch: missing none; unlisted stray");
   assert.ok(
@@ -114,37 +106,6 @@ test("a live table TABLES does not list refuses the run, keeps the dumps, and ma
   assert.deepEqual(r2.deleted, []);
   assert.equal(await kv.kv.get("backup:last-ok"), null);
   assert.ok(logged.some((line) => line.includes("BACKUP_PREFLIGHT_REFUSED")));
-});
-
-test("a second concurrent runner exits named and touches nothing", async () => {
-  const { env, r2, kv, batches } = makeEnv({ documents: DOCS }, MIRROR, {
-    "backup:lease": "2026-08-17T09:00:00.000Z",
-  });
-  const { result, errors: logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, false);
-  if (result.ran) return;
-
-  assert.equal(result.skipped, "lease-held");
-  assert.deepEqual(r2.deleted, []);
-  assert.deepEqual(batches, [], "the skipped run still pruned D1");
-  assert.deepEqual(kv.puts, [], "the skipped run took the lease anyway");
-  // The first run's lease survives: a loser must not release a lease it never held.
-  assert.equal(kv.store.get("backup:lease"), "2026-08-17T09:00:00.000Z");
-  assert.ok(logged.some((line) => line.includes("BACKUP_LEASE_HELD")));
-});
-
-test("the lease is released even when the run throws", async () => {
-  const { env, kv } = makeEnv({ documents: DOCS }, MIRROR);
-  (env as unknown as { MEDIA: R2Bucket }).MEDIA = {
-    put: async () => {
-      throw new Error("r2 exploded");
-    },
-  } as unknown as R2Bucket;
-  await assert.rejects(() => runBackup(env, 0), /r2 exploded/);
-  // Both halves, or this passes by reading nothing: a run that never took a lease
-  // also leaves no lease behind.
-  assert.equal(kv.puts.length, 1, "the run never took a lease");
-  assert.equal(kv.store.has("backup:lease"), false, "the lease outlived the failed run");
 });
 
 test("versions_pruned, audit_pruned and deploys_pruned count only the rows past retention, by a COUNT", async () => {
@@ -175,8 +136,6 @@ test("versions_pruned, audit_pruned and deploys_pruned count only the rows past 
     })),
   );
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.equal(result.versions_pruned, 3);
   assert.equal(result.audit_pruned, 7);
@@ -209,8 +168,6 @@ test("no single R2 delete call exceeds R2's 1000-key ceiling", async () => {
   }
   const { env, r2 } = makeEnv({ documents: DOCS }, seed);
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const oversized = r2.deleted.filter((call) => call.length > R2_DELETE_CEILING);
   assert.deepEqual(
@@ -276,8 +233,6 @@ test("every table read whole is read at ONE instant, however many writes land be
   db.batch = async (statements: Stmt[]) => (write(), batch(statements));
 
   const result = await runBackup(fakeEnv({ DB: d1.db, MEDIA: r2.bucket, APP_KV: kv.kv }));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const lastGeneration = (table: string): number => {
     const dumped = dumpJson(r2, `${result.json_prefix}${table}.json.gz`) as {
@@ -326,8 +281,6 @@ test("audit_log is streamed in pages, every row once and in id order, in the sam
   const audit = Array.from({ length: 2500 }, (_, i) => auditRow(2500 - i));
   const { env, r2, batches } = makeEnv({ documents: DOCS, auditLog: audit }, MIRROR);
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const key = `${result.json_prefix}audit_log.json.gz`;
   assert.ok(
@@ -371,8 +324,6 @@ test("the streamed versions dump is byte-identical to the whole-object dump, acr
   );
   const { env, r2 } = makeEnv({ documents: DOCS, versions }, MIRROR);
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const key = `${result.json_prefix}document_versions.json.gz`;
   const exportedAt = dumpJson(r2, `${result.json_prefix}documents.json.gz`).exported_at;
@@ -407,8 +358,6 @@ test("a version written after the snapshot batch is not in the dump", async () =
   }) as typeof batch;
   const env = fakeEnv({ DB: d1.db, MEDIA: r2.bucket, APP_KV: kv.kv });
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const dumped = dumpJson(r2, `${result.json_prefix}document_versions.json.gz`);
   assert.deepEqual(
@@ -450,7 +399,7 @@ test("a put R2 refuses once is tried again, and the run still completes", async 
     return put(...args);
   }) as typeof put;
   const result = await runBackup(env, 0);
-  assert.equal(result.ran && result.prune_refused, null);
+  assert.equal(result.prune_refused, null);
   assert.equal(
     kv.puts.some((p) => p.key === BACKUP_LAST_OK_KEY),
     true,
@@ -466,8 +415,6 @@ test("the dump carries the KV pins, by allowlist and never by prefix sweep", asy
     "gh:token:DrDustinEdwards": "ghs-not-a-real-token",
   });
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.ok(r2.objects.has(`${result.json_prefix}_kv.json`), "the dump carries no KV pins");
   const dumped = dumpJson<{ keys: Record<string, string | null> }>(
@@ -494,8 +441,6 @@ test("an unreadable KV pin is recorded as unreadable, not as an unset null", asy
     return (get as (k: string, ...r: unknown[]) => Promise<unknown>)(key, ...rest);
   };
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   const dumped = dumpJson<{ keys: Record<string, unknown> }>(r2, `${result.json_prefix}_kv.json`);
   assert.deepEqual(dumped.keys["backup:last-ok"], { unreadable: "KV get timed out" });
@@ -539,8 +484,6 @@ test("dump retention is d1-dump's policy over the backups/json prefix, deleting 
     return realDelete(keys);
   };
   const result = await runBackup(env);
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
 
   assert.equal(result.json_backups_kept, 2);
   assert.equal(result.json_backups_pruned, 3);
@@ -551,50 +494,4 @@ test("dump retention is d1-dump's policy over the backups/json prefix, deleting 
   ]);
   for (const table of TABLES) assert.ok(r2.objects.has(`backups/json/${yesterday}/${table}.json`));
   assert.ok(await kv.kv.get(BACKUP_LAST_OK_KEY), "a locked run must not stop the success stamp");
-});
-
-test("a run whose lease was taken over prunes nothing and does not release the new holder's lease", async () => {
-  // The first run outlived its TTL and a second run took the key. The first run's
-  // finally must leave the second run's lease in place.
-  const r2 = fakeR2(MIRROR);
-  const kv = fakeKv({});
-  const d1 = fakeD1({ documents: DOCS });
-  const batch = d1.db.batch.bind(d1.db);
-  let first = true;
-  (d1.db as unknown as { batch: typeof batch }).batch = (async (
-    statements: Parameters<typeof batch>[0],
-  ) => {
-    if (first) {
-      first = false;
-      kv.store.set("backup:lease", "2026-09-25T10:00:00.000Z another-run");
-    }
-    return batch(statements);
-  }) as typeof batch;
-  const env = fakeEnv({ DB: d1.db, MEDIA: r2.bucket, APP_KV: kv.kv });
-  const { result, errors: logged } = await captureErrors(() => runBackup(env));
-  assert.equal(result.ran, true);
-  if (!result.ran) return;
-  // The lease is get-then-put (no CAS): the run whose lease was overwritten re-reads it
-  // after the export and deletes nothing.
-  assert.match(result.prune_refused ?? "", /^lease-lost/);
-  assert.deepEqual(r2.deleted, [], "a run without the lease deleted objects");
-  assert.equal(r2.objects.has(`${result.json_prefix}_complete.json`), false);
-  assert.equal(await kv.kv.get(BACKUP_LAST_OK_KEY), null);
-
-  assert.equal(
-    kv.store.get("backup:lease"),
-    "2026-09-25T10:00:00.000Z another-run",
-    "the run deleted a lease it did not hold",
-  );
-  assert.equal(kv.deleted.includes("backup:lease"), false);
-  assert.ok(
-    logged.some((line) => line.includes("BACKUP_LEASE_LOST")),
-    logged.join("\n"),
-  );
-  // The TTL sits above the 15-minute wall limit on a cron invocation.
-  const lease = kv.puts.find((p) => p.key === "backup:lease");
-  assert.ok(
-    (lease?.ttl ?? 0) > 900,
-    `lease ttl ${lease?.ttl} does not cover a run past the cron wall limit`,
-  );
 });
