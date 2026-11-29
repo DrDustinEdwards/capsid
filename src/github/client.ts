@@ -217,7 +217,11 @@ export async function cachedGet(
   const cached = await kvCached(
     env.APP_KV,
     readKey(path),
-    { ttl: READ_CACHE_TTL_SECONDS, valid: isCachedRead, keep: (read) => read.status >= 200 && read.status < 300 },
+    {
+      ttl: READ_CACHE_TTL_SECONDS,
+      valid: isCachedRead,
+      keep: (read) => read.status >= 200 && read.status < 300,
+    },
     async () => {
       const resp = await ghFetch(env, owner, repo, path);
       return { status: resp.status, body: await resp.text() };

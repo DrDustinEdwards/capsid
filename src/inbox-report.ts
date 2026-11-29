@@ -109,9 +109,14 @@ export async function spendReportRate(
   env: Pick<Env, "RATE_LIMITER">,
   actor: string,
 ): Promise<{ ok: true } | { ok: false; status: 429 | 503; refusal: string }> {
-  const verdict = await limit(rateLimiter(env), `${REPORT_RATE_PREFIX}${actor}`, REPORT_RATE_RULES, {
-    onUnavailable: "refuse",
-  });
+  const verdict = await limit(
+    rateLimiter(env),
+    `${REPORT_RATE_PREFIX}${actor}`,
+    REPORT_RATE_RULES,
+    {
+      onUnavailable: "refuse",
+    },
+  );
   if (verdict.status === "ok") return { ok: true };
   return verdict.status === "limited"
     ? {

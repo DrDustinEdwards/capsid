@@ -158,7 +158,8 @@ export async function hybridSearch(
   if (!ns) return "AI_SEARCH is not bound";
   if ((await env.APP_KV.get(READY_KEY)) !== INDEX_QUERY) return "the search index is not built yet";
   const queries = hybridCounter(env);
-  if (await queries.exceeded(now)) return `this month's ${HYBRID_MONTHLY_CAP} hybrid queries are used`;
+  if (await queries.exceeded(now))
+    return `this month's ${HYBRID_MONTHLY_CAP} hybrid queries are used`;
   await queries.record(1, now);
 
   const filters: Record<string, { $eq: string } | { $nin: string[] }> = {};

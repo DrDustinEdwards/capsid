@@ -185,7 +185,12 @@ test("the rate limit: one call a time per site and tool, and a preview counts no
   assert.equal(await takeLimit(env, "sample", "sync_ask", false), null, "per tool");
   assert.equal(await takeLimit(env, "sample", "sync_posts", true), null, "the watcher has its own");
   assert.match(
-    (await takeLimit(fakeEnv({ RATE_LIMITER: fakeRateLimiter({ failing: true }) }), "s", "t", false)) ?? "",
+    (await takeLimit(
+      fakeEnv({ RATE_LIMITER: fakeRateLimiter({ failing: true }) }),
+      "s",
+      "t",
+      false,
+    )) ?? "",
     /could not be read/,
   );
 });
