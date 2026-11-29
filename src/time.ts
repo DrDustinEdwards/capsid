@@ -5,9 +5,6 @@ export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
 export const DAY_MS = 24 * HOUR_MS;
 
-/** The UTC calendar day of a date, as YYYY-MM-DD. */
-export const utcDay = (date: Date): string => date.toISOString().slice(0, 10);
-
 /** A span in days to one decimal: "2.5 days". */
 export const days = (ms: number): string => `${(ms / DAY_MS).toFixed(1)} days`;
 

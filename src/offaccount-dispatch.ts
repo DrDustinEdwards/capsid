@@ -1,7 +1,7 @@
+import { dayKey } from "@dustinedwards/site-runtime/time";
 import { canDispatch } from "@dustinedwards/site-runtime/github";
 import type { Env } from "./env";
 import { ghFetch } from "./github/client";
-import { utcDay } from "./time";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 
@@ -27,7 +27,7 @@ function dispatchDue(now: Date): boolean {
 // created today (schedule, a person's dispatch or an earlier try of this step), so a day the
 // schedule was on time, or a person already ran it, is not run twice.
 export async function offaccountDispatchTick(env: Env, now: Date): Promise<DispatchReport> {
-  const day = utcDay(now);
+  const day = dayKey(now, "UTC");
   const probed = await probeOncePerDay(env, day);
   // A failed probe is the report; a passed one is the report only when the copy is not due.
   if (probed && (!probed.ok || !dispatchDue(now))) return probed;

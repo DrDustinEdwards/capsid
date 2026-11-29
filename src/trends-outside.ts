@@ -1,3 +1,4 @@
+import { monthKey } from "@dustinedwards/site-runtime/time";
 import { kvCached } from "@dustinedwards/site-runtime/kv-cache";
 import { COMPLETE_MARKER } from "@dustinedwards/d1-dump";
 import { DUMP_RETENTION } from "./backup";
@@ -38,7 +39,7 @@ export function backupSlots(
   const m = now.getUTCMonth();
   const monthly: TrendBackupSlot[] = Array.from({ length: nMonthly }, (_, i) => {
     const d = new Date(Date.UTC(y, m - (nMonthly - 1 - i), 1));
-    const key = d.toISOString().slice(0, 7);
+    const key = monthKey(d);
     return { key, filled: months.has(key) };
   });
   return { daily, weekly, monthly };

@@ -1,11 +1,11 @@
-import { toSqlTime } from "@dustinedwards/site-runtime/time";
+import { dayKey, toSqlTime } from "@dustinedwards/site-runtime/time";
 import { sendEmail } from "@dustinedwards/site-runtime/email";
 import type { Env } from "./env";
 import { PORTAL_HOST } from "./portal-host";
 import type { DigestState } from "./ops-types/views";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { weeklyDigestLines } from "./watcher-digest";
-import { DAY_MS, utcDay } from "./time";
+import { DAY_MS } from "./time";
 
 // Once a UTC day, after DIGEST_HOUR_UTC, the tick mails one plain-text message to ALERT_EMAIL:
 // the rollbacks since the last digest, any device that stopped getting phone alerts, and on
@@ -92,7 +92,7 @@ async function composeDigest(
       ),
   );
 
-  const day = utcDay(now);
+  const day = dayKey(now, "UTC");
   const text: string[] = [`Capsid, ${day}. Since ${toSqlTime(since).slice(0, 16)} UTC.`, ""];
   const section = (title: string, lines: string[]) => {
     if (lines.length) text.push(title, ...lines, "");
@@ -150,7 +150,7 @@ export async function digestTick(env: Env, now: Date): Promise<DigestReport> {
   if (now.getUTCHours() < DIGEST_HOUR_UTC)
     return { ran: false, note: `before ${DIGEST_HOUR_UTC}:00 UTC`, sent: false };
   const last = await readLast(env);
-  const today = utcDay(now);
+  const today = dayKey(now, "UTC");
   if (last && last.at.slice(0, 10) === today)
     return { ran: false, note: `already ${last.outcome} ${last.at}`, sent: false };
   // Since the last digest that went out, so a failed day's news is in the next one; a first digest,

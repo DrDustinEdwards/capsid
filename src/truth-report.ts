@@ -1,6 +1,6 @@
-import { parseSqlTime } from "@dustinedwards/site-runtime/time";
+import { dayKey, parseSqlTime } from "@dustinedwards/site-runtime/time";
 import { ruleDocCap, ruleDocProblem, staleSummary, type RuleDocProblem } from "./rule-docs";
-import { DAY_MS, utcDay } from "./time";
+import { DAY_MS } from "./time";
 interface TruthFinding {
   check: string;
   subject: string;
@@ -373,7 +373,7 @@ export function renderTruthReport(report: TruthReport): string {
 }
 
 export function reportPath(date: Date): string {
-  return `${REPORTS_PREFIX}lint-${utcDay(date)}.md`;
+  return `${REPORTS_PREFIX}lint-${dayKey(date, "UTC")}.md`;
 }
 
 // Pull the integrity number back out of a stored report. Returns null on anything

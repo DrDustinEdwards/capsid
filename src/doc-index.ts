@@ -1,3 +1,4 @@
+import { monthKey } from "@dustinedwards/site-runtime/time";
 import type { Env } from "./env";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { kvCounter } from "@dustinedwards/site-runtime/ai-caps";
@@ -130,7 +131,7 @@ export async function aiSearchUsage(
   now: Date = new Date(),
 ): Promise<{ month: string; hybrid: number; cap: number }> {
   return {
-    month: now.toISOString().slice(0, 7),
+    month: monthKey(now),
     hybrid: await hybridCounter(env).used(now),
     cap: HYBRID_MONTHLY_CAP,
   };

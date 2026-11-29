@@ -1,3 +1,4 @@
+import { dayKey } from "@dustinedwards/site-runtime/time";
 import { median } from "capsomer/behavior/format";
 import { jsonResponse } from "@dustinedwards/site-runtime/http";
 import { behindGate } from "./portal-auth";
@@ -5,7 +6,7 @@ import { mondayOf, weekStarts } from "./trends-days";
 import { readBackups, readCi } from "./trends-outside";
 import type { Env } from "./env";
 import type { TrendDeployRepo, TrendMinutesWeek, PortalTrends } from "./ops-types/views";
-import { MINUTE_MS, isoWeek, timeMs, utcDay } from "./time";
+import { MINUTE_MS, isoWeek, timeMs } from "./time";
 
 // The series behind the Portal's charts: the feed carries nothing
 // longer than 7 days, so GET /portal/api/trends (below) reads them on demand. Every time is UTC.
@@ -27,7 +28,7 @@ export function sessionMinutes(
     let end = start;
     while (i + 1 < sorted.length && sorted[i + 1]! - end <= SESSION_GAP_MS) end = sorted[++i]!;
     i++;
-    const week = out.get(mondayOf(utcDay(new Date(start))));
+    const week = out.get(mondayOf(dayKey(new Date(start), "UTC")));
     if (!week) continue;
     week.sessions += 1;
     week.minutes += (end - start) / MINUTE_MS + 1;

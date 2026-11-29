@@ -1,3 +1,4 @@
+import { dayKey } from "@dustinedwards/site-runtime/time";
 import type { Env } from "./env";
 import { jsonResponse } from "@dustinedwards/site-runtime/http";
 import { behindGate } from "./portal-auth";
@@ -9,7 +10,6 @@ import { gatherModelDriftItems } from "./model-drift";
 import { readFactsDrift } from "./system-facts-store";
 import { bundledModel } from "./public-data";
 import { gatherRuleDocItems } from "./rule-docs";
-import { utcDay } from "./time";
 
 const MAINTENANCE_KEY = "maintenance:list";
 export const MAINTENANCE_LAST_KEY = "maintenance:last";
@@ -87,7 +87,7 @@ export async function maintenanceTick(
   branchReaders?: BranchReaders,
   driftReader?: DriftReader,
 ): Promise<MaintenanceReport> {
-  const today = utcDay(now);
+  const today = dayKey(now, "UTC");
   if (now.getUTCHours() < DAILY_AFTER_UTC_HOUR)
     return { ran: false, note: `before ${DAILY_AFTER_UTC_HOUR}:00 UTC` };
   const last = await env.APP_KV.get(MAINTENANCE_LAST_KEY).catch(() => null);

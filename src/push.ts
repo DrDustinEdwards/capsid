@@ -12,8 +12,8 @@ import {
   sendPush,
   type PushSubscriptionKeys,
 } from "@dustinedwards/site-runtime/web-push";
-import { toSqlTime } from "@dustinedwards/site-runtime/time";
-import { DAY_MS, utcDay } from "./time";
+import { dayKey, toSqlTime } from "@dustinedwards/site-runtime/time";
+import { DAY_MS } from "./time";
 
 const STATE_KEY = "push:state";
 const SENT_TTL_MS = 30 * DAY_MS;
@@ -94,7 +94,7 @@ async function gatherUrgent(env: Env, now: Date): Promise<Urgent[]> {
   // The error rate: the watcher's site-errors findings from its last pass. A snapshot
   // that cannot be read alerts nothing; the Portal shows that it could not be read.
   const snapshot = await readSnapshot(env).catch(() => null);
-  const day = utcDay(now);
+  const day = dayKey(now, "UTC");
   for (const fingerprint of snapshot?.checks.flatMap((c) => c.findings) ?? []) {
     if (!fingerprint.startsWith("site-errors-")) continue;
     const namespace = fingerprint.slice("site-errors-".length);
