@@ -7,7 +7,8 @@ import {
   toolRefusal,
 } from "../src/site-operator.ts";
 import { failingChecks, repairPlan } from "../src/site-watch.ts";
-import { limitRefusal, AUTO_PER_DAY } from "../src/site-repair.ts";
+import { fakeEnv, fakeRateLimiter } from "./fakes.ts";
+import { takeLimit } from "../src/site-repair.ts";
 import { convergenceChecks, secretPresence, statusFields } from "../src/site-convergence.ts";
 import type { Env } from "../src/env.ts";
 import type { SiteOperator } from "../src/ops-types/sites.ts";
@@ -175,28 +176,22 @@ test("the watcher repairs only when every failing check maps, in the configurati
   assert.ok("none" in repairPlan([], OPERATOR));
 });
 
-test("the rate limit: two minutes for anyone, thirty for the watcher, and four watcher runs a day", () => {
-  const now = new Date("2026-10-10T12:00:00.000Z");
-  const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
-  assert.equal(limitRefusal(null, now, true), null);
-  assert.match(limitRefusal({ last: ago(1), auto: [] }, now, false) ?? "", /ran 1 minute\(s\) ago/);
-  assert.equal(limitRefusal({ last: ago(5), auto: [] }, now, false), null);
-  assert.match(limitRefusal({ last: ago(5), auto: [] }, now, true) ?? "", /after 30 minutes/);
-  const four = [ago(600), ago(400), ago(200), ago(60)];
-  assert.equal(four.length, AUTO_PER_DAY);
+test("the rate limit: one call a time per site and tool, and a preview counts nothing", async () => {
+  const env = fakeEnv({});
+  assert.equal(await takeLimit(env, "sample", "sync_posts", false, true), null);
+  assert.equal(await takeLimit(env, "sample", "sync_posts", false, true), null, "a peek spends");
+  assert.equal(await takeLimit(env, "sample", "sync_posts", false), null);
+  assert.match((await takeLimit(env, "sample", "sync_posts", false)) ?? "", /is spent/);
+  assert.equal(await takeLimit(env, "sample", "sync_ask", false), null, "per tool");
+  assert.equal(await takeLimit(env, "sample", "sync_posts", true), null, "the watcher has its own");
   assert.match(
-    limitRefusal({ last: ago(60), auto: four }, now, true) ?? "",
-    /4 times in the last day/,
-  );
-  assert.equal(
-    limitRefusal({ last: ago(60), auto: four }, now, false),
-    null,
-    "a person can still run it",
-  );
-  assert.equal(
-    limitRefusal({ last: ago(60), auto: [ago(1500), ...four.slice(1)] }, now, true),
-    null,
-    "a run over a day old no longer counts",
+    (await takeLimit(
+      fakeEnv({ RATE_LIMITER: fakeRateLimiter({ failing: true }) }),
+      "s",
+      "t",
+      false,
+    )) ?? "",
+    /could not be read/,
   );
 });
 

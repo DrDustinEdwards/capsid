@@ -32,11 +32,11 @@
       "explorer/src/explorer.css": 1419,
       "explorer/src/pages.mjs": 796,
       "scripts/verify-live.mjs": 627,
-      "test/fakes.ts": 528
+      "test/fakes.ts": 526
     },
     "tests": {
       "files": 183,
-      "cases": 932
+      "cases": 931
     },
     "comments": {
       "lines": 3733,

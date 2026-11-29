@@ -7,7 +7,7 @@ import {
   MAX_REPORT_TITLE,
   REPORT_TTL_SECONDS,
 } from "@dustinedwards/site-runtime/inbox-report";
-import { fakeKv } from "./fakes.ts";
+import { fakeEnv, fakeRateLimiter } from "./fakes.ts";
 
 // The pure parts of the inbox report; the queries and the route are test-integration/inbox.test.ts.
 
@@ -126,21 +126,18 @@ test("a stored report counts until it is 6 hours old, and not after", () => {
 });
 
 test("one report per minute per key, and an unreadable counter refuses", async () => {
-  const kv = fakeKv({}).kv;
-  assert.deepEqual(await spendReportRate(kv, "agent:sample-app"), { ok: true });
-  const second = await spendReportRate(kv, "agent:sample-app");
+  const env = fakeEnv({});
+  assert.deepEqual(await spendReportRate(env, "agent:sample-app"), { ok: true });
+  const second = await spendReportRate(env, "agent:sample-app");
   assert.equal(second.ok ? 0 : second.status, 429);
   assert.deepEqual(
-    await spendReportRate(kv, "agent:other-app"),
+    await spendReportRate(env, "agent:other-app"),
     { ok: true },
     "the limit is per key",
   );
-  const broken = {
-    get: async () => {
-      throw new Error("kv down");
-    },
-    put: async () => undefined,
-  } as unknown as KVNamespace;
-  const down = await spendReportRate(broken, "agent:sample-app");
+  const down = await spendReportRate(
+    fakeEnv({ RATE_LIMITER: fakeRateLimiter({ failing: true }) }),
+    "agent:sample-app",
+  );
   assert.equal(down.ok ? 0 : down.status, 503, "the counter failed open");
 });

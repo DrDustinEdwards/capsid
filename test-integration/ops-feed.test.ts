@@ -138,6 +138,5 @@ describe("the feed's routes through the Worker", () => {
   it("refuses a signed-in refresh without the same-origin header, before any pass", async () => {
     const response = await signedFetch(OPS_REFRESH_PATH, { method: "POST" });
     expect(response.status).toBe(403);
-    expect(await env.APP_KV.get("ops:refresh:last")).toBeNull();
   });
 });

@@ -208,7 +208,7 @@ async function handleInboxReport(request: Request, env: Env): Promise<Response> 
   const origin = config.find((c) => c.namespace === namespace)?.origin ?? null;
   const parsed = parseReport(body, origin, now);
   if (!parsed.ok) return textResponse(parsed.refusal, 400);
-  const rate = await spendReportRate(env.APP_KV, caller.agent.actor);
+  const rate = await spendReportRate(env, caller.agent.actor);
   if (!rate.ok) return textResponse(rate.refusal, rate.status, { "Retry-After": "60" });
   await storeReport(env.APP_KV, {
     namespace,

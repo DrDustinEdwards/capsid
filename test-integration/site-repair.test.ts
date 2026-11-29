@@ -22,10 +22,42 @@ const OPERATOR = "https://dustinedwards.info/api/operator";
 
 type Mail = { to: string; from: string; subject: string; text?: string };
 
+// A fresh limiter per env: the real Durable Object keeps its counts across tests and runs on the real clock.
+function freshLimiter() {
+  const used = new Map<string, number>();
+  return {
+    idFromName: (name: string) => name,
+    get: (key: string) => ({
+      peek: async ([rule]: Array<{ limit: number; windowSeconds: number }>) => {
+        const count = used.get(key) ?? 0;
+        return {
+          ok: count < rule.limit,
+          used: count,
+          limit: rule.limit,
+          retryAfterSeconds: rule.windowSeconds,
+          window: rule.windowSeconds,
+        };
+      },
+      hit: async ([rule]: Array<{ limit: number; windowSeconds: number }>) => {
+        const count = used.get(key) ?? 0;
+        if (count < rule.limit) used.set(key, count + 1);
+        return {
+          ok: count < rule.limit,
+          used: Math.min(count + 1, rule.limit),
+          limit: rule.limit,
+          retryAfterSeconds: rule.windowSeconds,
+          window: rule.windowSeconds,
+        };
+      },
+    }),
+  };
+}
+
 function siteEnv(over: Record<string, unknown> = {}): { env: Env; mails: Mail[] } {
   const mails: Mail[] = [];
   const e = {
     ...(env as unknown as Env),
+    RATE_LIMITER: freshLimiter(),
     DUSTINEDWARDS_OPERATOR_TOKEN: TOKEN,
     COOKIE_ENCRYPTION_KEY: "integration-site-repair-key",
     ADMIN_EMAIL: EMAIL,
@@ -81,7 +113,7 @@ async function config(): Promise<OpsSiteConfig[]> {
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM audit_log").run();
   await env.DB.prepare("DELETE FROM task_runs").run();
-  for (const prefix of ["site-repair-limit:", "site-weekly:"]) {
+  for (const prefix of ["site-weekly:"]) {
     for (const key of (await env.APP_KV.list({ prefix })).keys) await env.APP_KV.delete(key.name);
   }
 });
@@ -127,17 +159,15 @@ describe("the watcher's site repairs", () => {
     expect(mails, "the push is the alert").toEqual([]);
   });
 
-  it("stops repairing a stuck check after its daily limit, keeps the incident open, and says why", async () => {
+  it("stops repairing a stuck check at the watcher's limit, keeps the incident open, and says why", async () => {
     const { env: e } = siteEnv();
     await env.APP_KV.put("site-weekly:dustinedwards:refresh_citations", NOW.toISOString());
     const stuck = fakeSite({ repairs: false });
     let last = null as Awaited<ReturnType<typeof watchSites>> | null;
     for (let pass = 0; pass < 6; pass++)
       last = await watchSites(e, await config(), "agent:watcher", stuck.impl, later(pass * 31));
-    expect(stuck.calls.filter((c) => c === "sync_pages")).toHaveLength(4);
-    expect(last?.findings[0].evidence.join(" ")).toMatch(
-      /the watcher has run it 4 times in the last day/,
-    );
+    expect(stuck.calls.filter((c) => c === "sync_pages")).toHaveLength(1);
+    expect(last?.findings[0].evidence.join(" ")).toMatch(/limit of 1 per 30 minute\(s\) is spent/);
   });
 
   it("runs the weekly tool once a week", async () => {

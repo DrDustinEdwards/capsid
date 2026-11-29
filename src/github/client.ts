@@ -5,6 +5,7 @@ import { repoPathProblem } from "../limits";
 // RepoEnv, not Env: this module must not be able to name the credentials it omits.
 import type { RepoEnv as Env } from "../env";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
+import { kvCached } from "@dustinedwards/site-runtime/kv-cache";
 import { githubAppJwt } from "@dustinedwards/site-runtime/jwt";
 import { GITHUB_API, githubHeaders, installationToken } from "@dustinedwards/site-runtime/github";
 import { callSignal } from "../call-signal";
@@ -213,21 +214,25 @@ export async function cachedGet(
   // Assert the URL is in-bounds before it is ever used as a cache key, so a
   // traversal path cannot be stored under a key the invalidator will not find.
   repoApiUrl(owner, repo, path);
-  const cacheKey = readKey(path);
-  const cached = (await env.APP_KV.get(cacheKey, "json")) as {
-    status: number;
-    body: string;
-  } | null;
-  if (cached) return new Response(cached.body, { status: cached.status });
-  const resp = await ghFetch(env, owner, repo, path);
-  const body = await resp.text();
-  if (resp.ok) {
-    await env.APP_KV.put(cacheKey, JSON.stringify({ status: resp.status, body }), {
-      expirationTtl: READ_CACHE_TTL_SECONDS,
-    });
-  }
-  return new Response(body, { status: resp.status });
+  const cached = await kvCached(
+    env.APP_KV,
+    readKey(path),
+    {
+      ttl: READ_CACHE_TTL_SECONDS,
+      valid: isCachedRead,
+      keep: (read) => read.status >= 200 && read.status < 300,
+    },
+    async () => {
+      const resp = await ghFetch(env, owner, repo, path);
+      return { status: resp.status, body: await resp.text() };
+    },
+  );
+  return new Response(cached.body, { status: cached.status });
 }
+
+const isCachedRead = (value: unknown): value is { status: number; body: string } =>
+  typeof (value as { status?: unknown })?.status === "number" &&
+  typeof (value as { body?: unknown })?.body === "string";
 
 // Swept by repo prefix, not computed key: a key-precise sweep must reproduce every spelling of
 // every entry, and one miss is a stale read.

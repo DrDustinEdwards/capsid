@@ -372,30 +372,28 @@ export function fakeRateLimiter(
   options: { spent?: Record<string, number>; failing?: boolean } = {},
 ) {
   const used = new Map(Object.entries(options.spent ?? {}));
+  const answer = (
+    key: string,
+    [rule]: Array<{ limit: number; windowSeconds: number }>,
+    spend: boolean,
+  ) => {
+    if (options.failing) throw new Error("the rate limiter is unreachable");
+    const count = used.get(key) ?? 0;
+    const ok = count < rule.limit;
+    if (ok && spend) used.set(key, count + 1);
+    return {
+      ok,
+      used: ok && spend ? count + 1 : count,
+      limit: rule.limit,
+      retryAfterSeconds: ok ? 0 : rule.windowSeconds,
+      window: rule.windowSeconds,
+    };
+  };
   return {
     idFromName: (name: string) => name,
     get: (key: string) => ({
-      hit: async (rules: Array<{ limit: number; windowSeconds: number }>) => {
-        if (options.failing) throw new Error("the rate limiter is unreachable");
-        const [rule] = rules;
-        const count = used.get(key) ?? 0;
-        if (count >= rule.limit)
-          return {
-            ok: false,
-            used: count,
-            limit: rule.limit,
-            retryAfterSeconds: rule.windowSeconds,
-            window: rule.windowSeconds,
-          };
-        used.set(key, count + 1);
-        return {
-          ok: true,
-          used: count + 1,
-          limit: rule.limit,
-          retryAfterSeconds: 0,
-          window: rule.windowSeconds,
-        };
-      },
+      peek: async (rules: Parameters<typeof answer>[1]) => answer(key, rules, false),
+      hit: async (rules: Parameters<typeof answer>[1]) => answer(key, rules, true),
     }),
   };
 }
