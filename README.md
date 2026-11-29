@@ -30,14 +30,19 @@ _The public system explorer at [capsid.dustinedwards.info](https://capsid.dustin
 
 Capsid is written in TypeScript and deployed as one Cloudflare Worker. It uses the following bindings:
 
-| Binding     | Type          | Purpose                                                                                                |
-| ----------- | ------------- | ------------------------------------------------------------------------------------------------------ |
-| `DB`        | D1            | Documents, document versions, agents, namespaces and the audit log. Full-text search uses SQLite FTS5. |
-| `APP_KV`    | KV            | Cached GitHub installation tokens, switches and short-lived state.                                     |
-| `OAUTH_KV`  | KV            | OAuth grants and client registrations.                                                                 |
-| `MEDIA`     | R2            | Daily database exports and the Markdown mirror of every document.                                      |
-| `AI_SEARCH` | AI Search     | A derived semantic index of the documents, used for hybrid search. D1 remains the source of record.    |
-| `ASSETS`    | Static assets | The built Capsid Portal's browser files (`dashboard/build/client`).                                    |
+| Binding         | Type           | Purpose                                                                                                |
+| --------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
+| `DB`            | D1             | Documents, document versions, agents, namespaces and the audit log. Full-text search uses SQLite FTS5. |
+| `APP_KV`        | KV             | Cached GitHub installation tokens, switches and short-lived state.                                     |
+| `OAUTH_KV`      | KV             | OAuth grants and client registrations.                                                                 |
+| `MEDIA`         | R2             | Daily database exports and the Markdown mirror of every document.                                      |
+| `AUDIT_BUCKET`  | R2             | Locked copies of the tool-call log.                                                                    |
+| `RATE_LIMITER`  | Durable Object | Per-caller rate limits on the MCP routes and public documents.                                         |
+| `TOOL_CALL_LOG` | Durable Object | Append-only, hash-chained log of every tool call.                                                      |
+| `CRON_LOCK`     | Durable Object | One lease per scheduled job.                                                                           |
+| `CRON_TICKER`   | Durable Object | Runs the tick when Cloudflare stops firing its trigger.                                                |
+| `AI_SEARCH`     | AI Search      | A derived semantic index of the documents, used for hybrid search. D1 remains the source of record.    |
+| `ASSETS`        | Static assets  | The built Capsid Portal's browser files (`dashboard/build/client`).                                    |
 
 ### Hosts
 
@@ -85,11 +90,11 @@ An agent's scopes have five axes: `namespaces`, `repos`, `tools`, `grants` (read
 
 Repository tools resolve the target repository from the namespace mapping and check the resolved repository against the caller's `repos` axis ([docs/repo-access.md](docs/repo-access.md)). Capsid reads repositories and ends or publishes work: merging, closing, tagging and releasing require the `can_merge` flag. Agents push branches and open pull requests with their own GitHub access.
 
-Capsid runs no merge loop: a pull request merges on green, by the session that opened it or by GitHub's native auto-merge ([docs/autonomy.md](docs/autonomy.md)).
+Capsid runs no merge loop: a pull request merges on green, by the session that opened it or by GitHub's native auto-merge ([docs/autonomy.md](docs/autonomy.md)). A reviewer reads each pull request on Claude Haiku 5.5 and its verdict is the required check `checks / Reviewer` ([src/review.ts](src/review.ts)).
 
 ### Capsid Portal
 
-The Portal is a React Router app in `dashboard/`, rendered on the server by the Worker and restricted to the administrator's Cloudflare Access session. It presents items awaiting the owner, site health, open pull requests, deploys, agents, activity and backups, and exposes the administrative controls defined in `src/controls.ts` ([docs/portal.md](docs/portal.md)).
+The Portal is a React Router app in `dashboard/`, rendered on the server by the Worker and restricted to the administrator's Cloudflare Access session. Its pages are Board (what awaits the owner, open handoffs, pull request trouble), Health, Memory, Pull requests, Projects, Sites, Packages and Agents. It exposes the administrative controls defined in `src/controls.ts` ([docs/portal.md](docs/portal.md)).
 
 ![The Portal Health view, rendered from sample data](docs/images/health-light.png)
 
