@@ -8,7 +8,6 @@ interface __BaseEnv_Env {
 	DB: D1Database;
 	EMAIL: SendEmail;
 	AI_SEARCH: AiSearchNamespace;
-	AI: Ai;
 	GITHUB_APP_CLIENT_ID: "Iv23lik2O8SPPksxbc6O";
 	ALERT_FROM: "capsid@dustinedwards.info";
 	EMAIL_ROUTING: "on";
