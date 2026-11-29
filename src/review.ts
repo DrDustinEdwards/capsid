@@ -62,6 +62,10 @@ const MAX_CONTEXT_CHARS = 20_000;
 // The model's deadline. The workflow waits up to ten minutes; a run that runs out is recorded
 // as an error and asked again next push.
 const MODEL_TIMEOUT_MS = 6 * 60_000;
+// Thinking and the answer together. The answer (a verdict, five findings at most) is about a
+// thousand tokens; on DeepSeek a 16,000 allowance let a quarter of reviews reason until it ran
+// out with no answer, so a run that cannot answer now stops early and cheaply.
+const MAX_OUTPUT_TOKENS = 8_000;
 
 export type ReviewResult =
   | {
@@ -307,7 +311,7 @@ async function reviewPull(
           "capsid",
           {
             model: REVIEW_MODEL,
-            max_tokens: 16_000,
+            max_tokens: MAX_OUTPUT_TOKENS,
             system: SYSTEM,
             messages: [{ role: "user", content: prompt(pull, rules, diffText(files)) }],
             output_config: { effort: "low" },
