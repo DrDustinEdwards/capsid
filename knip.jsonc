@@ -1,23 +1,26 @@
 {
   // Knip for the Worker package. This file only names what Knip cannot see by convention (knip.dev,
   // "Configuration"): the Worker's entry (wrangler.jsonc is not committed, so the
-  // Wrangler plugin cannot read its "main"), the scripts and tests run by path, the dashboard's re-export of the
-  // feed types and the cloudflare: virtual modules @cloudflare/vitest-plugin provides.
+  // Wrangler plugin cannot read its "main"), the scripts and tests run by path, and the dashboard's re-export of the
+  // feed types.
   // The dashboard runs on Knip's defaults (its Vite, React and
   // Playwright plugins find its entries) with `knip --directory dashboard`.
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "src/index.ts",
     "scripts/*.{mjs,ts}",
-    "test/**/*.ts",
-    "test-integration/**/*.ts",
+    // The unit tests npm test runs; a helper they share is not an entry, so its unused export is found.
+    "test/**/*.test.ts",
+    // The repo lints npm run lint:repo runs.
+    "test/lint/*.lint.ts",
+    // The integration tests vitest runs; their shared fixtures are not entries either.
+    "test-integration/**/*.test.ts",
     "dashboard/src/types.ts",
     // The dev mock dashboard/vite.config.ts imports, read here too so the devkit-no-bloat check counts it as source, not as
     // part of a Knip config (it would otherwise treat every line deleted from it as a narrower measure).
     "dashboard/dev/mock-api.ts",
   ],
   "project": ["src/**/*.ts", "scripts/**/*.{mjs,ts}", "test/**/*.ts", "test-integration/**/*.ts"],
-  // jscpd is run by devkit-no-bloat (.no-bloat.json), and @modelcontextprotocol/conformance by
-  // devkit-conformance (.conformance.json), each through its bin, which Knip does not trace.
-  "ignoreDependencies": ["cloudflare", "jscpd", "@modelcontextprotocol/conformance"],
+  // jscpd runs through devkit-no-bloat and @modelcontextprotocol/conformance through devkit-conformance, each by its bin, which Knip does not trace.
+  "ignoreDependencies": ["jscpd", "@modelcontextprotocol/conformance"],
 }
