@@ -1,5 +1,6 @@
 import type { Env } from "./env";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
+import { kvCounter } from "@dustinedwards/site-runtime/ai-caps";
 import { SEARCH_ROWS } from "./limits";
 import type { SearchFilter, SearchRow } from "./doc-reads";
 
@@ -121,7 +122,8 @@ const RERANK_MODEL = "@cf/baai/bge-reranker-base";
 const SNIPPET_CHARS = 240;
 const RETIRED = ["closed", "superseded"];
 
-const countKey = (now: Date) => `doc-index:queries:${now.toISOString().slice(0, 7)}`;
+const hybridCounter = (env: Env) =>
+  kvCounter(env.APP_KV, "doc-index:queries:", HYBRID_MONTHLY_CAP, { window: "month" });
 
 export async function aiSearchUsage(
   env: Env,
@@ -129,7 +131,7 @@ export async function aiSearchUsage(
 ): Promise<{ month: string; hybrid: number; cap: number }> {
   return {
     month: now.toISOString().slice(0, 7),
-    hybrid: Number((await env.APP_KV.get(countKey(now))) ?? 0),
+    hybrid: await hybridCounter(env).used(now),
     cap: HYBRID_MONTHLY_CAP,
   };
 }
@@ -155,11 +157,9 @@ export async function hybridSearch(
   const ns = env.AI_SEARCH;
   if (!ns) return "AI_SEARCH is not bound";
   if ((await env.APP_KV.get(READY_KEY)) !== INDEX_QUERY) return "the search index is not built yet";
-  const key = countKey(now);
-  const used = Number((await env.APP_KV.get(key)) ?? 0);
-  if (used >= HYBRID_MONTHLY_CAP)
-    return `this month's ${HYBRID_MONTHLY_CAP} hybrid queries are used`;
-  await env.APP_KV.put(key, String(used + 1), { expirationTtl: 40 * 86_400 });
+  const queries = hybridCounter(env);
+  if (await queries.exceeded(now)) return `this month's ${HYBRID_MONTHLY_CAP} hybrid queries are used`;
+  await queries.record(1, now);
 
   const filters: Record<string, { $eq: string } | { $nin: string[] }> = {};
   if (filter.namespace) filters.namespace = { $eq: filter.namespace };

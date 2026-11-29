@@ -6,15 +6,13 @@ import {
   handleOpsRefresh,
   OPS_FEED_PATH,
   OPS_REFRESH_HEADER,
-  OPS_REFRESH_KEY,
   OPS_REFRESH_PATH,
   PORTAL_CSRF_COOKIE,
-  refreshAllowedAt,
 } from "../src/ops-feed.ts";
 import { opsAgentFrom } from "../src/ops-live.ts";
 import { OPS_SNAPSHOT_KEY } from "../src/ops-snapshot.ts";
 import { watcherTick, WATCHER_LAST_KEY, type Gathered } from "../src/watcher.ts";
-import { captureErrors, FEED, fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
+import { captureErrors, FEED, fakeD1, fakeEnv, fakeKv, fakeRateLimiter } from "./fakes.ts";
 
 const SECRET = "ops-feed-test-cookie-secret";
 const NOW = new Date("2026-09-28T12:00:00.000Z");
@@ -43,17 +41,9 @@ test("an agent is shown without its grants", () => {
   });
 });
 
-test("refresh_allowed_at is two minutes after the last on-demand pass, and null once that has passed", () => {
-  assert.equal(refreshAllowedAt(null, NOW), null);
-  assert.equal(
-    refreshAllowedAt(new Date(NOW.getTime() - 30_000).toISOString(), NOW),
-    new Date(NOW.getTime() + 90_000).toISOString(),
-  );
-  assert.equal(refreshAllowedAt(new Date(NOW.getTime() - 120_000).toISOString(), NOW), null);
-});
-
-function env(kv = fakeKv(), db: D1Database = fakeD1().db) {
+function env(kv = fakeKv(), db: D1Database = fakeD1().db, limiter = fakeRateLimiter()) {
   return fakeEnv({
+    RATE_LIMITER: limiter,
     APP_KV: kv.kv,
     DB: db,
     COOKIE_ENCRYPTION_KEY: SECRET,
@@ -204,11 +194,6 @@ test("PLANT: the refresh runs a watcher pass even when the cadence says one is n
   assert.deepEqual(body, { ...FEED, csrf: body.csrf, user: { name: "admin", initials: "A" } });
   assert.equal(kv.store.get(WATCHER_LAST_KEY), NOW.toISOString(), "no pass ran");
   assert.ok(kv.store.has(OPS_SNAPSHOT_KEY), "the pass wrote no snapshot");
-  assert.equal(
-    kv.store.get(OPS_REFRESH_KEY),
-    NOW.toISOString(),
-    "the rate-limit stamp was not written",
-  );
 
   const audit = d1.rows("audit_log").find((r) => r.action === "portal-ops-refresh");
   assert.ok(audit, "the refresh wrote no audit row");
@@ -218,28 +203,29 @@ test("PLANT: the refresh runs a watcher pass even when the cadence says one is n
 });
 
 test("PLANT: a second refresh inside two minutes is refused with 429 and a Retry-After", async () => {
-  const kv = fakeKv({
-    seed: { [OPS_REFRESH_KEY]: new Date(NOW.getTime() - 30_000).toISOString() },
-  });
-  const res = await handleOpsRefresh(await refreshRequest(), env(kv), NOW, {
-    feed,
-    gather: gathered,
-  });
+  const kv = fakeKv();
+  const res = await handleOpsRefresh(
+    await refreshRequest(),
+    env(kv, fakeD1().db, fakeRateLimiter({ spent: { "ops-refresh": 1 } })),
+    NOW,
+    { feed, gather: gathered },
+  );
   assert.equal(res.status, 429);
-  assert.equal(res.headers.get("Retry-After"), "90");
-  assert.deepEqual(kv.puts, [], "a refused refresh ran or stamped");
+  assert.equal(res.headers.get("Retry-After"), "120");
+  assert.equal(kv.store.get(WATCHER_LAST_KEY), undefined, "a refused refresh ran");
 });
 
-test("PLANT: a rate limit that cannot be read or written refuses with 503, failing closed", async () => {
-  for (const opts of [{ failGet: true }, { failPut: true }]) {
-    const kv = fakeKv(opts);
-    const request = await refreshRequest();
-    const { result: res, errors } = await captureErrors(() =>
-      handleOpsRefresh(request, env(kv), NOW, { feed, gather: gathered }),
-    );
-    assert.equal(res.status, 503, JSON.stringify(opts));
-    assert.match(await res.text(), /no pass was run/);
-    assert.equal(kv.store.get(WATCHER_LAST_KEY), undefined, "a pass ran without a rate limit");
-    assert.equal(errors.length, 1);
-  }
+test("PLANT: a rate limit that cannot be read refuses with 503, failing closed", async () => {
+  const kv = fakeKv();
+  const { result: res } = await captureErrors(async () =>
+    handleOpsRefresh(
+      await refreshRequest(),
+      env(kv, fakeD1().db, fakeRateLimiter({ failing: true })),
+      NOW,
+      { feed, gather: gathered },
+    ),
+  );
+  assert.equal(res.status, 503);
+  assert.match(await res.text(), /no pass was run/);
+  assert.equal(kv.store.get(WATCHER_LAST_KEY), undefined, "a pass ran without a rate limit");
 });

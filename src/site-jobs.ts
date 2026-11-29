@@ -180,7 +180,7 @@ export async function runSiteJob(
   if (!row?.origin || !row.operator)
     return { ran: false, refusal: `${args.namespace} is not a configured site.` };
   const site = { origin: row.origin, operator: row.operator };
-  const wait = await takeLimit(env, args.namespace, `run_job:${args.name}`, now, false);
+  const wait = await takeLimit(env, args.namespace, `run_job:${args.name}`, false);
   if (wait) return { ran: false, refusal: `${args.name} on ${args.namespace} waits: ${wait}` };
   const started = new Date();
   const call = await callOperator(env, site, "run_job", fetchImpl, {

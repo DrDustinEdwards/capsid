@@ -375,6 +375,18 @@ export function fakeRateLimiter(
   return {
     idFromName: (name: string) => name,
     get: (key: string) => ({
+      peek: async (rules: Array<{ limit: number; windowSeconds: number }>) => {
+        if (options.failing) throw new Error("the rate limiter is unreachable");
+        const [rule] = rules;
+        const count = used.get(key) ?? 0;
+        return {
+          ok: count < rule.limit,
+          used: count,
+          limit: rule.limit,
+          retryAfterSeconds: count < rule.limit ? 0 : rule.windowSeconds,
+          window: rule.windowSeconds,
+        };
+      },
       hit: async (rules: Array<{ limit: number; windowSeconds: number }>) => {
         if (options.failing) throw new Error("the rate limiter is unreachable");
         const [rule] = rules;

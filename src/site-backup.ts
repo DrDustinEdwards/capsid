@@ -149,7 +149,7 @@ async function runOne(
   now: Date,
   fetchImpl: FetchLike,
 ): Promise<BackupRun> {
-  const wait = await takeLimit(env, site.namespace, BACKUP_LIMIT, now, false);
+  const wait = await takeLimit(env, site.namespace, BACKUP_LIMIT, false);
   if (wait)
     return {
       namespace: site.namespace,

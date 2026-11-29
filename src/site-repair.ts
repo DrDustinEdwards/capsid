@@ -6,106 +6,40 @@ import type { SiteOperator } from "./ops-types/sites";
 import { callLine, callOperator, toolRefusal, type OperatorCall } from "./site-operator";
 import { auditStatement } from "./store-guards";
 import { taskRunStatements } from "./task-runs";
-import { MINUTE_MS, DAY_MS } from "./time";
+import { limit } from "@dustinedwards/site-runtime/rate-limit";
+import { rateLimiter } from "./http";
 
 // ONE REPAIR, from the Portal, capsid_admin_run_controls or the watcher.
 
 export const REPAIR_AUDIT_ACTION = "site-repair";
-const LIMIT_PREFIX = "site-repair-limit:";
-const MIN_GAP_MS = 2 * MINUTE_MS;
-const AUTO_GAP_MS = 30 * MINUTE_MS;
+const PERSON_RULES = [{ limit: 1, windowSeconds: 2 * 60 }];
 export const AUTO_PER_DAY = 4;
+const WATCHER_RULES = [
+  { limit: 1, windowSeconds: 30 * 60 },
+  { limit: AUTO_PER_DAY, windowSeconds: 86_400 },
+];
 
-interface LimitRecord {
-  last: string;
-  auto: string[];
-}
-
-const limitKey = (namespace: string, tool: string) => `${LIMIT_PREFIX}${namespace}:${tool}`;
-
-async function readLimit(
-  env: Pick<Env, "APP_KV">,
-  namespace: string,
-  tool: string,
-): Promise<LimitRecord | null> {
-  const raw = await env.APP_KV.get(limitKey(namespace, tool));
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as LimitRecord;
-    return typeof parsed.last === "string" && Array.isArray(parsed.auto) ? parsed : null;
-  } catch {
-    // A record that does not parse is replaced by the next call's; it limits nothing until
-    // then, and that is logged so it is not silent.
-    logEvent(
-      "SITE_REPAIR_LIMIT_UNREADABLE",
-      { message: `SITE_REPAIR_LIMIT_UNREADABLE ${namespace} ${tool}` },
-      { level: "warn" },
-    );
-    return null;
-  }
-}
-
-/** Why this call must wait, or null. `auto` is the watcher. */
-export function limitRefusal(record: LimitRecord | null, now: Date, auto: boolean): string | null {
-  if (!record) return null;
-  const since = now.getTime() - Date.parse(record.last);
-  const gap = auto ? AUTO_GAP_MS : MIN_GAP_MS;
-  if (since < gap)
-    return `it ran ${Math.round(since / MINUTE_MS)} minute(s) ago; the next call may go after ${Math.round(gap / MINUTE_MS)} minutes.`;
-  if (auto) {
-    const today = record.auto.filter((at) => now.getTime() - Date.parse(at) < DAY_MS);
-    if (today.length >= AUTO_PER_DAY)
-      return `the watcher has run it ${today.length} times in the last day, its limit; a person can still run it from the Portal.`;
-  }
-  return null;
-}
-
-/** The rate limit for a person's call, read now: what a preview shows. */
-export async function limitRefusalFor(
-  env: Pick<Env, "APP_KV">,
-  namespace: string,
-  tool: string,
-  now: Date,
-): Promise<string | null> {
-  return limitRefusal(await readLimit(env, namespace, tool), now, false);
-}
-
-async function writeLimit(
-  env: Pick<Env, "APP_KV">,
-  namespace: string,
-  tool: string,
-  before: LimitRecord | null,
-  now: Date,
-  auto: boolean,
-): Promise<void> {
-  const kept = (before?.auto ?? []).filter((at) => now.getTime() - Date.parse(at) < DAY_MS);
-  const next: LimitRecord = {
-    last: now.toISOString(),
-    auto: auto ? [...kept, now.toISOString()] : kept,
-  };
-  await env.APP_KV.put(limitKey(namespace, tool), JSON.stringify(next), {
-    expirationTtl: 2 * 86_400,
-  });
-}
-
-// Take one call of the rate limit for a person's or the watcher's call: why it must wait, or null
-// after writing the call into the record. Shared with the backups (src/site-backup.ts), so a site's
-// operator calls have one limit.
+// One call of a site's rate limit, on the RateLimiter Durable Object: two minutes apart for a
+// person, thirty and four a day for the watcher. Shared with the backups (src/site-backup.ts), so a
+// site's operator calls have one limit. `peek` counts nothing: what a preview shows. Why the call
+// must wait, or null.
 export async function takeLimit(
-  env: Pick<Env, "APP_KV">,
+  env: Pick<Env, "RATE_LIMITER">,
   namespace: string,
   tool: string,
-  now: Date,
   auto: boolean,
+  peek = false,
 ): Promise<string | null> {
-  const before = await readLimit(env, namespace, tool);
-  const wait = limitRefusal(before, now, auto);
-  if (wait) return wait;
-  // The limit is written before the call, which narrows a race between two callers but does
-  // not close it: KV has no compare-and-set, so two that read the same record both go. The
-  // operator API's own limits are the hard bound.
-  await writeLimit(env, namespace, tool, before, now, auto);
-  return null;
+  const verdict = await limit(
+    rateLimiter(env),
+    `site-repair:${namespace}:${tool}:${auto ? "watcher" : "person"}`,
+    auto ? WATCHER_RULES : PERSON_RULES,
+    { onUnavailable: "refuse", peek },
+  );
+  if (verdict.status === "ok") return null;
+  if (verdict.status === "unavailable")
+    return `the rate limit could not be read (${verdict.detail}), so nothing was sent.`;
+  return `its limit of ${verdict.limit} per ${Math.round((verdict.window ?? 0) / 60)} minute(s) is spent; the next call may go in ${Math.ceil(verdict.retryAfterSeconds / 60)} minute(s).`;
 }
 
 export type RepairOutcome =
@@ -136,7 +70,7 @@ export async function runSiteRepair(
   }
   const refusal = toolRefusal(target.operator, args.tool);
   if (refusal) return { ran: false, refusal };
-  const wait = await takeLimit(env, args.namespace, args.tool, now, args.auto);
+  const wait = await takeLimit(env, args.namespace, args.tool, args.auto);
   if (wait) return { ran: false, refusal: `${args.tool} on ${args.namespace} waits: ${wait}` };
   const started = new Date();
   const call = await callOperator(env, target, args.tool, fetchImpl);

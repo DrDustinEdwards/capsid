@@ -11,7 +11,7 @@ import {
   type SiteInput,
 } from "./ops-sites";
 import { toolRefusal, tokenSet } from "./site-operator";
-import { limitRefusalFor } from "./site-repair";
+import { takeLimit } from "./site-repair";
 import { BACKUP_LIMIT, backupRefusal, backupSites, NO_BACKUP_SITES } from "./site-backup";
 import { CAPSID_NAMESPACE, jobRefusal } from "./site-jobs";
 
@@ -208,7 +208,7 @@ export async function planSiteAction(
         return refused(
           `the Capsid Worker secret ${row.operator.auth_var} is not set, so nothing can be called on ${p.namespace}.`,
         );
-      const wait = await limitRefusalFor(env, p.namespace, p.tool, new Date());
+      const wait = await takeLimit(env, p.namespace, p.tool, false, true);
       if (wait) return refused(`${p.tool} on ${p.namespace} waits: ${wait}`);
       return {
         ok: true,
@@ -223,7 +223,6 @@ export async function planSiteAction(
       // Capsid's own dump is its backup job.
       if (p.namespace === CAPSID_NAMESPACE)
         return planSiteAction(env, "run_job", { ...p, name: "backup" }, actor, click);
-      const now = new Date();
       if (p.namespace) {
         const bad = await backupRefusal(env, p.namespace);
         if (bad) return refused(bad);
@@ -234,7 +233,7 @@ export async function planSiteAction(
       if (sites.length === 0) return refused(NO_BACKUP_SITES);
       const lines = await Promise.all(
         sites.map(async (s) => {
-          const wait = await limitRefusalFor(env, s.namespace, BACKUP_LIMIT, now);
+          const wait = await takeLimit(env, s.namespace, BACKUP_LIMIT, false, true);
           const unset = tokenSet(env, s.operator)
             ? null
             : `the Capsid Worker secret ${s.operator.auth_var} is not set`;
@@ -263,7 +262,7 @@ export async function planSiteAction(
           audit: [`site-job by ${actor}`, click],
         };
       const row = await readSiteRow(env.DB, p.namespace);
-      const wait = await limitRefusalFor(env, p.namespace, `run_job:${p.name}`, new Date());
+      const wait = await takeLimit(env, p.namespace, `run_job:${p.name}`, false, true);
       if (wait) return refused(`${p.name} on ${p.namespace} waits: ${wait}`);
       return {
         ok: true,
