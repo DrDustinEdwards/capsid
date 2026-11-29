@@ -270,7 +270,7 @@ export async function searchAllRepos(
 ) {
   let resultsLeft = Math.min(opts.maxResults || DEFAULT_SCAN_RESULTS, MAX_SCAN_CAP);
   let filesLeft = Math.min(opts.maxFiles || DEFAULT_SCAN_FILES, MAX_SCAN_CAP);
-  const repos = (await mappedRepos(env)).filter(opts.readable);
+  const repos = (await mappedRepos(env.DB)).filter(opts.readable);
   const items: Array<{ repo: string; path: string; line: number; text: string }> = [];
   const searched: Array<{ repo: string; files_scanned: number; truncated?: true; error?: string }> =
     [];

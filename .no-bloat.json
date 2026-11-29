@@ -12,13 +12,13 @@
     }
   ],
   "baseline": {
-    "measured_at": "4cb8df0",
+    "measured_at": "7235307",
     "knip (Worker)": {},
     "knip (dashboard)": {},
     "jscpd": {
-      "clones": 46,
-      "lines": 362,
-      "percentage": 0.42,
+      "clones": 43,
+      "lines": 331,
+      "percentage": 0.39,
       "unread": 4
     },
     "shared copies": {
@@ -32,15 +32,15 @@
       "explorer/src/explorer.css": 1419,
       "explorer/src/pages.mjs": 796,
       "scripts/verify-live.mjs": 627,
-      "test/fakes.ts": 526
+      "test/fakes.ts": 516
     },
     "tests": {
       "files": 183,
       "cases": 928
     },
     "comments": {
-      "lines": 3722,
-      "code": 72653,
+      "lines": 3715,
+      "code": 72529,
       "percentage": 4.87
     }
   }

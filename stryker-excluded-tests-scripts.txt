@@ -1,5 +1,5 @@
 # Unit test files left out of the mutation run when scripts/ and dashboard/src/lib are
-# mutated (job_bbf8db13c57b, step 2). Found the same way as stryker-excluded-tests.txt:
+# mutated (step 2). Found the same way as stryker-excluded-tests.txt:
 # Stryker's instrumentation rewrites a script's text, and each file below reads one of
 # the instrumented scripts as text, so it fails the dry run. They still run in CI on every
 # PR and, under the audit's keep rules, are always kept; none is a removal candidate.

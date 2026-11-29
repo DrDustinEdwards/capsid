@@ -317,16 +317,27 @@ export function requireSinglePrimary(list: RepoEntry[]): string | null {
     : `repos must have exactly one entry labeled "primary" (found ${primaries})`;
 }
 
+export type RepoMapRow = { namespace: string } & ({ list: RepoEntry[] } | { error: string });
+
+export async function readRepoMap(db: D1Database): Promise<RepoMapRow[]> {
+  const { results } = await db
+    .prepare("SELECT namespace, repos FROM namespaces ORDER BY namespace")
+    .all<{ namespace: string; repos: string | null }>();
+  return (results ?? []).map((r) => ({ namespace: r.namespace, ...parseMappedRepos(r.repos) }));
+}
+
 // Every repo any namespace maps, in namespace order, the primary mapping first for a repo mapped twice.
-export async function mappedRepos(env: Env): Promise<Array<{ namespace: string; repo: string }>> {
-  const { results } = await env.DB.prepare(
-    "SELECT namespace, repos FROM namespaces ORDER BY namespace",
-  ).all<{ namespace: string; repos: string }>();
+export async function mappedRepos(
+  db: D1Database,
+  notChecked?: string[],
+): Promise<Array<{ namespace: string; repo: string }>> {
   const out: Array<{ namespace: string; repo: string; primary: boolean }> = [];
-  for (const row of results) {
-    const parsed = parseMappedRepos(row.repos);
-    if ("error" in parsed) continue;
-    for (const r of parsed.list)
+  for (const row of await readRepoMap(db)) {
+    if ("error" in row) {
+      notChecked?.push(`${row.namespace}'s repo mapping does not parse: ${row.error}`);
+      continue;
+    }
+    for (const r of row.list)
       out.push({ namespace: row.namespace, repo: r.repo, primary: r.label === "primary" });
   }
   out.sort((a, b) => Number(b.primary) - Number(a.primary));
@@ -371,7 +382,7 @@ export async function resolveRepo(
     chosen =
       list.find((r) => r.label === selector) ?? list.find((r) => r.repo.toLowerCase() === want);
     if (!chosen) {
-      const other = (await mappedRepos(env)).find(
+      const other = (await mappedRepos(env.DB)).find(
         (m) => m.repo.toLowerCase() === want || m.repo.toLowerCase().split("/")[1] === want,
       );
       if (!other)
@@ -391,6 +402,19 @@ export async function resolveRepo(
 
 // encodePath keeps "/", so it cannot stop traversal alone: this inner guard refuses "." and ".."
 // segments and repoApiUrl asserts the outer one. Exported for the traversal test.
+export function fetchRawFile(
+  env: Env,
+  owner: string,
+  repo: string,
+  path: string,
+  ref?: string,
+): Promise<Response> {
+  const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
+  return ghFetch(env, owner, repo, `/repos/${owner}/${repo}/contents/${encodePath(path)}${query}`, {
+    headers: { Accept: "application/vnd.github.raw+json" },
+  });
+}
+
 export function encodePath(path: string): string {
   return path
     .split("/")

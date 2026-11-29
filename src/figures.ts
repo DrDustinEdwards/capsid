@@ -1,6 +1,6 @@
 import type { AgentDaily } from "./ops-types/board";
 import { plural } from "@drdustinedwards/site-helpers/text";
-import { DAY_MS, isoWeek } from "./time";
+import { DAY_MS, isoWeek, utcDay } from "./time";
 import { mondayOf } from "./trends-days";
 
 type Plot = typeof import("enarratio/plot");
@@ -26,7 +26,7 @@ export function heatThresholds(values: number[]): [number, number, number, numbe
 
 export function writesYear(plot: Plot, days: string[], counts: Map<string, number>): string | null {
   const last = Date.parse(`${mondayOf(days.at(-1)!)}T00:00:00Z`);
-  const first = new Date(last - 51 * 7 * DAY_MS).toISOString().slice(0, 10);
+  const first = utcDay(new Date(last - 51 * 7 * DAY_MS));
   const inRange = days.filter((d) => d >= first);
   const total = inRange.reduce((n, d) => n + (counts.get(d) ?? 0), 0);
   if (total === 0) return null;

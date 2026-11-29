@@ -1,10 +1,10 @@
+import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runBackup, TABLES } from "../src/backup.ts";
 import { BACKUP_LAST_OK_KEY } from "../src/health.ts";
 import {
   captureErrors,
-  dumpJson,
   fakeD1,
   fakeEnv,
   fakeKv,
@@ -12,6 +12,18 @@ import {
   insertRows,
   type FakeD1Options,
 } from "./fakes.ts";
+
+/** The JSON a dump table holds, read the way d1-dump writes it: gzip when the key ends in .gz. */
+function dumpJson<T = { exported_at: string; table: string; rows: Array<Record<string, unknown>> }>(
+  r2: { objects: Map<string, string | Uint8Array> },
+  key: string,
+): T {
+  const value = r2.objects.get(key);
+  if (value === undefined) throw new Error(`no object ${key}`);
+  if (typeof value === "string") return JSON.parse(value) as T;
+  const bytes = key.endsWith(".gz") ? gunzipSync(value) : value;
+  return JSON.parse(new TextDecoder().decode(bytes)) as T;
+}
 
 // The schema against TABLES, the credential-column check and the dump's file set are test-integration/backup-package.
 

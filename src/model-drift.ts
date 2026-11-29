@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import type { OpsMaintenanceItem } from "./ops-types/views";
-import { listInstalledRepos, parseMappedRepos, type InstalledRepo } from "./github/client";
+import { listInstalledRepos, readRepoMap, type InstalledRepo } from "./github/client";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { readSiteConfig, sitesFrom } from "./ops-sites";
 import type { SystemModel } from "./system-model";
@@ -90,21 +90,16 @@ export async function gatherModelDriftItems(
   model: SystemModel,
   listRepos: (env: Env) => Promise<{ repos: InstalledRepo[] }> = listInstalledRepos,
 ): Promise<{ items: OpsMaintenanceItem[]; read: number }> {
-  const rows = await env.DB.prepare("SELECT namespace, repos FROM namespaces").all<{
-    namespace: string;
-    repos: string;
-  }>();
   const mapped: DriftFacts["mapped"] = [];
   const unreadable: OpsMaintenanceItem[] = [];
-  for (const row of rows.results ?? []) {
-    const parsed = parseMappedRepos(row.repos);
-    if ("list" in parsed)
-      for (const r of parsed.list) mapped.push({ namespace: row.namespace, repo: r.repo });
+  for (const row of await readRepoMap(env.DB)) {
+    if ("list" in row)
+      for (const r of row.list) mapped.push({ namespace: row.namespace, repo: r.repo });
     else
       unreadable.push({
         rule: "model-not-checked",
         namespace: row.namespace,
-        line: `${row.namespace}'s repo mapping could not be read (${parsed.error}), so its repos were not compared with the model.`,
+        line: `${row.namespace}'s repo mapping could not be read (${row.error}), so its repos were not compared with the model.`,
       });
   }
 

@@ -11,6 +11,7 @@ import { COMPLETE_MARKER, latestDump, type R2Like } from "@dustinedwards/d1-dump
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 import { isMain } from "@dustinedwards/devkit/node";
+import { OFFACCOUNT_SOURCES } from "../src/offaccount.ts";
 export interface Site {
   name: string;
   bucket: string;
@@ -20,14 +21,10 @@ export interface DrillRun {
   output: string;
 }
 
-// foxing joins this list when its backup job lands (job_d087b66eef22). txasm's bucket is txasm-books (binding BOOKS); with no FTS5 table it passes d1-dump's search check since 0.8, so it needs no flag.
-export const SITES: Site[] = [
-  { name: "foxhound", bucket: "foxhound-backups" },
-  { name: "carrel", bucket: "carrel-backups" },
-  { name: "germomics", bucket: "germomics-backups" },
-  { name: "txasm", bucket: "txasm-books" },
-  { name: "dustinedwards", bucket: "dustinedwards-backups" },
-];
+// Every site with an Amazon copy except Capsid, whose own dump restore-rehearsal.yml drills weekly.
+export const SITES: Site[] = Object.entries(OFFACCOUNT_SOURCES)
+  .filter(([name]) => name !== "capsid")
+  .map(([name, { bucket }]) => ({ name, bucket }));
 
 // d1-dump's DEFAULT_STALE_HOURS, checked against `now` with --max-age-hours off, so the line's age and verdict read one clock.
 const MAX_AGE_HOURS = 26;

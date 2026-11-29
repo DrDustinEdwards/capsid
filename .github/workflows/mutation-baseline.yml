@@ -1,6 +1,6 @@
 name: Mutation baseline
 
-# THE TEST-SUITE AUDIT'S MEASUREMENT (job_bbf8db13c57b, Dustin 2026-10-03, capsid/decisions.md
+# THE TEST-SUITE AUDIT'S MEASUREMENT (Dustin 2026-10-03, capsid/decisions.md
 # "tests are part of no-bloat, and heavy suites run in CI"). StrykerJS mutates src/ and
 # reports, per mutant, which test files killed it. A test file is a candidate for deletion
 # only when every mutant it kills is also killed by a file that stays, so the report this

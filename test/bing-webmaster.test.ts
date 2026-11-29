@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bingDay, bingWebmaster, pickBingSite, sumStats } from "../src/bing-webmaster.ts";
-import { fakeEnv } from "./fakes.ts";
+import { fakeD1, fakeEnv } from "./fakes.ts";
 
 // The namespace picks the Bing site, only Get methods are called, and the API key never reaches a result.
 
@@ -21,20 +21,6 @@ const ROW = {
   updated_at: "2026-10-01 00:00:00",
   operator: null,
 };
-
-function siteDb() {
-  return {
-    prepare: (sql: string) => ({
-      bind: (...params: unknown[]) => ({
-        first: async () => {
-          if (!/FROM ops_sites WHERE namespace = \?1/.test(sql))
-            throw new Error(`unexpected statement: ${sql}`);
-          return params[0] === ROW.namespace ? ROW : null;
-        },
-      }),
-    }),
-  };
-}
 
 const day = (iso: string) => `/Date(${Date.parse(`${iso}T00:00:00Z`)})/`;
 
@@ -121,7 +107,7 @@ test("queries call only Get methods for the namespace's site, and the key never 
       },
     ],
   });
-  const env = fakeEnv({ DB: siteDb(), BING_WEBMASTER_API_KEY: KEY });
+  const env = fakeEnv({ DB: fakeD1({ sites: [ROW] }).db, BING_WEBMASTER_API_KEY: KEY });
   const r = await bingWebmaster(env, "sample", {}, api.impl, NOW);
   assert.deepEqual(
     api.calls.map((u) => u.pathname.split("/").pop()),
@@ -138,7 +124,7 @@ test("inspect refuses a URL on another host before calling Bing, and no key fetc
   await assert.rejects(
     () =>
       bingWebmaster(
-        fakeEnv({ DB: siteDb(), BING_WEBMASTER_API_KEY: KEY }),
+        fakeEnv({ DB: fakeD1({ sites: [ROW] }).db, BING_WEBMASTER_API_KEY: KEY }),
         "sample",
         { report: "inspect", url: "https://other.example.net/" },
         api.impl,
@@ -147,7 +133,7 @@ test("inspect refuses a URL on another host before calling Bing, and no key fetc
     /must be a page on sample's site/,
   );
   await assert.rejects(
-    () => bingWebmaster(fakeEnv({ DB: siteDb() }), "sample", {}, api.impl, NOW),
+    () => bingWebmaster(fakeEnv({ DB: fakeD1({ sites: [ROW] }).db }), "sample", {}, api.impl, NOW),
     /BING_WEBMASTER_API_KEY is not set/,
   );
   assert.equal(api.calls.length, 0);

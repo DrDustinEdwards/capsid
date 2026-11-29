@@ -16,6 +16,7 @@ import { readCapped } from "@dustinedwards/site-runtime/body";
 import { MINUTE_MS } from "./time";
 import { callSignal } from "./call-signal";
 import { textResponse } from "@dustinedwards/site-runtime/http";
+import { CF_API } from "./ops-cloudflare";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 
 // The signed endpoints that are not MCP: the backup credential mint and the Amazon copy's report.
@@ -155,24 +156,21 @@ async function mintScopedCredential(
 ): Promise<
   { ok: true; credential: ScopedCredential } | { ok: false; status: number; refusal: string }
 > {
-  const resp = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${env.R2_ACCOUNT_ID}/r2/temp-access-credentials`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.R2_TEMP_CRED_TOKEN}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        bucket: scope.bucket,
-        parentAccessKeyId: scope.parentAccessKeyId,
-        permission: "object-read-only",
-        ttlSeconds: CREDENTIAL_TTL_SECONDS,
-        prefixes: [...new Set([scope.prefix, scope.filesPrefix])],
-      }),
-      signal: callSignal(MINT_TIMEOUT_MS),
+  const resp = await fetch(`${CF_API}/accounts/${env.R2_ACCOUNT_ID}/r2/temp-access-credentials`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.R2_TEMP_CRED_TOKEN}`,
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify({
+      bucket: scope.bucket,
+      parentAccessKeyId: scope.parentAccessKeyId,
+      permission: "object-read-only",
+      ttlSeconds: CREDENTIAL_TTL_SECONDS,
+      prefixes: [...new Set([scope.prefix, scope.filesPrefix])],
+    }),
+    signal: callSignal(MINT_TIMEOUT_MS),
+  });
   if (!resp.ok) {
     return {
       ok: false,
