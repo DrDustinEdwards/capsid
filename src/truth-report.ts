@@ -85,7 +85,6 @@ const NAMESPACE_PREFIXES = [
   "txasm/",
   "bsw/",
   "claude-skills/",
-  "recova/",
 ];
 
 export const REPORTS_PREFIX = "reports/";

@@ -1823,10 +1823,6 @@
       "workers": ["bsw"]
     },
     {
-      "repo": "DrDustinEdwards/recova",
-      "why": "Kept off the map (Dustin, 2026-10-23); Foxhound replaces it."
-    },
-    {
       "repo": "DrDustinEdwards/writing",
       "why": "Not a system of its own: Carrel's Writings part (Dustin, 2026-11-03)."
     }
