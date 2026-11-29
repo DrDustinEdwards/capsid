@@ -45,11 +45,13 @@ function env(overrides: Record<string, unknown> = {}) {
 }
 
 // Stubs Access's token and JWKS endpoints; the ID token carries the nonce the flow sent, or `claims` over it.
+// Each stub signs with a new key, so the cached keys are dropped: an unknown kid may not refetch within the cooldown.
 // Returns the token requests' bodies.
 async function stubPortalAccess(
   authorizationUrl: string,
   claims: Record<string, unknown> = {},
 ): Promise<URLSearchParams[]> {
+  forgetKeys();
   const access = await stubAccess({
     issuer: ISSUER,
     audience: "sample-client",
