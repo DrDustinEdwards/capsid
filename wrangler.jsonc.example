@@ -17,7 +17,7 @@
   "minify": true,
   "keep_names": false,
   "upload_source_maps": true,
-  // Logs on, and traces at one invocation in ten (job_beedff911c01; Cloudflare's Workers
+  // Logs on, and traces at one invocation in ten (Cloudflare's Workers
   // best-practices guide says to enable both with head_sampling_rate). Traces are beta,
   // stored traces bill under Observability pricing from 2026-12-01 with 7-day retention,
   // and the traffic is a five-minute cron tick plus operator tool calls, so a tenth

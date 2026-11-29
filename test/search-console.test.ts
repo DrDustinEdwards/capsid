@@ -7,7 +7,7 @@ import {
   resetSearchConsoleToken,
   searchConsole,
 } from "../src/search-console.ts";
-import { fakeEnv } from "./fakes.ts";
+import { fakeD1, fakeEnv } from "./fakes.ts";
 import { testPem } from "./test-pem.ts";
 
 const NOW = new Date("2026-10-18T12:00:00.000Z");
@@ -25,20 +25,6 @@ const ROW = {
   updated_at: "2026-10-01 00:00:00",
   operator: null,
 };
-
-function siteDb(rows: Array<typeof ROW>) {
-  return {
-    prepare: (sql: string) => ({
-      bind: (...params: unknown[]) => ({
-        first: async () => {
-          if (!/FROM ops_sites WHERE namespace = \?1/.test(sql))
-            throw new Error(`unexpected statement: ${sql}`);
-          return rows.find((r) => r.namespace === params[0]) ?? null;
-        },
-      }),
-    }),
-  };
-}
 
 const serviceAccountKey = async () =>
   JSON.stringify({
@@ -128,7 +114,10 @@ test("performance signs in with a read-only assertion, picks the namespace's pro
     { siteUrl: "sc-domain:other.example.net", permissionLevel: "siteOwner" },
     { siteUrl: "sc-domain:sample.example.com", permissionLevel: "siteRestrictedUser" },
   ]);
-  const env = fakeEnv({ DB: siteDb([ROW]), GSC_SERVICE_ACCOUNT_KEY: await serviceAccountKey() });
+  const env = fakeEnv({
+    DB: fakeD1({ sites: [ROW] }).db,
+    GSC_SERVICE_ACCOUNT_KEY: await serviceAccountKey(),
+  });
   const r = await searchConsole(
     env,
     "sample",
@@ -174,7 +163,10 @@ test("performance signs in with a read-only assertion, picks the namespace's pro
 test("inspect refuses a URL on another host before signing in, and a property the account cannot read names the fix", async () => {
   resetSearchConsoleToken();
   const g = google([{ siteUrl: "sc-domain:other.example.net", permissionLevel: "siteOwner" }]);
-  const env = fakeEnv({ DB: siteDb([ROW]), GSC_SERVICE_ACCOUNT_KEY: await serviceAccountKey() });
+  const env = fakeEnv({
+    DB: fakeD1({ sites: [ROW] }).db,
+    GSC_SERVICE_ACCOUNT_KEY: await serviceAccountKey(),
+  });
   await assert.rejects(
     () =>
       searchConsole(
@@ -196,7 +188,7 @@ test("inspect refuses a URL on another host before signing in, and a property th
 test("with no key set, it says what is missing and fetches nothing", async () => {
   const g = google([]);
   await assert.rejects(
-    () => searchConsole(fakeEnv({ DB: siteDb([ROW]) }), "sample", {}, g.impl, NOW),
+    () => searchConsole(fakeEnv({ DB: fakeD1({ sites: [ROW] }).db }), "sample", {}, g.impl, NOW),
     /GSC_SERVICE_ACCOUNT_KEY .* is not set/,
   );
   assert.equal(g.calls.length, 0);

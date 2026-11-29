@@ -1,5 +1,5 @@
 // Gate 8's decisions, apart from verify-live.mjs so they can be tested. Node standard library only (the live job runs no npm ci).
-// Every other gate stops short of the MCP connection, so a deploy that broke every tool call passed them all (job_bb06c9be24c4). This one makes a client's calls through /ops/mcp with the live-probe key (scripts/roles.ts) in both protocol eras:
+// Every other gate stops short of the MCP connection, so a deploy that broke every tool call passed them all. This one makes a client's calls through /ops/mcp with the live-probe key (scripts/roles.ts) in both protocol eras:
 //   2025-11-25  initialize, notifications/initialized, tools/list, tools/call capsid_read_doc
 //   2026-07-28  server/discover, tools/list, tools/call capsid_read_doc, each with the _meta envelope
 // When src/mcp-handler.ts stops passing isLegacyRequest to routeMcpEra, 2025-11-25 leaves ERAS in the same pull request.

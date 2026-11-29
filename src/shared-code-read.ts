@@ -2,15 +2,14 @@ import { kvCached } from "@dustinedwards/site-runtime/kv-cache";
 import { mapLimit } from "./map-limit";
 import type { FetchLike } from "./http";
 import type { Env } from "./env";
-import { ghFetch } from "./github/client";
-import { parseReposList } from "./github/client";
+import { fetchRawFile, ghFetch } from "./github/client";
+import { readRepoMap } from "./github/client";
 import { callSignal } from "./call-signal";
 import { readPackageConfig } from "./ops-package-config";
 import { noBloatJobs, npmLockVersions, pnpmLockVersions, workflowPins } from "./lockfiles";
 import { bundledModel } from "./public-data";
 import type { SystemModel } from "./system-model";
 import type { SharedCodeView } from "./ops-types/feed";
-import { fromBase64Text } from "@dustinedwards/site-runtime/encoding";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 import {
@@ -87,24 +86,10 @@ async function readNpmVersions(fetchImpl: FetchLike, name: string): Promise<stri
   return Object.keys(doc.versions ?? {});
 }
 
-// A repo's root package.json, on its default branch, through the App. Uncached.
-async function readRootManifest(env: Env, full: string): Promise<RootManifest> {
-  const [owner, repo] = full.split("/");
-  const resp = await ghFetch(env, owner, repo, `/repos/${owner}/${repo}/contents/package.json`);
-  if (!resp.ok) {
-    await resp.body?.cancel();
-    throw new Error(`GitHub answered ${resp.status} for ${full}'s package.json`);
-  }
-  const data = (await resp.json()) as { content?: unknown; encoding?: unknown };
-  if (data.encoding !== "base64" || typeof data.content !== "string")
-    throw new Error(`${full}'s package.json came back without its content`);
-  return rootManifest(fromBase64Text(data.content));
-}
-
 async function readRelease(env: Env, full: string, fetchImpl: FetchLike): Promise<ReleaseRead> {
   let manifest: RootManifest;
   try {
-    manifest = await readRootManifest(env, full);
+    manifest = rootManifest(await rawFile(env, full, "package.json"));
   } catch (err) {
     return { manifest: errorMessage(err), npm: null };
   }
@@ -132,13 +117,7 @@ function depsOf(raw: string): Record<string, string> {
 // reads a few hundred files and would otherwise write as many cache keys.
 async function rawFile(env: Env, full: string, path: string): Promise<string> {
   const [owner, repo] = full.split("/");
-  const resp = await ghFetch(
-    env,
-    owner,
-    repo,
-    `/repos/${owner}/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`,
-    { headers: { Accept: "application/vnd.github.raw+json" } },
-  );
+  const resp = await fetchRawFile(env, owner, repo, path);
   if (!resp.ok) {
     await resp.body?.cancel();
     throw new Error(`GitHub answered ${resp.status} for ${full}'s ${path}`);
@@ -345,18 +324,10 @@ async function buildSharedCode(
       apps_failed: [],
       packages: [],
     };
-  const rows =
-    (
-      await env.DB.prepare("SELECT namespace, repos FROM namespaces").all<{
-        namespace: string;
-        repos: string;
-      }>()
-    ).results ?? [];
   const namespaceOf = new Map<string, string>();
-  for (const row of rows) {
-    const parsed = parseReposList(row.repos);
-    if ("list" in parsed)
-      for (const r of parsed.list)
+  for (const row of await readRepoMap(env.DB)) {
+    if ("list" in row)
+      for (const r of row.list)
         if (!namespaceOf.has(r.repo.toLowerCase()))
           namespaceOf.set(r.repo.toLowerCase(), row.namespace);
   }

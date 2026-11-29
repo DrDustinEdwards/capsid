@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { ghFetch, parseReposList } from "./github/client";
+import { ghFetch, mappedRepos } from "./github/client";
 import { ciVerdict, readAllPages, readCheckRuns } from "./github/pr-files";
 import { readSnapshot } from "./ops-snapshot";
 import { externalFence } from "./provenance";
@@ -24,33 +24,6 @@ interface RawPr {
   created_at: string;
   user?: { login?: string } | null;
   head: { sha: string; ref: string };
-}
-
-/** The repos each registered namespace maps, deduplicated across namespaces. */
-export async function mappedRepos(
-  db: D1Database,
-  notChecked?: string[],
-): Promise<Array<{ namespace: string; repo: string }>> {
-  const { results } = await db
-    .prepare("SELECT namespace, repos FROM namespaces ORDER BY namespace")
-    .all<{ namespace: string; repos: string }>();
-  const seen = new Set<string>();
-  const out: Array<{ namespace: string; repo: string }> = [];
-  for (const row of results ?? []) {
-    const parsed = parseReposList(row.repos);
-    if ("error" in parsed) {
-      notChecked?.push(
-        `${row.namespace}'s repo mapping does not parse, so its pull requests were not read: ${parsed.error}`,
-      );
-      continue;
-    }
-    for (const entry of parsed.list) {
-      if (seen.has(entry.repo)) continue;
-      seen.add(entry.repo);
-      out.push({ namespace: row.namespace, repo: entry.repo });
-    }
-  }
-  return out;
 }
 
 async function openPrs(

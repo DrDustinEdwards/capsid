@@ -1,4 +1,3 @@
-import { gunzipSync } from "node:zlib";
 import type { DatabaseSync } from "node:sqlite";
 import type { OpsFeedData } from "../src/ops-feed.ts";
 import {
@@ -61,17 +60,6 @@ export function fakeKv(opts: FakeKvOptions = {}): FakeKv {
     keysUnder: (prefix) => [...store.keys()].filter((k) => k.startsWith(prefix)),
     kv,
   };
-}
-
-/** The JSON a dump table holds, read the way d1-dump writes it: gzip when the key ends in .gz. */
-export function dumpJson<
-  T = { exported_at: string; table: string; rows: Array<Record<string, unknown>> },
->(r2: { objects: Map<string, string | Uint8Array> }, key: string): T {
-  const value = r2.objects.get(key);
-  if (value === undefined) throw new Error(`no object ${key}`);
-  if (typeof value === "string") return JSON.parse(value) as T;
-  const bytes = key.endsWith(".gz") ? gunzipSync(value) : value;
-  return JSON.parse(new TextDecoder().decode(bytes)) as T;
 }
 
 interface FakeR2 {
@@ -178,6 +166,7 @@ export interface FakeD1Options {
   links?: Row[];
   auditLog?: Row[];
   agents?: Row[];
+  sites?: Row[];
   // A concurrent writer, run once after the handler's first read of a documents row
   // (not the commit-time `SELECT updated_at`) and before its batch.
   raceAfterPreRead?: (sql: DatabaseSync, target: { namespace: string; path: string }) => void;
@@ -219,6 +208,7 @@ export function fakeD1(opts: FakeD1Options = {}): FakeD1 {
   insertRows(sql, "document_links", opts.links ?? []);
   insertRows(sql, "audit_log", opts.auditLog ?? []);
   insertRows(sql, "agents", opts.agents ?? []);
+  insertRows(sql, "ops_sites", opts.sites ?? []);
 
   const inner = d1(sql);
   const reads: Recorded[] = [];

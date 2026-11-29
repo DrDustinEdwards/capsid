@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import type { FetchLike } from "./http";
-import { CF_API, CF_GRAPHQL, cfGetAll, cloudflareCredentials } from "./ops-cloudflare";
+import { CF_API, CF_GRAPHQL, cloudflareCredentials, readRumSites } from "./ops-cloudflare";
 import {
   AI_SEARCH_BOTS,
   AI_TRAINING_BOTS,
@@ -129,13 +129,7 @@ async function siteTagFor(
   account: string,
   host: string,
 ): Promise<string> {
-  const rows = (await cfGetAll(
-    fetchImpl,
-    token,
-    `${CF_API}/accounts/${encodeURIComponent(account)}/rum/site_info/list`,
-    "the Web Analytics sites list",
-    50,
-  )) as Array<Record<string, unknown>>;
+  const rows = await readRumSites(fetchImpl, token, account);
   // A site names its host at the top for a manual setup, and through its ruleset's zone
   // (or its rules' hosts) for the automatic one; the reference does not say which a row
   // carries, so every place is read.

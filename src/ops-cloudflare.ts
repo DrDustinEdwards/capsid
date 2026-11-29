@@ -171,18 +171,27 @@ async function readCustomDomains(
 
 export const WEB_ANALYTICS_PERMISSION = "Account / Account Settings / Read";
 
-export async function readWebAnalyticsSites(
+/** The account's Web Analytics sites, as Cloudflare lists them. */
+export async function readRumSites(
   fetchImpl: FetchLike,
   token: string,
   account: string,
-): Promise<WebAnalyticsSite[]> {
-  const rows = await cfGetAll(
+): Promise<Array<Record<string, unknown>>> {
+  return (await cfGetAll(
     fetchImpl,
     token,
     `${CF_API}/accounts/${encodeURIComponent(account)}/rum/site_info/list`,
     { what: "the Web Analytics sites list", permission: WEB_ANALYTICS_PERMISSION },
     50,
-  );
+  )) as Array<Record<string, unknown>>;
+}
+
+export async function readWebAnalyticsSites(
+  fetchImpl: FetchLike,
+  token: string,
+  account: string,
+): Promise<WebAnalyticsSite[]> {
+  const rows = await readRumSites(fetchImpl, token, account);
   const out: WebAnalyticsSite[] = [];
   for (const row of rows as Array<{
     host?: unknown;

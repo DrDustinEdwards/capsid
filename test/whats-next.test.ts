@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mappedRepos, whatsNext } from "../src/whats-next.ts";
+import { mappedRepos } from "../src/github/client.ts";
+import { whatsNext } from "../src/whats-next.ts";
 import type { PortalPr } from "../src/ops-types/board.ts";
 import { fakeEnv, fakeKv, withFetch, type Route } from "./fakes.ts";
 
@@ -94,7 +95,7 @@ const byNumber = (prs: PortalPr[], n: number) => {
   return found;
 };
 
-test("mappedRepos dedupes a repo two namespaces map, keeping the first namespace by name", async () => {
+test("mappedRepos dedupes a repo two namespaces map, keeping the first namespace by name when neither is primary", async () => {
   const out = await mappedRepos(
     db({
       namespaces: [

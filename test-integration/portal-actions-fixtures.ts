@@ -1,25 +1,18 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { resetCapsidDb } from "./reset-db";
-import { expect } from "vitest";
 import worker from "../src/index";
 import { portalSessionCookie } from "../src/portal-auth";
 import type { Env } from "../src/env";
-import {
-  PORTAL_CSRF_HEADER,
-  PORTAL_PERFORM_PATH,
-  PORTAL_PREVIEW_PATH,
-} from "../src/portal-actions";
-import type { PortalPreview } from "../src/ops-types/portal";
+import { PORTAL_CSRF_HEADER, PORTAL_PERFORM_PATH } from "../src/portal-actions";
 
-export const ORIGIN = "https://capsid.test";
-export const SECRET = "integration-portal-cookie-key";
+const ORIGIN = "https://capsid.test";
+const SECRET = "integration-portal-cookie-key";
 export const CSRF = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
-export const NOW = new Date();
 export const ACTOR = "access:admin@example.com";
 
 export const OPERATOR_TOKEN = "integration-operator-token-0000000000000";
 
-export const CF_ACCOUNT = "sample-account";
+const CF_ACCOUNT = "sample-account";
 
 export function workerEnv(): Env {
   return {
@@ -37,10 +30,10 @@ export const githubCalls: string[] = [];
 export const GITHUB_PR = "https://api.github.com/repos/example/capsid/pulls/41";
 // The secret value is read here only to check both sides got the same one and that it reached no audit row.
 export const secretPuts: Array<{ script: string; name: string; text: string }> = [];
-export const SECRETS_URL = new RegExp(
+const SECRETS_URL = new RegExp(
   `^https://api\\.cloudflare\\.com/client/v4/accounts/${CF_ACCOUNT}/workers/scripts/([^/]+)/secrets$`,
 );
-export const passThrough = globalThis.fetch;
+const passThrough = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
@@ -147,15 +140,3 @@ export type Case = {
 
 export const performToken = (token: string) =>
   call(PORTAL_PERFORM_PATH, { method: "POST", body: { token } });
-
-export async function previewAndPerform(
-  action: string,
-  params: Record<string, string>,
-): Promise<PortalPreview> {
-  const preview = (await (
-    await call(PORTAL_PREVIEW_PATH, { method: "POST", body: { action, params } })
-  ).json()) as PortalPreview;
-  const performed = await performToken(preview.token);
-  expect(performed.status, await performed.clone().text()).toBe(200);
-  return preview;
-}

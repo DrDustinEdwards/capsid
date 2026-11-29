@@ -1,14 +1,14 @@
 import type { Env } from "./env";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { pruneNotFound } from "@dustinedwards/site-runtime/not-found";
-import { DAY_MS } from "./time";
+import { DAY_MS, utcDay } from "./time";
 
 const VERSION_RETENTION_DAYS = 90;
 const AUDIT_RETENTION_DAYS = 365;
 const DEPLOY_RETENTION_DAYS = 365;
 
 function cutoffDay(now: Date, days: number): string {
-  return new Date(now.getTime() - days * DAY_MS).toISOString().slice(0, 10);
+  return utcDay(new Date(now.getTime() - days * DAY_MS));
 }
 
 // R2's bulk delete refuses more than 1000 keys rather than truncating, which would throw before backup:last-ok is stamped.

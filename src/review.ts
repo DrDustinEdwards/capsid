@@ -13,7 +13,7 @@ import {
   type Finding,
   type Verdict,
 } from "./review-answer";
-import { ghFetch } from "./github/client";
+import { fetchRawFile, ghFetch } from "./github/client";
 import { readPrFiles, type PrFileRow } from "./github/pr-files";
 import { bearerToken } from "@dustinedwards/site-runtime/agent-keys";
 import { textResponse } from "@dustinedwards/site-runtime/http";
@@ -179,15 +179,7 @@ async function readPull(env: Env, who: ReviewCaller): Promise<Pull> {
 
 // CLAUDE.md as it stands at the base. Missing is not an error: not every repository has one.
 async function readRules(env: Env, who: ReviewCaller, base: string): Promise<string> {
-  const resp = await ghFetch(
-    env,
-    who.owner,
-    who.repo,
-    `/repos/${who.owner}/${who.repo}/contents/CLAUDE.md?ref=${base}`,
-    {
-      headers: { Accept: "application/vnd.github.raw+json" },
-    },
-  );
+  const resp = await fetchRawFile(env, who.owner, who.repo, "CLAUDE.md", base);
   return resp.ok ? (await resp.text()).slice(0, MAX_CONTEXT_CHARS) : "";
 }
 

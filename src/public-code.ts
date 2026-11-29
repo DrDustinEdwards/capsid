@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { ghFetch } from "./github/client";
+import { fetchRawFile } from "./github/client";
 import { CodeMapSchema, type PublicCode } from "./public-code-schema";
 import { publicRepos, type RepoPrivacy, type SystemModel } from "./system-model";
 
@@ -17,15 +17,7 @@ const MAX_FILE_BYTES = 8_000_000;
 // file). Any other failure throws.
 export async function readCodeMap(env: Env, repoFull: string): Promise<unknown> {
   const [owner, repo] = repoFull.split("/");
-  const resp = await ghFetch(
-    env,
-    owner,
-    repo,
-    `/repos/${owner}/${repo}/contents/${FILE}?ref=${BRANCH}`,
-    {
-      headers: { Accept: "application/vnd.github.raw+json" },
-    },
-  );
+  const resp = await fetchRawFile(env, owner, repo, FILE, BRANCH);
   if (resp.status === 404) return null;
   if (!resp.ok) throw new Error(`code map read failed for ${repoFull} (${resp.status})`);
   const text = await resp.text();

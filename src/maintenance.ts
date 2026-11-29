@@ -9,6 +9,7 @@ import { gatherModelDriftItems } from "./model-drift";
 import { readFactsDrift } from "./system-facts-store";
 import { bundledModel } from "./public-data";
 import { gatherRuleDocItems } from "./rule-docs";
+import { utcDay } from "./time";
 
 const MAINTENANCE_KEY = "maintenance:list";
 export const MAINTENANCE_LAST_KEY = "maintenance:last";
@@ -86,7 +87,7 @@ export async function maintenanceTick(
   branchReaders?: BranchReaders,
   driftReader?: DriftReader,
 ): Promise<MaintenanceReport> {
-  const today = now.toISOString().slice(0, 10);
+  const today = utcDay(now);
   if (now.getUTCHours() < DAILY_AFTER_UTC_HOUR)
     return { ran: false, note: `before ${DAILY_AFTER_UTC_HOUR}:00 UTC` };
   const last = await env.APP_KV.get(MAINTENANCE_LAST_KEY).catch(() => null);

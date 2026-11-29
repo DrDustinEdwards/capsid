@@ -1,7 +1,7 @@
 import { kvCached } from "@dustinedwards/site-runtime/kv-cache";
 import { z } from "zod";
 import type { Env } from "./env";
-import { ghFetch } from "./github/client";
+import { fetchRawFile } from "./github/client";
 import { bounded } from "./limits";
 import type { CompletenessView } from "./ops-types/feed";
 
@@ -135,13 +135,7 @@ export async function readCompleteness(
 async function buildCompleteness(env: Env, now: Date): Promise<CompletenessView> {
   let raw: unknown;
   try {
-    const resp = await ghFetch(
-      env,
-      OWNER,
-      REPO,
-      `/repos/${OWNER}/${REPO}/contents/${FILE}?ref=${BRANCH}`,
-      { headers: { Accept: "application/vnd.github.raw+json" } },
-    );
+    const resp = await fetchRawFile(env, OWNER, REPO, FILE, BRANCH);
     if (resp.status === 404)
       return emptyView(
         now,

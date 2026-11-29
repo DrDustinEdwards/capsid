@@ -1,11 +1,13 @@
 import { readDocument } from "./doc-reads";
 import type { Env } from "./env";
-import { listInstalledRepos, parseMappedRepos, type InstalledRepo } from "./github/client";
+import {
+  listInstalledRepos,
+  readRepoMap as readRepoRows,
+  type InstalledRepo,
+} from "./github/client";
 
-// Repos the GitHub App can see that no namespace maps. A repo is reachable through
-// Capsid's tools only if a namespace maps it, and the mapping is the authorization
-// boundary, so this module only finds the gap. It never
-// maps: the seat or Dustin does, through capsid_admin_manage_namespaces action update.
+// Repos the GitHub App can see that no namespace maps. The mapping is the authorization boundary,
+// so this module only finds the gap; Dustin maps with capsid_admin_manage_namespaces.
 
 // Repos that are unmapped on purpose (archived, frozen, or deleted soon), one owner/name
 // per line, `#` comments allowed. An unsigned document is enough: it can only silence a
@@ -16,7 +18,6 @@ const UNMAPPED_ON_PURPOSE_PATH = "unmapped-repos.md";
 export interface RepoMapRead {
   installed: InstalledRepo[];
   installations: number;
-  // Lowercased owner/name of every repo any namespace maps.
   mapped: Set<string>;
   onPurpose: Set<string>;
   namespaces: string[];
@@ -73,19 +74,15 @@ export async function readRepoMap(env: Env): Promise<RepoMapRead> {
       `the App's ${installations} installation(s) list no repositories at all, which is not believable`,
     );
   }
-  const { results } = await env.DB.prepare(
-    "SELECT namespace, repos FROM namespaces ORDER BY namespace",
-  ).all<{ namespace: string; repos: string | null }>();
   const mapped = new Set<string>();
   const namespaces: string[] = [];
-  for (const row of results ?? []) {
+  for (const row of await readRepoRows(env.DB)) {
     namespaces.push(row.namespace);
-    const parsed = parseMappedRepos(row.repos);
-    if ("error" in parsed)
+    if ("error" in row)
       throw new Error(
-        `namespace ${row.namespace} has a corrupt repos mapping, so what is unmapped cannot be judged: ${parsed.error}`,
+        `namespace ${row.namespace} has a corrupt repos mapping, so what is unmapped cannot be judged: ${row.error}`,
       );
-    for (const { repo } of parsed.list) mapped.add(repo.toLowerCase());
+    for (const { repo } of row.list) mapped.add(repo.toLowerCase());
   }
   const doc = await readDocument(env.DB, UNMAPPED_ON_PURPOSE_NS, UNMAPPED_ON_PURPOSE_PATH);
   return {

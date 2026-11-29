@@ -3,7 +3,7 @@ import { expect } from "vitest";
 import { githubCalls, Case, GITHUB_PR } from "./portal-actions-fixtures";
 import { SITE_CASES } from "./portal-actions-site-cases";
 
-export const AGENT_CASES: Record<string, Case> = {
+const AGENT_CASES: Record<string, Case> = {
   pr_close: {
     params: async () => {
       githubCalls.length = 0;

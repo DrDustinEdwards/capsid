@@ -1,3 +1,4 @@
+import { toSqlTime } from "@dustinedwards/site-runtime/time";
 import { sendEmail } from "@dustinedwards/site-runtime/email";
 import type { Env } from "./env";
 import { PORTAL_HOST } from "./portal-host";
@@ -71,7 +72,7 @@ async function composeDigest(
   const rolled = await env.DB.prepare(
     `SELECT repo, head_sha, outcome FROM deploy_outcomes WHERE outcome IN ('rolled_back', 'rollback_failed') AND recorded_at >= ?1 ORDER BY recorded_at LIMIT 20`,
   )
-    .bind(since.replace("T", " ").slice(0, 19))
+    .bind(toSqlTime(since))
     .all<{ repo: string; head_sha: string; outcome: string }>();
   const rollbacks = rolled.results ?? [];
 
@@ -92,7 +93,7 @@ async function composeDigest(
   );
 
   const day = utcDay(now);
-  const text: string[] = [`Capsid, ${day}. Since ${since.replace("T", " ").slice(0, 16)} UTC.`, ""];
+  const text: string[] = [`Capsid, ${day}. Since ${toSqlTime(since).slice(0, 16)} UTC.`, ""];
   const section = (title: string, lines: string[]) => {
     if (lines.length) text.push(title, ...lines, "");
   };

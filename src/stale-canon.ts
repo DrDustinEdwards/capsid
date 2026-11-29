@@ -3,6 +3,7 @@ import { isCanonPath } from "./canon";
 import { ghFetch, resolveRepo } from "./github/client";
 import { readPrFiles, type PrFileRow } from "./github/pr-files";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
+import { fnv1a32 } from "@dustinedwards/site-runtime/encoding";
 import type { Finding } from "./watcher-detect";
 import { DAY_MS, timeMs } from "./time";
 import { mapLimit } from "./map-limit";
@@ -176,21 +177,10 @@ export function staleCanonFlags(
   return flags;
 }
 
-// FNV-1a, 32 bits: a short stable tag for a document path inside a fingerprint, which
-// must hold no "]" (the title carries it in brackets).
-function tag(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h.toString(16).padStart(8, "0");
-}
-
 const STALE_CANON_PREFIX = "stale-canon-";
 
 export function staleCanonFingerprint(flag: Pick<StaleFlag, "namespace" | "doc" | "pr">): string {
-  return `${STALE_CANON_PREFIX}${flag.namespace}-${flag.pr}-${tag(flag.doc)}`;
+  return `${STALE_CANON_PREFIX}${flag.namespace}-${flag.pr}-${fnv1a32(flag.doc)}`;
 }
 
 const describe = (c: Cited): string =>

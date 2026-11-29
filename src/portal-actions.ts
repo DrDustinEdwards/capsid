@@ -19,7 +19,7 @@ import { refuseCrossSite } from "@dustinedwards/site-runtime/origin";
 import { readCapped, requireJson } from "@dustinedwards/site-runtime/body";
 import type { Env } from "./env";
 import { capsidStatus } from "./status";
-import { parseReposList } from "./github/client";
+import { readRepoMap } from "./github/client";
 import { opsFeed, OPS_RETURN_TO, PORTAL_CSRF_COOKIE, type OpsFeedData } from "./ops-feed";
 import { isoTime } from "./ops-live";
 import type { PortalActivity, PortalNamespaces, PortalPerformed } from "./ops-types/portal";
@@ -45,8 +45,6 @@ export const PORTAL_CSRF_HEADER = "X-Capsid-CSRF";
 
 // Same cap as the consent form, applied at the stream before parsing.
 const BODY_MAX_BYTES = 65_536;
-
-// The routes.
 
 type Gated =
   | { ok: true; email: string; user: PortalUser; csrf: string; body: Record<string, unknown> }
@@ -190,18 +188,8 @@ export async function handlePortalPerform(
 export const handlePortalNamespaces = behindGate(async (_request, env, now) => {
   const status = await capsidStatus(env);
   // Each project's repo mapping, so the Projects page can show it and edit it in place.
-  const mapped = await env.DB.prepare("SELECT namespace, repos FROM namespaces").all<{
-    namespace: string;
-    repos: string;
-  }>();
   const reposOf = new Map(
-    mapped.results.map((r) => {
-      const parsed = parseReposList(r.repos);
-      return [
-        r.namespace,
-        "error" in parsed ? [] : parsed.list.map((e) => ({ repo: e.repo, label: e.label })),
-      ] as const;
-    }),
+    (await readRepoMap(env.DB)).map((r) => [r.namespace, "error" in r ? [] : r.list] as const),
   );
   const body: PortalNamespaces = {
     generated: now.toISOString(),

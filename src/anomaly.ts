@@ -1,5 +1,6 @@
 import { slugify } from "@drdustinedwards/site-helpers/slug";
 import type { Finding } from "./watcher-detect";
+import { toSqlTime } from "@dustinedwards/site-runtime/time";
 import { HOUR_MS } from "./time";
 
 // ANOMALY RULES ON THE AUDIT LOG (capsid/research/design-owasp-hardening.md): a hit is a watcher
@@ -19,10 +20,7 @@ export interface ActionHour {
 }
 
 function anomalySince(now: Date): string {
-  return new Date(now.getTime() - (BASELINE_DAYS * 24 + RECENT_HOURS) * HOUR_MS)
-    .toISOString()
-    .slice(0, 19)
-    .replace("T", " ");
+  return toSqlTime(now.getTime() - (BASELINE_DAYS * 24 + RECENT_HOURS) * HOUR_MS);
 }
 
 /**
@@ -89,7 +87,7 @@ export function anomalyFindings(rows: readonly ActionHour[], now: Date): Finding
         out.push(
           mk(
             `anomaly-first-use-${slug(actor)}`,
-            `${actor} was first used at ${String(local).padStart(2, "0")}:00 Chicago time`,
+            `${actor} was used at ${String(local).padStart(2, "0")}:00 Chicago time, its first use in ${BASELINE_DAYS} days`,
             [
               `first audit row in the hour ${first.hour}:00Z (${first.action})`,
               `no row in the ${BASELINE_DAYS} days before`,

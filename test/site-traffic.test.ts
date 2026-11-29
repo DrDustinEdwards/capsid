@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { siteTraffic } from "../src/site-traffic.ts";
-import { fakeEnv } from "./fakes.ts";
+import { fakeD1, fakeEnv } from "./fakes.ts";
 
 const NOW = new Date("2026-10-25T12:00:00.000Z");
 const ROW = {
@@ -16,18 +16,6 @@ const ROW = {
   updated_at: "2026-10-01 00:00:00",
   operator: null,
 };
-
-const siteDb = () => ({
-  prepare: (sql: string) => ({
-    bind: (...params: unknown[]) => ({
-      first: async () => {
-        if (!/FROM ops_sites WHERE namespace = \?1/.test(sql))
-          throw new Error(`unexpected statement: ${sql}`);
-        return params[0] === ROW.namespace ? ROW : null;
-      },
-    }),
-  }),
-});
 
 test("not_found asks for the namespace's own host only and lists scanners' probes after real pages", async () => {
   const calls: Array<{
@@ -45,7 +33,7 @@ test("not_found asks for the namespace's own host only and lists scanners' probe
     });
   };
   const env = fakeEnv({
-    DB: siteDb(),
+    DB: fakeD1({ sites: [ROW] }).db,
     CF_OPS_TOKEN: "fake-token",
     CF_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
   });
@@ -84,7 +72,7 @@ test("ai_crawlers names each crawler by Prelum's lists, the longest name first, 
       ],
     });
   const env = fakeEnv({
-    DB: siteDb(),
+    DB: fakeD1({ sites: [ROW] }).db,
     CF_OPS_TOKEN: "fake-token",
     CF_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
   });
@@ -108,7 +96,7 @@ test("server_errors lists 5xx by path and status, and fits capsid_inspect_repo's
           ],
         });
   const env = fakeEnv({
-    DB: siteDb(),
+    DB: fakeD1({ sites: [ROW] }).db,
     CF_OPS_TOKEN: "fake-token",
     CF_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
   });
