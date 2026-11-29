@@ -15,6 +15,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { isMain } from "@dustinedwards/devkit/node";
 import { webManifest } from "@drdustinedwards/site-helpers/icons";
 import { llmsDocument } from "@drdustinedwards/site-helpers/llms";
 import {
@@ -298,7 +299,7 @@ export async function build({
   return { pages: pages.length, out, content };
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const { values } = parseArgs({
     options: {
       model: { type: "string" },
