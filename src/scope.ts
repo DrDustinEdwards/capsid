@@ -34,6 +34,8 @@ export const TOOL_GRANTS: Record<string, ToolRequirement> = {
   capsid_inspect_repo: "read",
   capsid_close_pr: "write",
   capsid_read_status: "read",
+  // The Grok Bot's own agent key, scoped to this tool alone; the one-time token is the real gate.
+  capsid_reply_grokbot: "write",
 
   capsid_admin_whats_next: "admin_read",
   // The namespace-to-repo mapping is the authorization boundary: a write driver that could edit it

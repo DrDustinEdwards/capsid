@@ -58,6 +58,8 @@ export async function pruneD1(
 
 // Pruned after the export; a failure is logged and never fails the run, the dump being marked.
 export const DAILY_RETENTION_DAYS = 90;
+// A Grok Bot reply slot stays readable for a week after it closes.
+const GROKBOT_KEEP_MS = 7 * 24 * 3600_000;
 export async function pruneDaily(env: Env, now: Date): Promise<void> {
   try {
     await pruneNotFound(env.DB, { days: DAILY_RETENTION_DAYS, now });
@@ -66,6 +68,9 @@ export async function pruneDaily(env: Env, now: Date): Promise<void> {
       .run();
     await env.DB.prepare("DELETE FROM portal_session_ends WHERE expires_at < ?1")
       .bind(now.getTime())
+      .run();
+    await env.DB.prepare("DELETE FROM grokbot_replies WHERE expires_at < ?1")
+      .bind(now.getTime() - GROKBOT_KEEP_MS)
       .run();
   } catch (err) {
     logEvent(

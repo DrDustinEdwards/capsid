@@ -25,6 +25,14 @@ import {
   sharedGrantRefusal,
 } from "./scope";
 
+// Arguments that are credentials by name, whatever their shape, on every tool: capsid_reply_grokbot's
+// one-time token and capsid_admin_run_controls' confirm token are short, so the log would keep them whole.
+const SECRET_ARGS = new Set(["token"]);
+const withoutSecretArgs = (args: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(args).map(([k, v]) => [k, SECRET_ARGS.has(k) ? "[redacted]" : v]),
+  );
+
 // Spelled here, not imported from tools/docs.ts, so the enforcement point does not import the modules it guards (a cycle).
 function deny(message: string) {
   return { content: [{ type: "text" as const, text: message }], isError: true };
@@ -213,7 +221,7 @@ export function guardRegistrations(
         callId: crypto.randomUUID(),
         caller: agent.actor,
         tool: name,
-        args: await loggedArgs(args),
+        args: await loggedArgs(withoutSecretArgs(args)),
         server: log.server,
         clientId: log.clientId,
         clientName: log.clientName,
