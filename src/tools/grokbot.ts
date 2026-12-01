@@ -167,7 +167,7 @@ export function readGrokbotInbox(ctx: ToolCtx): Action {
   return action({}, async () => {
     const { results } = await ctx.db
       .prepare(
-        "UPDATE grokbot_replies SET taken_at = ?1 WHERE started_by_bot = 1 AND taken_at IS NULL RETURNING thread_id, replied_at, reply",
+        "UPDATE grokbot_replies SET taken_at = ?1 WHERE started_by_bot = 1 AND taken_at IS NULL AND expires_at >= ?1 RETURNING thread_id, replied_at, reply",
       )
       .bind(Date.now())
       .all<{ thread_id: string; replied_at: number; reply: string }>();
