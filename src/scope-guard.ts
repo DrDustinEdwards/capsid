@@ -25,8 +25,8 @@ import {
   sharedGrantRefusal,
 } from "./scope";
 
-// Arguments that are credentials by name, whatever their shape: capsid_reply_grokbot's one-time
-// token is short, so the log would otherwise keep it whole.
+// Arguments that are credentials by name, whatever their shape, on every tool: capsid_reply_grokbot's
+// one-time token and capsid_admin_run_controls' confirm token are short, so the log would keep them whole.
 const SECRET_ARGS = new Set(["token"]);
 const withoutSecretArgs = (args: Record<string, unknown>) =>
   Object.fromEntries(

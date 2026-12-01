@@ -140,16 +140,12 @@ test("sends with the bearer key and a one-time reply token, takes the bot's answ
       const admin = await connect(
         buildAdminServer(fakeEnv({ DB: d1.db }), adminAgentForEmail("admin@example.com")),
       );
-      replies.push(
-        JSON.parse(
-          (
-            await admin.call("capsid_message_grokbot", {
-              action: "read_reply",
-              message_id: body.message_id,
-            })
-          ).content[0].text,
-        ).reply,
-      );
+      const read = (await admin.call("capsid_message_grokbot", {
+        action: "read_reply",
+        message_id: body.message_id,
+      })) as { content: Array<{ text: string }> };
+      assert.match(read.content[0].text, /<data label="grokbot">/);
+      replies.push(/"reply": "([^"]*)"/.exec(read.content[0].text)?.[1] ?? "");
       await admin.close();
     },
   );
@@ -192,10 +188,12 @@ test("REFUSES and sends nothing when either secret is unset", async () => {
   }
 });
 
-test("REFUSES past the per-thread cap and the hourly cap, sending nothing", async () => {
-  for (const spent of [{ "grokbot:thread:t1": 10 }, { "grokbot:hour": 30 }] as Array<
-    Record<string, number>
-  >) {
+test("REFUSES past the per-thread, hourly and daily caps, sending nothing", async () => {
+  for (const spent of [
+    { "grokbot:thread:t1": 10 },
+    { "grokbot:hour": 30 },
+    { "grokbot:day": 40 },
+  ] as Array<Record<string, number>>) {
     const { result, sent } = await run(
       { ...SECRETS, RATE_LIMITER: fakeRateLimiter({ spent }) },
       { thread_id: "t1" },
@@ -207,7 +205,16 @@ test("REFUSES past the per-thread cap and the hourly cap, sending nothing", asyn
 });
 
 test("a refused webhook or a dropped connection is an error that never echoes the URL or key", async () => {
-  const refused = await run(SECRETS, {}, () => new Response("bad key", { status: 401 }));
+  let slots = -1;
+  const refused = await run(
+    SECRETS,
+    {},
+    () => new Response("bad key", { status: 401 }),
+    async (d1) => {
+      slots = d1.rows("grokbot_replies").length;
+    },
+  );
+  assert.equal(slots, 0, "a refused send leaves no reply slot");
   assert.equal(refused.result.isError, true);
   assert.match(refused.text, /answered 401/);
   const dropped = await run(SECRETS, {}, () => {

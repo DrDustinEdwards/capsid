@@ -1,4 +1,6 @@
 import { limit } from "@dustinedwards/site-runtime/rate-limit";
+import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
+import { outsideResult } from "@dustinedwards/site-runtime/mcp-server";
 import { sha256Hex } from "@dustinedwards/site-runtime/encoding";
 import { rateLimiter } from "../http";
 import { bounded } from "../limits";
@@ -12,6 +14,8 @@ import { action, type Action } from "./tool";
 const TIMEOUT_MS = 10_000;
 const HOURLY = [{ limit: 30, windowSeconds: 3600 }];
 const PER_THREAD_DAY = [{ limit: 10, windowSeconds: 86_400 }];
+// A caller can name a fresh thread_id each send, so the day also has a total.
+const DAILY = [{ limit: 40, windowSeconds: 86_400 }];
 const PREVIEW_CHARS = 200;
 const REPLY_MS = 24 * 3600_000;
 const MESSAGE_ID = bounded(64).regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -50,6 +54,7 @@ export function sendToGrokbot(ctx: ToolCtx): Action {
       const conversation = thread_id ?? crypto.randomUUID();
       const refusal =
         (await spend(ctx, "grokbot:hour", HOURLY)) ??
+        (await spend(ctx, "grokbot:day", DAILY)) ??
         (await spend(ctx, `grokbot:thread:${conversation}`, PER_THREAD_DAY));
       if (refusal) return fail(`Not sent. ${refusal}`);
 
@@ -86,21 +91,36 @@ export function sendToGrokbot(ctx: ToolCtx): Action {
         // No retry: a second POST would start a second run. The error text is not echoed, so the
         // URL can never reach the caller.
       }
-      await auditStatement(
-        ctx.db,
-        ctx.actor,
-        "grokbot-message",
-        null,
-        null,
-        {
-          thread,
-          thread_id: conversation,
-          message_id,
-          status,
-          preview: message.slice(0, PREVIEW_CHARS),
-        },
-        ctx.client,
-      ).run();
+      // A refused webhook started no run, so its slot can never be answered. A timeout keeps it: the message may have arrived.
+      if (status !== null && status !== 200)
+        await ctx.db
+          .prepare("DELETE FROM grokbot_replies WHERE message_id = ?1")
+          .bind(message_id)
+          .run();
+      // A failed audit write must not hide a send that happened, or the caller would send again.
+      try {
+        await auditStatement(
+          ctx.db,
+          ctx.actor,
+          "grokbot-message",
+          null,
+          null,
+          {
+            thread,
+            thread_id: conversation,
+            message_id,
+            status,
+            preview: message.slice(0, PREVIEW_CHARS),
+          },
+          ctx.client,
+        ).run();
+      } catch (err) {
+        logEvent(
+          "GROKBOT_AUDIT_FAILED",
+          { message: `GROKBOT_AUDIT_FAILED ${message_id}: ${errorMessage(err)}` },
+          { level: "error" },
+        );
+      }
       if (status === 200)
         return ok({
           started: true,
@@ -132,8 +152,9 @@ export function readGrokbotReply(ctx: ToolCtx): Action {
         replied_at: number | null;
       }>();
     if (!row) return fail(`No message ${message_id} was sent, or it was pruned.`);
+    // The bot reads the web, so its text is marked as outside data like a repo file.
     if (row.reply !== null)
-      return ok({
+      return outsideResult("grokbot", {
         state: "replied",
         thread_id: row.thread_id,
         replied_at: new Date(row.replied_at ?? 0).toISOString(),
