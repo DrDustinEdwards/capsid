@@ -114,7 +114,7 @@ D1 Time Travel provides 30-day point-in-time recovery. In addition, the daily ba
 
 ## MCP tools
 
-Capsid serves 15 tools over two MCP servers. The count is derived from `TOOL_GRANTS` by `src/counts.ts`, and the registrations are in `src/tools/surface.ts`. Most tools take an `action` argument that selects what the call does.
+Capsid serves 16 tools over two MCP servers. The count is derived from `TOOL_GRANTS` by `src/counts.ts`, and the registrations are in `src/tools/surface.ts`. Most tools take an `action` argument that selects what the call does.
 
 **Capsid** (`/mcp`, `/ops/mcp`): 10 tools for project work.
 
@@ -131,7 +131,7 @@ Capsid serves 15 tools over two MCP servers. The count is derived from `TOOL_GRA
 | `capsid_close_pr`       | write      | Merge or close a pull request, delete a branch, tag a commit or publish a release.                       |
 | `capsid_read_status`    | read       | Capsid status per namespace: the lint report, maintenance and items awaiting the owner.                  |
 
-**Capsid Admin** (`/mcp/admin`): 5 tools, available to the administrator identity only.
+**Capsid Admin** (`/mcp/admin`): 6 tools, available to the administrator identity only.
 
 | Tool                             | Grant      | Function                                                                          |
 | -------------------------------- | ---------- | --------------------------------------------------------------------------------- |
@@ -140,6 +140,7 @@ Capsid serves 15 tools over two MCP servers. The count is derived from `TOOL_GRA
 | `capsid_admin_manage_agents`     | admin      | Mint, revoke and re-scope agent credentials.                                      |
 | `capsid_admin_read_ops`          | admin read | Watcher state, Cloudflare Access and Email Routing configuration, Workers Builds. |
 | `capsid_admin_run_controls`      | admin      | Preview and perform administrative controls with a single-use token.              |
+| `capsid_message_grokbot`         | admin      | Send one message to the Grok Bot's webhook routine (one way).                     |
 
 Adding a tool requires a recorded ruling (CLAUDE.md, Tool surface).
 

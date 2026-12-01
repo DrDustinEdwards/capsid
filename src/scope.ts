@@ -45,6 +45,7 @@ export const TOOL_GRANTS: Record<string, ToolRequirement> = {
   capsid_admin_read_ops: "admin_read",
   // A control revokes an agent or edits a site, so a caller using one could widen itself.
   capsid_admin_run_controls: "admin",
+  capsid_message_grokbot: "admin",
 };
 
 // Fail closed: a tool with no entry requires write. test/invariants.test.ts keeps the table and

@@ -43,6 +43,10 @@ async function callEvery(caller: Agent) {
         const args: Record<string, unknown> = {};
         if (action !== undefined) args.action = action;
         if (props.namespace) args.namespace = "capsid";
+        // Any other required string gets a value, so the refusal is the scope check's, not the schema's.
+        for (const key of tool.inputSchema.required ?? [])
+          if (!(key in args) && (props[key] as { type?: string }).type === "string")
+            args[key] = "sample";
         await withFetch({}, async (calls) => {
           const result = (await client.callTool({ name: tool.name, arguments: args })) as {
             isError?: boolean;
