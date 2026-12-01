@@ -114,28 +114,27 @@ const SECRETS = {
   GROKBOT_WEBHOOK_KEY: KEY_SECRET,
 };
 
-test("sends with the bearer key and a one-time reply token, takes the bot's answer once, and logs no secret", async () => {
-  let token = "";
+test("sends with the bearer key, takes any bot's answer by message_id once, hands a bot-started message out once, and logs no secret", async () => {
   const replies: string[] = [];
-  const { result, text, sent, audit, logged } = await run(
+  const inbox: string[] = [];
+  let thread = "";
+  const { result, text, sent, audit } = await run(
     SECRETS,
     { thread_id: "t1" },
     () => new Response(null, { status: 200 }),
     async (d1, log) => {
-      const body = sentBodies.at(-1) as { message_id: string; reply: { token: string } };
-      token = body.reply.token;
+      const body = sentBodies.at(-1) as { message_id: string };
       const bot = await connect(
         buildServer(fakeEnv({ DB: d1.db, TOOL_CALL_LOG: logTo(log) }), grokbotAgent()),
       );
-      const answer = (t: string) =>
+      const answer = (message_id: string) =>
         bot.call("capsid_reply_grokbot", {
-          message_id: body.message_id,
-          token: t,
+          message_id,
           message: "check 4821 received",
         });
-      replies.push((await answer("wrong-token")).isError ? "refused" : "stored");
-      replies.push((await answer(token)).isError ? "refused" : "stored");
-      replies.push((await answer(token)).isError ? "refused" : "stored");
+      replies.push((await answer("not-a-sent-message")).isError ? "refused" : "stored");
+      replies.push((await answer(body.message_id)).isError ? "refused" : "stored");
+      replies.push((await answer(body.message_id)).isError ? "refused" : "stored");
       await bot.close();
       const admin = await connect(
         buildAdminServer(fakeEnv({ DB: d1.db }), adminAgentForEmail("admin@example.com")),
@@ -146,12 +145,22 @@ test("sends with the bearer key and a one-time reply token, takes the bot's answ
       })) as { content: Array<{ text: string }> };
       assert.match(read.content[0].text, /<data label="grokbot">/);
       replies.push(/"reply": "([^"]*)"/.exec(read.content[0].text)?.[1] ?? "");
+      const starter = await connect(buildServer(fakeEnv({ DB: d1.db }), grokbotAgent()));
+      const started = await starter.call("capsid_reply_grokbot", { message: "check 6610" });
+      await starter.close();
+      thread = (JSON.parse(started.content[0].text) as { thread_id: string }).thread_id;
+      for (let i = 0; i < 2; i++)
+        inbox.push(
+          (await admin.call("capsid_message_grokbot", { action: "inbox" })).content[0].text,
+        );
       await admin.close();
     },
   );
   assert.deepEqual(replies, ["refused", "stored", "refused", "check 4821 received"]);
-  assert.match(token, /^[0-9a-f-]{72}$/);
-  assert.doesNotMatch(logged.join("\n") + JSON.stringify(audit), new RegExp(token));
+  assert.match(inbox[0], /<data label="grokbot">/);
+  assert.match(inbox[0], /check 6610/);
+  assert.ok(inbox[0].includes(thread));
+  assert.doesNotMatch(inbox[1], /check 6610/);
   assert.equal(result.isError, undefined, text);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, URL_SECRET);
@@ -168,7 +177,6 @@ test("sends with the bearer key and a one-time reply token, takes the bot's answ
       reply: {
         tool: "capsid_reply_grokbot",
         message_id: sent[0].body.message_id,
-        token,
       },
     },
   );
@@ -188,7 +196,7 @@ test("REFUSES and sends nothing when either secret is unset", async () => {
   }
 });
 
-test("REFUSES past the per-thread, hourly and daily caps, sending nothing", async () => {
+test("REFUSES past the per-thread, hourly and daily caps, and a bot past its own, writing nothing", async () => {
   for (const spent of [
     { "grokbot:thread:t1": 10 },
     { "grokbot:hour": 30 },
@@ -201,6 +209,18 @@ test("REFUSES past the per-thread, hourly and daily caps, sending nothing", asyn
     );
     assert.equal(result.isError, true);
     assert.equal(sent.length, 0);
+  }
+  for (const spent of [{ "grokbot:started:hour": 10 }, { "grokbot:started:day": 30 }] as Array<
+    Record<string, number>
+  >) {
+    const d1 = fakeD1();
+    const bot = await connect(
+      buildServer(fakeEnv({ DB: d1.db, RATE_LIMITER: fakeRateLimiter({ spent }) }), grokbotAgent()),
+    );
+    const refused = await bot.call("capsid_reply_grokbot", { message: "hello" });
+    await bot.close();
+    assert.equal(refused.isError, true);
+    assert.equal(d1.rows("grokbot_replies").length, 0);
   }
 });
 

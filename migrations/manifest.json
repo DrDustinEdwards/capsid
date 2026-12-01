@@ -76,6 +76,7 @@
     "0072_drop_job_and_bench_tables.sql": "ac198d4120c8307bb86f03dff5f256ace746e3bd92581befdd2e1f8fa077410c",
     "0073_drop_ops_package_weeks.sql": "c3d78fdeae78535e95be575fec01e6cfe7a85b15fc735ece3aebb81a25331233",
     "0074_drop_audit_log_action_ns_at.sql": "774267f504b7f66adbfd54c269be30f60088abe8bb93ad0b8b7232810be7ccab",
-    "0075_grokbot_replies.sql": "91b313b4ada704aa1622cd2fcce728e18991294137486cc6df12442ad06d927e"
+    "0075_grokbot_replies.sql": "91b313b4ada704aa1622cd2fcce728e18991294137486cc6df12442ad06d927e",
+    "0076_drop_grokbot_reply_token.sql": "7109e479679efe92dcaff900375fe3f53d90b7b91e9af40f6668d156c4305fef"
   }
 }

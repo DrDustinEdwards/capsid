@@ -58,7 +58,7 @@ export interface Env extends Omit<
   VAPID_PRIVATE_KEY?: string;
   ALERT_EMAIL?: string;
   ALERT_FROM?: string;
-  // capsid_message_grokbot (src/tools/grokbot.ts): the bot routine's webhook URL and key. Unset,
+  // capsid_message_grokbot (src/tools/grokbot.ts): the Front bot routine's webhook URL and key. Unset,
   // the tool sends nothing.
   GROKBOT_WEBHOOK_URL?: string;
   GROKBOT_WEBHOOK_KEY?: string;
