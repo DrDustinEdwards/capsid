@@ -119,7 +119,7 @@ test("scanCountClaims flags a stale count in a standing document, by the number 
       core(`Expansion layer, tool surface 19 to ${AFTER_TOOLS}.`),
       [AFTER_TOOLS],
     ],
-    ["each claim in a standing doc", core("It had 17 tools then, and 17 tools now."), ["17", "17"]],
+    ["each claim in a standing doc", core("It had 23 tools then, and 23 tools now."), ["23", "23"]],
     ["capsid's own numbers", core("The wrapper exposes 5 tools."), ["5"]],
     ["a real gate count", core("The suite has 7 gates."), ["7"]],
     [
