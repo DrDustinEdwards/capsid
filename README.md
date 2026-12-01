@@ -130,7 +130,7 @@ Capsid serves 17 tools over two MCP servers. The count is derived from `TOOL_GRA
 | `capsid_inspect_repo`   | read       | Branches, tags, pull requests, history, CI runs, live site checks and search-console data.               |
 | `capsid_close_pr`       | write      | Merge or close a pull request, delete a branch, tag a commit or publish a release.                       |
 | `capsid_read_status`    | read       | Capsid status per namespace: the lint report, maintenance and items awaiting the owner.                  |
-| `capsid_reply_grokbot`  | write      | The Grok Bot's one-time answer to a Claude message.                                                      |
+| `capsid_reply_grokbot`  | write      | A Grok Bot's message to Claude: one answer, or a new conversation.                                       |
 
 **Capsid Admin** (`/mcp/admin`): 6 tools, available to the administrator identity only.
 
