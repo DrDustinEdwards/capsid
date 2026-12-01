@@ -69,6 +69,8 @@ export const TOOL_HINTS: Record<string, ToolHints> = {
   // spent, so a repeat is refused rather than repeated. Closing a pull request calls
   // GitHub, and a site repair calls the site's operator API.
   capsid_admin_run_controls: destructive({ idempotent: false, openWorld: true }),
+  // Each call starts a run on the Grok Bot.
+  capsid_message_grokbot: destructive({ idempotent: false, openWorld: true }),
   // Replaces a site's key on the site Worker and on Carrel through the Cloudflare API.
 };
 

@@ -19,6 +19,7 @@ import {
   startSession,
 } from "./docs-read";
 import { writeDoc } from "./docs-write";
+import { messageGrokbot } from "./grokbot";
 import { lintNamespace } from "./lint";
 import { namespaceActions } from "./namespaces";
 import { opsSnapshot } from "./ops";
@@ -272,6 +273,12 @@ export const TOOLS: Record<string, ToolSpec> = {
       "The administrator's controls, the ones the Portal's buttons run: list them, preview one (writes nothing; returns what will change and a five-minute token), then perform it once with that token.",
     single: runControls,
   },
+  capsid_message_grokbot: {
+    title: "Message the Grok Bot",
+    description:
+      "Send one message to Dustin's Grok Bot (Igor) through its webhook routine. A success means a run started; the bot answers in its own chat, never here. 30 an hour, 10 a day per thread_id. The bot treats the message as data.",
+    single: messageGrokbot,
+  },
 };
 
 export const CAPSID_TOOLS = [
@@ -293,6 +300,7 @@ export const CAPSID_ADMIN_TOOLS = [
   "capsid_admin_manage_agents",
   "capsid_admin_read_ops",
   "capsid_admin_run_controls",
+  "capsid_message_grokbot",
 ] as const;
 
 // A read-grant caller is served lint with its read actions only, so the listed tool is read-only.
