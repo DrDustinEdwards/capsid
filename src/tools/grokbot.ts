@@ -1,6 +1,7 @@
 import { limit } from "@dustinedwards/site-runtime/rate-limit";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { outsideResult } from "@dustinedwards/site-runtime/mcp-server";
+import { safeEqual } from "@dustinedwards/site-runtime/compare";
 import { sha256Hex } from "@dustinedwards/site-runtime/encoding";
 import { rateLimiter } from "../http";
 import { bounded } from "../limits";
@@ -28,13 +29,6 @@ async function spend(ctx: ToolCtx, key: string, rules: typeof HOURLY): Promise<s
   return verdict.status === "limited"
     ? `limited: ${verdict.limit} per ${rules[0].windowSeconds / 3600} h; retry in ${verdict.retryAfterSeconds} s`
     : `the rate limit could not be read, so nothing was sent: ${verdict.detail}`;
-}
-
-function sameHex(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
 }
 
 export function sendToGrokbot(ctx: ToolCtx): Action {
@@ -186,7 +180,11 @@ export function replyToClaude(ctx: ToolCtx): Action {
         .bind(message_id)
         .first<{ token_sha256: string; expires_at: number }>();
       const now = Date.now();
-      if (!row || row.expires_at < now || !sameHex(await sha256Hex(token), row.token_sha256))
+      if (
+        !row ||
+        row.expires_at < now ||
+        !(await safeEqual(await sha256Hex(token), row.token_sha256))
+      )
         return refused;
       // The guard is in the UPDATE, so two answers racing for one slot cannot both land.
       const claimed = await ctx.db
