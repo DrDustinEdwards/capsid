@@ -141,7 +141,7 @@ Capsid serves 17 tools over two MCP servers. The count is derived from `TOOL_GRA
 | `capsid_admin_manage_agents`     | admin      | Mint, revoke and re-scope agent credentials.                                      |
 | `capsid_admin_read_ops`          | admin read | Watcher state, Cloudflare Access and Email Routing configuration, Workers Builds. |
 | `capsid_admin_run_controls`      | admin      | Preview and perform administrative controls with a single-use token.              |
-| `capsid_message_grokbot`         | admin      | Send one message to the Grok Bot's webhook routine, or read its reply.            |
+| `capsid_message_grokbot`         | admin      | Message the Grok Bots, read an answer, or take the messages a bot started.        |
 
 Adding a tool requires a recorded ruling (CLAUDE.md, Tool surface).
 
