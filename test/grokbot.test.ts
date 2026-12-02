@@ -187,13 +187,28 @@ test("sends with the bearer key, takes any bot's answer by message_id once, hand
   assert.doesNotMatch(text + String(row.params), new RegExp(`${KEY_SECRET}|${URL_SECRET}`));
 });
 
-test("REFUSES and sends nothing when either secret is unset", async () => {
-  for (const env of [{ GROKBOT_WEBHOOK_URL: URL_SECRET }, { GROKBOT_WEBHOOK_KEY: KEY_SECRET }]) {
-    const { result, text, sent } = await run(env, {}, () => new Response(null, { status: 200 }));
+test("sends to the named bot's own webhook, and REFUSES, sending nothing, when that bot's secrets are unset", async () => {
+  for (const [env, args] of [
+    [{ GROKBOT_WEBHOOK_URL: URL_SECRET }, {}],
+    [{ GROKBOT_WEBHOOK_KEY: KEY_SECRET }, {}],
+    [SECRETS, { to: "sites" }],
+  ] as const) {
+    const { result, text, sent } = await run(env, args, () => new Response(null, { status: 200 }));
     assert.equal(result.isError, true);
     assert.match(text, /^Off:/);
     assert.equal(sent.length, 0);
   }
+  const sites = await run(
+    {
+      GROKBOT_SITES_WEBHOOK_URL: "https://bot.example.com/hooks/sites",
+      GROKBOT_SITES_WEBHOOK_KEY: "sites-key",
+    },
+    { to: "sites" },
+    () => new Response(null, { status: 200 }),
+  );
+  assert.equal(sites.result.isError, undefined, sites.text);
+  assert.equal(sites.sent[0].url, "https://bot.example.com/hooks/sites");
+  assert.equal(sites.sent[0].auth, "Bearer sites-key");
 });
 
 test("REFUSES past the per-thread, hourly and daily caps, and a bot past its own, writing nothing", async () => {
