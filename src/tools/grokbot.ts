@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { limit } from "@dustinedwards/site-runtime/rate-limit";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { outsideResult } from "@dustinedwards/site-runtime/mcp-server";
@@ -7,8 +8,12 @@ import { auditStatement } from "../store-guards";
 import { fail, ok, type ToolCtx } from "./docs";
 import { action, type Action } from "./tool";
 
-// Claude and Dustin's Grok Bots (Dustin, 2026-12-01). A send POSTs to the Front bot's webhook; whichever bot
-// Front routes to answers once by message_id (its agent key is the credential). Unset secrets turn it off.
+// Claude and Dustin's Grok Bots (Dustin, 2026-12-01). A send POSTs to one bot's webhook (Front by default, which
+// routes; a bot without both secrets is off); the bot doing the work answers once by message_id.
+const WEBHOOKS = {
+  front: ["GROKBOT_WEBHOOK_URL", "GROKBOT_WEBHOOK_KEY"],
+  sites: ["GROKBOT_SITES_WEBHOOK_URL", "GROKBOT_SITES_WEBHOOK_KEY"],
+} as const;
 const TIMEOUT_MS = 10_000;
 const HOURLY = [{ limit: 30, windowSeconds: 3600 }];
 const PER_THREAD_DAY = [{ limit: 10, windowSeconds: 86_400 }];
@@ -53,14 +58,17 @@ export function sendToGrokbot(ctx: ToolCtx): Action {
       message: bounded(8000).min(1),
       thread: bounded(80).min(1).describe("The calling thread's title."),
       thread_id: MESSAGE_ID.optional().describe("Continue a conversation; omit to start one."),
+      to: z
+        .enum(["front", "sites"])
+        .default("front")
+        .describe("The bot whose webhook gets it; Front routes to the others."),
     },
-    async ({ message, thread, thread_id }) => {
-      const url = ctx.env.GROKBOT_WEBHOOK_URL;
-      const key = ctx.env.GROKBOT_WEBHOOK_KEY;
+    async ({ message, thread, thread_id, to }) => {
+      const [urlName, keyName] = WEBHOOKS[to];
+      const url = ctx.env[urlName];
+      const key = ctx.env[keyName];
       if (!url || !key)
-        return fail(
-          "Off: GROKBOT_WEBHOOK_URL or GROKBOT_WEBHOOK_KEY is not set on capsid-mcp, so nothing was sent.",
-        );
+        return fail(`Off: ${urlName} or ${keyName} is not set on capsid-mcp, so nothing was sent.`);
       const conversation = thread_id ?? crypto.randomUUID();
       const refusal =
         (await spend(ctx, "grokbot:hour", HOURLY)) ??
@@ -107,6 +115,7 @@ export function sendToGrokbot(ctx: ToolCtx): Action {
           .bind(message_id)
           .run();
       await audit(ctx, "grokbot-message", {
+        to,
         thread,
         thread_id: conversation,
         message_id,
