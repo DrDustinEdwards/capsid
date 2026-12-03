@@ -128,8 +128,6 @@ export async function whatsNext(env: Env, now: Date = new Date()) {
     as_of: now.toISOString(),
     ...coordinator,
     pull_requests: {
-      red: prs.filter((p) => p.ci === "failure"),
-      conflicts: prs.filter((p) => p.conflict === true),
       all: prs,
       repos_read,
     },
