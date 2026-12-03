@@ -2,7 +2,7 @@
   "name": "capsid",
   "version": "1.0.0",
   "private": true,
-  "description": "Capsid: a Cloudflare-native MCP server serving a consolidated knowledge base from D1 and R2",
+  "description": "Capsid: a Cloudflare-native MCP server and control plane for AI coding agents: shared memory, scoped credentials, mediated GitHub access, a PR reviewer, and messaging between AI agents (Claude and Grok Bots)",
   "license": "MIT",
   "type": "module",
   "scripts": {
