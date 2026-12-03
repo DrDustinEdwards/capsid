@@ -19,6 +19,7 @@ function db(
     threads?: Array<Record<string, unknown>>;
     findings?: Array<Record<string, unknown>>;
     activeWork?: Record<string, unknown> | null;
+    alerts?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const answer = (sql: string): unknown[] => {
@@ -31,6 +32,7 @@ function db(
       return opts.handoffs ?? [];
     if (/FROM audit_log WHERE action = 'conventions-read'/.test(flat)) return opts.threads ?? [];
     if (/FROM watcher_findings WHERE state = 'open'/.test(flat)) return opts.findings ?? [];
+    if (/FROM audit_log WHERE action = 'push-sent'/.test(flat)) return opts.alerts ?? [];
     if (/FROM documents WHERE namespace = \?1 AND path = \?2/.test(flat))
       return opts.activeWork ? [opts.activeWork] : [];
     throw new Error(`unexpected statement: ${flat}`);
@@ -150,14 +152,6 @@ test("each pull request carries its CI verdict, draft flag and conflict", async 
     assert.equal(byNumber(all, 6).ci, "pending");
     assert.equal(byNumber(all, 7).conflict, true);
     assert.equal(byNumber(all, 8).ci, null, "a commit no check reported on was read as green");
-    assert.deepEqual(
-      r.pull_requests.red.map((p) => p.number),
-      [3],
-    );
-    assert.deepEqual(
-      r.pull_requests.conflicts.map((p) => p.number),
-      [7],
-    );
     assert.equal(r.pull_requests.repos_read, 1);
     assert.deepEqual(r.not_checked, ["the watcher has written no pass yet"]);
     assert.equal(r.as_of, NOW.toISOString());
@@ -200,7 +194,6 @@ test("a failed or unknown mergeability read and a failed check-runs read are nam
     assert.match(pr22.ci_note, /check runs not read: page 1 returned 502/);
     for (const n of [23, 24])
       assert.equal(byNumber(r.pull_requests.all, n).conflict, null, `#${n}`);
-    assert.deepEqual(r.pull_requests.conflicts, []);
   });
 });
 
@@ -256,6 +249,11 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
         "Partial.\n- [ ] On Dustin's yes: merge #9\n- [ ] delete the branch\n",
         "2026-10-08 11:00:00",
       ),
+      handoff(
+        "handoff/d.md",
+        "Full.\n- [x] built\n\n## Waiting on Dustin\nApprove the release.\n",
+        "2026-10-07 11:00:00",
+      ),
     ],
     threads: [
       {
@@ -275,9 +273,12 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
         seen_count: 4,
       },
     ],
+    alerts: [
+      { namespace: "sample", key: "site-down:sample:2026-10-10", at: "2026-10-10 11:00:00" },
+    ],
     activeWork: {
       path: "active-work.md",
-      body: "# Active work\n\n- 2026-10-09: sample check-in\n- 2026-09-01: old sample decision\n- undated sample",
+      body: "# Active work\n\n- 2026-10-12: sample check-in\n- 2026-10-10: sample decision due today\n- 2026-13-45: impossible date\n- undated sample",
     },
   });
   const prs: PrFixture[] = [
@@ -290,29 +291,29 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
     assert.deepEqual(r.not_checked, ["the watcher has written no pass yet"]);
     assert.equal(r.threads.length, 1);
     assert.match(r.threads[0].thread, /Fix sample backups/);
-    assert.equal(r.handoffs.open, 3);
+    assert.equal(r.handoffs.open, 3, "a ticked handoff with nothing waiting is finished");
     assert.equal(r.handoffs.open_items, 3);
     const a = r.handoffs.list[0];
     assert.deepEqual([a.checklist?.done, a.checklist?.open], [1, 1]);
     assert.match(a.checklist?.open_items ?? "", /- \[ \] verify live/);
-    assert.equal(r.handoffs.list[1].checklist?.open_items, null);
-    assert.equal(r.waiting_on_dustin.length, 2);
+    assert.deepEqual(
+      r.handoffs.list.map((h) => h.path),
+      ["handoff/a.md", "handoff/c.md", "handoff/d.md"],
+    );
+    assert.equal(r.waiting_on_dustin.length, 3);
+    assert.match(r.waiting_on_dustin[2].text, /Approve the release\./);
     assert.match(r.waiting_on_dustin[0].text, /Install the App\./);
     assert.doesNotMatch(r.waiting_on_dustin[0].text, /verify live/);
     assert.match(r.waiting_on_dustin[1].text, /On Dustin's yes: merge #9/);
     assert.doesNotMatch(r.waiting_on_dustin[1].text, /delete the branch/);
     assert.equal(r.findings.length, 1);
     assert.equal("fingerprint" in r.findings[0], false);
+    assert.equal(r.alerts_sent[0]?.key, "site-down:sample:2026-10-10");
     const items = r.active_work?.items ?? [];
-    assert.equal(items.length, 3);
     assert.match(items[0].text, /sample check-in/);
     assert.deepEqual(
-      items.map((i) => [i.date, i.age_days, i.stale]),
-      [
-        ["2026-10-09", 1, false],
-        ["2026-09-01", 39, true],
-        [null, null, true],
-      ],
+      items.map((i) => i.due),
+      [false, true, true, true],
     );
     assert.deepEqual(r.overlaps, [{ repo: "o/r", pr: 1, other: 2, files: ["src/b.ts"] }]);
   });

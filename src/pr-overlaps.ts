@@ -7,6 +7,10 @@ export interface PrOverlap {
   files: string[];
 }
 
+// Dependency updates all touch these, so sharing one says nothing.
+const MANIFEST =
+  /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock)$/;
+
 interface PrPaths {
   number: number;
   paths: string[];
@@ -21,7 +25,7 @@ export function overlapsOf(named: PrPaths[], others: PrPaths[]): PrOverlap[] {
   const namedNumbers = new Set(named.map((n) => n.number));
   const found: PrOverlap[] = [];
   for (const mine of named) {
-    const mineSet = new Set(mine.paths);
+    const mineSet = new Set(mine.paths.filter((p) => !MANIFEST.test(p)));
     for (const other of others) {
       if (namedNumbers.has(other.number)) continue;
       const files = [...new Set(other.paths.filter((p) => mineSet.has(p)))].sort();

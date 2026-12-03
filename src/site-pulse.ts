@@ -68,8 +68,10 @@ export function nextPulse(prev: PulseSite | undefined, probe: SiteProbe, now: Da
 function degradedChecks(reason: string): string[] {
   const names = reason
     .split("; ")
-    .map((part) => part.split(":")[0]!.trim().slice(0, 60))
-    .filter(Boolean);
+    // The check's name is the reason's first word, so "home page timed out" and "home page
+    // answered 500" are one check, alerted once a day.
+    .map((part) => part.trim().match(/^[a-z][a-z0-9-]*/i)?.[0])
+    .filter((name): name is string => name !== undefined);
   return names.length ? [...new Set(names)] : ["health"];
 }
 

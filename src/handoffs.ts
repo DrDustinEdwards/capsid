@@ -58,6 +58,18 @@ function waitingOnDustin(body: string | null): string | null {
 // ("On Dustin's yes: merge", "Dustin picks items") counts as waiting on him too.
 const NAMES_DUSTIN = /\bDustin\b/i;
 
+function waitingOf(body: string | null, list: Checklist | null): string | null {
+  const asks = (list?.open_items ?? []).filter((t) => NAMES_DUSTIN.test(t));
+  return waitingOnDustin(body) ?? (asks.length ? asks.map((t) => `- [ ] ${t}`).join("\n") : null);
+}
+
+/** A handoff whose every box is ticked, with nothing waiting on Dustin, is finished work even if
+ * no one closed it; the board and the start packet leave it out. */
+export function isFinished(body: string | null): boolean {
+  const list = checklistOf(body);
+  return list?.open === 0 && waitingOf(body, list) === null;
+}
+
 export interface BoardHandoff {
   namespace: string;
   path: string;
@@ -82,25 +94,26 @@ export async function openHandoffs(db: D1Database, limit: number): Promise<Board
       body: string | null;
       updated_at: string;
     }>();
-  return (results ?? []).map((r) => {
+  return (results ?? []).flatMap((r) => {
     const id = `${r.namespace}/${r.path}`;
     const list = checklistOf(r.body);
-    const asks = (list?.open_items ?? []).filter((t) => NAMES_DUSTIN.test(t));
-    const waiting =
-      waitingOnDustin(r.body) ?? (asks.length ? asks.map((t) => `- [ ] ${t}`).join("\n") : null);
-    return {
-      namespace: r.namespace,
-      path: r.path,
-      title: r.title === null ? null : externalFence("handoff", id, r.title, 200),
-      updated_at: r.updated_at,
-      checklist: list && {
-        done: list.done,
-        open: list.open,
-        open_items: list.open
-          ? externalFence("handoff", id, list.open_items.map((t) => `- [ ] ${t}`).join("\n"))
-          : null,
+    const waiting = waitingOf(r.body, list);
+    if (list?.open === 0 && waiting === null) return [];
+    return [
+      {
+        namespace: r.namespace,
+        path: r.path,
+        title: r.title === null ? null : externalFence("handoff", id, r.title, 200),
+        updated_at: r.updated_at,
+        checklist: list && {
+          done: list.done,
+          open: list.open,
+          open_items: list.open
+            ? externalFence("handoff", id, list.open_items.map((t) => `- [ ] ${t}`).join("\n"))
+            : null,
+        },
+        waiting_on_dustin: waiting === null ? null : externalFence("handoff", id, waiting),
       },
-      waiting_on_dustin: waiting === null ? null : externalFence("handoff", id, waiting),
-    };
+    ];
   });
 }

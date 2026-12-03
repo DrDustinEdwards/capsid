@@ -194,6 +194,15 @@ test("a site alerts when down on two probes in a row and when back, once each, a
   assert.deepEqual(await step(30, probe("degraded", "cron; backup: 39h old")), [
     "site-degraded:sample:cron:2026-10-11",
   ]);
+  assert.deepEqual(
+    await step(35, probe("degraded", "home page The operation was aborted due to timeout")),
+    ["site-degraded:sample:home:2026-10-11"],
+  );
+  assert.deepEqual(
+    await step(40, probe("degraded", "home page answered 500")),
+    [],
+    "a different error from the same check",
+  );
   assert.deepEqual(await step(24 * 60, probe("degraded", "backup: 62h old")), [
     "site-degraded:sample:backup:2026-10-12",
   ]);

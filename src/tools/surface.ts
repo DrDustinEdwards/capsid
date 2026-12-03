@@ -203,7 +203,7 @@ export const TOOLS: Record<string, ToolSpec> = {
   capsid_admin_whats_next: {
     title: "What needs me",
     description:
-      "The coordinator board in one read: dated check-ins and pending decisions with their age (stale past 7 days), recent threads, open handoffs and their checklists, the watcher's findings and failed checks, and every open pull request with its CI verdict and conflicts. A part that could not be read is under not_checked.",
+      "The coordinator board in one read: dated check-ins and pending decisions, flagged due on or after their date, recent threads, open handoffs and their checklists, the watcher's findings and failed checks, the phone alerts sent in the last day, and every open pull request with its CI verdict and conflicts. A part that could not be read is under not_checked.",
     single: (ctx) => adminActions(ctx).whats_next,
   },
   capsid_admin_manage_namespaces: {
