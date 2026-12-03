@@ -123,7 +123,7 @@ async function activeWork(db: D1Database, now: Date): Promise<Board["active_work
 }
 
 // The phone alerts sent in the last day (src/push.ts), so the board shows what reached Dustin.
-async function alertsSent(db: D1Database): Promise<Board["alerts_sent"]> {
+async function phoneAlerts(db: D1Database): Promise<Board["alerts_sent"]> {
   const { results } = await db
     .prepare(
       "SELECT namespace, json_extract(params, '$.key') AS key, at FROM audit_log WHERE action = 'push-sent' AND at >= datetime('now', '-1 day') ORDER BY at DESC LIMIT ?1",
@@ -196,7 +196,7 @@ export async function board(
     part("the open handoffs", notChecked, [], () => openHandoffs(env.DB, HANDOFFS_MAX + 1)),
     part("the watcher's open findings", notChecked, [], () => findings(env.DB)),
     part("same-file overlaps", notChecked, [], () => overlaps(env, prs, notChecked)),
-    part("the phone alerts sent", notChecked, [], () => alertsSent(env.DB)),
+    part("the phone alerts sent", notChecked, [], () => phoneAlerts(env.DB)),
   ]);
   if (handoffs.length > HANDOFFS_MAX)
     notChecked.push(
