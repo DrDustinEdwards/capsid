@@ -122,7 +122,7 @@ export async function whatsNext(env: Env, now: Date = new Date()) {
     notChecked.push(`the watcher's last pass: ${errorMessage(err)}`);
   }
 
-  const coordinator = await board(env, prs, notChecked);
+  const coordinator = await board(env, prs, notChecked, now);
 
   return {
     as_of: now.toISOString(),
