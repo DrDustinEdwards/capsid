@@ -248,8 +248,8 @@ for (const box of document.querySelectorAll("[data-session]")) {
     }
     budgetWords.textContent = `${total} KB of the 40 KB limit. Nothing cut.`;
     said.textContent = written
-      ? "New session. Your note from last time is there."
-      : "The session has the project's notes. Write a note, then start again.";
+      ? "New session. Your handoff from last time is there."
+      : "The session has the project's notes. Write a handoff, then start again.";
     write.disabled = written;
   };
   start.addEventListener("click", () => void runStart());
@@ -257,7 +257,7 @@ for (const box of document.querySelectorAll("[data-session]")) {
     written = true;
     write.disabled = true;
     said.textContent =
-      "Saved to sample/sessions/2026-10-25.md, and the log records who wrote it. Now start a new session.";
+      "Saved to sample/handoff/2026-10-25.md, and the log records who wrote it. Now start a new session.";
   });
 }
 

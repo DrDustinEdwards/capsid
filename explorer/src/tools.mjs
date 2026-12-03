@@ -29,7 +29,7 @@ const KIND_WORD = {
   changes: "Can change or remove",
   adds: "Adds, never removes",
   admin: "Admin only",
-  outside: "Reaches GitHub or Cloudflare",
+  outside: "Reaches GitHub, Cloudflare or the Grok Bots",
 };
 
 /** @param {any} t */
@@ -153,7 +153,7 @@ function toolPage(t, tools, asOf) {
 <p class="tool-tags">${pills(t)}</p>
 <section aria-labelledby="does-title"><h2 id="does-title">What it does</h2>${rest.map(said).join("")}</section>
 <section aria-labelledby="hints-title"><h2 id="hints-title">What a client is told</h2>
-<ul class="hints">${hint(t.hints.readOnlyHint, "Reads only: no action changes anything.", "Writes: some action changes state.")}${hint(t.hints.destructiveHint, "Can overwrite or remove what exists.", "Never overwrites or removes.")}${hint(t.hints.idempotentHint, "Repeating a call changes nothing further.", "A repeat can change things again.")}${hint(t.hints.openWorldHint, "Reaches GitHub, Cloudflare or a live site.", "Stays inside Capsid.")}</ul>
+<ul class="hints">${hint(t.hints.readOnlyHint, "Reads only: no action changes anything.", "Writes: some action changes state.")}${hint(t.hints.destructiveHint, "Can overwrite or remove what exists.", "Never overwrites or removes.")}${hint(t.hints.idempotentHint, "Repeating a call changes nothing further.", "A repeat can change things again.")}${hint(t.hints.openWorldHint, "Reaches GitHub, Cloudflare, a live site or the Grok Bots.", "Stays inside Capsid.")}</ul>
 </section>
 ${actions}
 <section aria-labelledby="args-title"><h2 id="args-title">Arguments</h2>${params}</section>
