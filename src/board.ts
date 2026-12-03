@@ -18,8 +18,14 @@ const THREADS_MAX = 60;
 const FINDINGS_MAX = 50;
 const OVERLAP_PRS_PER_REPO = 20;
 const FILE_READS_AT_ONCE = 6;
-// The coordinator keeps the list of active work here, not in project memory.
+// Open work is read live (threads, handoffs, pull requests, findings). This document holds only
+// what those cannot know, such as dated check-ins and decisions Dustin owes: one "- YYYY-MM-DD:
+// text" line each, the date being when the line was last confirmed. A line older than STALE_DAYS,
+// or with no date, is flagged stale, since the document's own updated_at says nothing about its lines.
 const ACTIVE_WORK = { namespace: "capsid", path: "active-work.md" } as const;
+const STALE_DAYS = 7;
+const DAY_MS = 86_400_000;
+const LINE = /^[ \t]*[-*][ \t]+(?:(\d{4}-\d{2}-\d{2})[ \t]*:?[ \t]*)?(.+?)[ \t]*$/gm;
 
 export interface BoardPr {
   repo: string;
@@ -27,7 +33,10 @@ export interface BoardPr {
 }
 
 export interface Board {
-  active_work: { path: string; updated_at: string; body: string } | null;
+  active_work: {
+    path: string;
+    items: Array<{ text: string; date: string | null; age_days: number | null; stale: boolean }>;
+  } | null;
   threads: Array<{ thread: string; namespace: string | null; last_seen: string; reads: number }>;
   handoffs: {
     open: number;
@@ -92,16 +101,24 @@ async function threads(db: D1Database): Promise<Board["threads"]> {
   }));
 }
 
-async function activeWork(db: D1Database): Promise<Board["active_work"]> {
+async function activeWork(db: D1Database, now: Date): Promise<Board["active_work"]> {
   const row = await db
-    .prepare("SELECT path, body, updated_at FROM documents WHERE namespace = ?1 AND path = ?2")
+    .prepare("SELECT path, body FROM documents WHERE namespace = ?1 AND path = ?2")
     .bind(ACTIVE_WORK.namespace, ACTIVE_WORK.path)
-    .first<{ path: string; body: string | null; updated_at: string }>();
+    .first<{ path: string; body: string | null }>();
   if (!row) return null;
+  const id = `${ACTIVE_WORK.namespace}/${row.path}`;
   return {
-    path: `${ACTIVE_WORK.namespace}/${row.path}`,
-    updated_at: row.updated_at,
-    body: externalFence("capsid-doc", `${ACTIVE_WORK.namespace}/${row.path}`, row.body ?? ""),
+    path: id,
+    items: [...(row.body ?? "").matchAll(LINE)].map(([, date, text]) => {
+      const age = date ? Math.floor((now.getTime() - Date.parse(date)) / DAY_MS) : null;
+      return {
+        text: externalFence("capsid-doc", id, text!, 500),
+        date: date ?? null,
+        age_days: age,
+        stale: age === null || age > STALE_DAYS,
+      };
+    }),
   };
 }
 
@@ -156,9 +173,14 @@ export async function overlaps(
   return out;
 }
 
-export async function board(env: Env, prs: BoardPr[], notChecked: string[]): Promise<Board> {
+export async function board(
+  env: Env,
+  prs: BoardPr[],
+  notChecked: string[],
+  now: Date,
+): Promise<Board> {
   const [work, seen, handoffs, open, shared] = await Promise.all([
-    part("the active work document", notChecked, null, () => activeWork(env.DB)),
+    part("the active work document", notChecked, null, () => activeWork(env.DB, now)),
     part("the thread list", notChecked, [], () => threads(env.DB)),
     part("the open handoffs", notChecked, [], () => openHandoffs(env.DB, HANDOFFS_MAX + 1)),
     part("the watcher's open findings", notChecked, [], () => findings(env.DB)),
