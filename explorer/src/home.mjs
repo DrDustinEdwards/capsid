@@ -49,8 +49,8 @@ const siteData = () => {
 
 const BREAKERS = [
   ["read", "Read", "Read notes and repos"],
-  ["write", "Write", "Edit notes, branches and pull requests"],
-  ["admin", "Admin", "Create agents and change settings"],
+  ["write", "Write", "Edit notes, and with a flag merge or close pull requests"],
+  ["admin", "Admin", "Create agents, change settings, message the Grok Bots"],
 ];
 
 /** The grant a tool cannot work without beyond read (src/scope.ts, needFor). */

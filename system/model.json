@@ -690,7 +690,7 @@
       "name": "Gallery Worker",
       "kind": "worker",
       "technology": "Cloudflare Worker with static assets",
-      "description": "Serves the gallery at enarratio.dustinedwards.info, and redirects http and the old abscissa hostname."
+      "description": "Serves the gallery at enarratio.dustinedwards.info, and redirects http to https."
     },
     {
       "id": "enarratio-npm",
@@ -1553,6 +1553,8 @@
     { "from": "dustinedwards-info", "to": "enarratio", "kind": "installs" },
     { "from": "enarratio", "to": "devkit", "kind": "installs" },
     { "from": "enarratio", "to": "site-runtime", "kind": "installs" },
+    { "from": "enarratio", "to": "prelum", "kind": "installs" },
+    { "from": "enarratio", "to": "capsomer", "kind": "installs" },
     { "from": "foxhound", "to": "prelum", "kind": "installs" },
     { "from": "foxhound", "to": "d1-dump", "kind": "installs" },
     { "from": "foxhound", "to": "devkit", "kind": "installs" },
