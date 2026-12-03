@@ -24,7 +24,7 @@ import { portfolioOnly } from "../scope";
 import { documentEdges, readDocument, searchDocuments } from "../doc-reads";
 import { hybridSearch } from "../doc-index";
 import { DOC_STATUS_LIST, DOC_TYPE_LIST } from "../doc-meta";
-import { checklistOf } from "../handoffs";
+import { checklistOf, isFinished } from "../handoffs";
 import { readThreads } from "../board";
 import { externalFence } from "../provenance";
 
@@ -174,7 +174,7 @@ export function startSession(ctx: ToolCtx) {
         }));
       if (conventions) await recordConventionsRead(db, actor, "brief", namespace, thread);
       const openTasks = openTasksResult.results;
-      const handoffs = handoffsResult.results;
+      const handoffs = handoffsResult.results.filter((h) => !isFinished(h.body));
       const coreOut = coreOutResult.results;
       const coreIn = coreInResult.results;
 

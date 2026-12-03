@@ -277,7 +277,7 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
     ],
     activeWork: {
       path: "active-work.md",
-      body: "# Active work\n\n- 2026-10-09: sample check-in\n- 2026-09-01: old sample decision\n- undated sample",
+      body: "# Active work\n\n- 2026-10-12: sample check-in\n- 2026-10-10: sample decision due today\n- 2026-13-45: impossible date\n- undated sample",
     },
   });
   const prs: PrFixture[] = [
@@ -307,15 +307,10 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
     assert.equal(r.findings.length, 1);
     assert.equal("fingerprint" in r.findings[0], false);
     const items = r.active_work?.items ?? [];
-    assert.equal(items.length, 3);
     assert.match(items[0].text, /sample check-in/);
     assert.deepEqual(
-      items.map((i) => [i.date, i.age_days, i.stale]),
-      [
-        ["2026-10-09", 1, false],
-        ["2026-09-01", 39, true],
-        [null, null, true],
-      ],
+      items.map((i) => i.due),
+      [false, true, true, true],
     );
     assert.deepEqual(r.overlaps, [{ repo: "o/r", pr: 1, other: 2, files: ["src/b.ts"] }]);
   });

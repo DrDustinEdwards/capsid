@@ -13,18 +13,16 @@ import { mapLimit } from "./map-limit";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 
 const HANDOFFS_MAX = 100;
-const THREADS_DAYS = 14;
+const THREADS_DAYS = 2;
 const THREADS_MAX = 60;
 const FINDINGS_MAX = 50;
 const OVERLAP_PRS_PER_REPO = 20;
 const FILE_READS_AT_ONCE = 6;
 // Open work is read live (threads, handoffs, pull requests, findings). This document holds only
 // what those cannot know, such as dated check-ins and decisions Dustin owes: one "- YYYY-MM-DD:
-// text" line each, the date being when the line was last confirmed. A line older than STALE_DAYS,
-// or with no date, is flagged stale, since the document's own updated_at says nothing about its lines.
+// text" line each, the date being the day to act or ask again. A line on or past its date, or with
+// no valid date, is due.
 const ACTIVE_WORK = { namespace: "capsid", path: "active-work.md" } as const;
-const STALE_DAYS = 7;
-const DAY_MS = 86_400_000;
 const LINE = /^[ \t]*[-*][ \t]+(?:(\d{4}-\d{2}-\d{2})[ \t]*:?[ \t]*)?(.+?)[ \t]*$/gm;
 
 export interface BoardPr {
@@ -35,7 +33,7 @@ export interface BoardPr {
 export interface Board {
   active_work: {
     path: string;
-    items: Array<{ text: string; date: string | null; age_days: number | null; stale: boolean }>;
+    items: Array<{ text: string; date: string | null; due: boolean }>;
   } | null;
   threads: Array<{ thread: string; namespace: string | null; last_seen: string; reads: number }>;
   handoffs: {
@@ -108,15 +106,16 @@ async function activeWork(db: D1Database, now: Date): Promise<Board["active_work
     .first<{ path: string; body: string | null }>();
   if (!row) return null;
   const id = `${ACTIVE_WORK.namespace}/${row.path}`;
+  const today = now.toISOString().slice(0, 10);
   return {
     path: id,
     items: [...(row.body ?? "").matchAll(LINE)].map(([, date, text]) => {
-      const age = date ? Math.floor((now.getTime() - Date.parse(date)) / DAY_MS) : null;
+      const ms = date === undefined ? NaN : Date.parse(date);
+      const valid = !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(date!);
       return {
         text: externalFence("capsid-doc", id, text!, 500),
         date: date ?? null,
-        age_days: age,
-        stale: age === null || age > STALE_DAYS,
+        due: !valid || date <= today,
       };
     }),
   };

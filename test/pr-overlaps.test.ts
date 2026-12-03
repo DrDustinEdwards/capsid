@@ -20,6 +20,8 @@ test("a file changed by the named pull request and by another open one is an ove
 test("no shared file, an empty read, the named pull requests and a rename listed under both names", () => {
   assert.deepEqual(overlapsOf([{ number: 1, paths: ["a"] }], [{ number: 2, paths: ["b"] }]), []);
   assert.deepEqual(overlapsOf([{ number: 1, paths: [] }], [{ number: 2, paths: [] }]), []);
+  const deps = ["package.json", "apps/web/package-lock.json"];
+  assert.deepEqual(overlapsOf([{ number: 1, paths: deps }], [{ number: 2, paths: deps }]), []);
 
   const own = [
     { number: 10, paths: ["a"] },
