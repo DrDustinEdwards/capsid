@@ -251,6 +251,11 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
         "2026-10-10 11:00:00",
       ),
       handoff("handoff/b.md", "Full.\n- [x] done\n", "2026-10-09 11:00:00"),
+      handoff(
+        "handoff/c.md",
+        "Partial.\n- [ ] On Dustin's yes: merge #9\n- [ ] delete the branch\n",
+        "2026-10-08 11:00:00",
+      ),
     ],
     threads: [
       {
@@ -285,15 +290,17 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
     assert.deepEqual(r.not_checked, ["the watcher has written no pass yet"]);
     assert.equal(r.threads.length, 1);
     assert.match(r.threads[0].thread, /Fix sample backups/);
-    assert.equal(r.handoffs.open, 2);
-    assert.equal(r.handoffs.open_items, 1);
+    assert.equal(r.handoffs.open, 3);
+    assert.equal(r.handoffs.open_items, 3);
     const a = r.handoffs.list[0];
     assert.deepEqual([a.checklist?.done, a.checklist?.open], [1, 1]);
     assert.match(a.checklist?.open_items ?? "", /- \[ \] verify live/);
     assert.equal(r.handoffs.list[1].checklist?.open_items, null);
-    assert.equal(r.waiting_on_dustin.length, 1);
+    assert.equal(r.waiting_on_dustin.length, 2);
     assert.match(r.waiting_on_dustin[0].text, /Install the App\./);
     assert.doesNotMatch(r.waiting_on_dustin[0].text, /verify live/);
+    assert.match(r.waiting_on_dustin[1].text, /On Dustin's yes: merge #9/);
+    assert.doesNotMatch(r.waiting_on_dustin[1].text, /delete the branch/);
     assert.equal(r.findings.length, 1);
     assert.equal("fingerprint" in r.findings[0], false);
     const items = r.active_work?.items ?? [];

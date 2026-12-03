@@ -54,6 +54,10 @@ function waitingOnDustin(body: string | null): string | null {
   return text ? text.slice(0, SECTION_MAX) : null;
 }
 
+// Threads rarely head a section "Waiting on Dustin", so an open checklist line that names him
+// ("On Dustin's yes: merge", "Dustin picks items") counts as waiting on him too.
+const NAMES_DUSTIN = /\bDustin\b/i;
+
 export interface BoardHandoff {
   namespace: string;
   path: string;
@@ -80,8 +84,10 @@ export async function openHandoffs(db: D1Database, limit: number): Promise<Board
     }>();
   return (results ?? []).map((r) => {
     const id = `${r.namespace}/${r.path}`;
-    const waiting = waitingOnDustin(r.body);
     const list = checklistOf(r.body);
+    const asks = (list?.open_items ?? []).filter((t) => NAMES_DUSTIN.test(t));
+    const waiting =
+      waitingOnDustin(r.body) ?? (asks.length ? asks.map((t) => `- [ ] ${t}`).join("\n") : null);
     return {
       namespace: r.namespace,
       path: r.path,
