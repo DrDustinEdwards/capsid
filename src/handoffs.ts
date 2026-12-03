@@ -82,25 +82,29 @@ export async function openHandoffs(db: D1Database, limit: number): Promise<Board
       body: string | null;
       updated_at: string;
     }>();
-  return (results ?? []).map((r) => {
+  // A handoff whose every box is ticked is finished work, even if no one closed it.
+  return (results ?? []).flatMap((r) => {
     const id = `${r.namespace}/${r.path}`;
     const list = checklistOf(r.body);
     const asks = (list?.open_items ?? []).filter((t) => NAMES_DUSTIN.test(t));
     const waiting =
       waitingOnDustin(r.body) ?? (asks.length ? asks.map((t) => `- [ ] ${t}`).join("\n") : null);
-    return {
-      namespace: r.namespace,
-      path: r.path,
-      title: r.title === null ? null : externalFence("handoff", id, r.title, 200),
-      updated_at: r.updated_at,
-      checklist: list && {
-        done: list.done,
-        open: list.open,
-        open_items: list.open
-          ? externalFence("handoff", id, list.open_items.map((t) => `- [ ] ${t}`).join("\n"))
-          : null,
+    if (list?.open === 0 && waiting === null) return [];
+    return [
+      {
+        namespace: r.namespace,
+        path: r.path,
+        title: r.title === null ? null : externalFence("handoff", id, r.title, 200),
+        updated_at: r.updated_at,
+        checklist: list && {
+          done: list.done,
+          open: list.open,
+          open_items: list.open
+            ? externalFence("handoff", id, list.open_items.map((t) => `- [ ] ${t}`).join("\n"))
+            : null,
+        },
+        waiting_on_dustin: waiting === null ? null : externalFence("handoff", id, waiting),
       },
-      waiting_on_dustin: waiting === null ? null : externalFence("handoff", id, waiting),
-    };
+    ];
   });
 }

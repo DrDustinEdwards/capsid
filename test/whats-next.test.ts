@@ -290,12 +290,15 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
     assert.deepEqual(r.not_checked, ["the watcher has written no pass yet"]);
     assert.equal(r.threads.length, 1);
     assert.match(r.threads[0].thread, /Fix sample backups/);
-    assert.equal(r.handoffs.open, 3);
+    assert.equal(r.handoffs.open, 2, "a handoff with every box ticked is finished");
     assert.equal(r.handoffs.open_items, 3);
     const a = r.handoffs.list[0];
     assert.deepEqual([a.checklist?.done, a.checklist?.open], [1, 1]);
     assert.match(a.checklist?.open_items ?? "", /- \[ \] verify live/);
-    assert.equal(r.handoffs.list[1].checklist?.open_items, null);
+    assert.deepEqual(
+      r.handoffs.list.map((h) => h.path),
+      ["handoff/a.md", "handoff/c.md"],
+    );
     assert.equal(r.waiting_on_dustin.length, 2);
     assert.match(r.waiting_on_dustin[0].text, /Install the App\./);
     assert.doesNotMatch(r.waiting_on_dustin[0].text, /verify live/);
