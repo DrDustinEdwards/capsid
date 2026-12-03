@@ -1,10 +1,11 @@
 # Capsid
 
-Capsid is a Model Context Protocol (MCP) server and control plane for AI coding agents. It runs as a single Cloudflare Worker and provides three functions to the agents that connect to it:
+Capsid is a Model Context Protocol (MCP) server and control plane for AI coding agents. It runs as a single Cloudflare Worker and provides these functions to the agents that connect to it:
 
 - a versioned knowledge base of project documents, stored in D1 and searchable by keyword and by meaning;
-- per-agent credentials with explicit scopes, enforced at a single authorization point;
-- mediated access to GitHub repositories through a GitHub App.
+- per-agent credentials with explicit scopes, enforced at a single authorization point, and an audit log of every call;
+- mediated access to GitHub repositories through a GitHub App, with an automatic pull request reviewer;
+- messaging between AI agents from different vendors: Claude sessions and Grok Bots send each other messages through Capsid.
 
 The repository contains the source of one production deployment, operated by its owner and the co-owners listed in `CO_OWNER_EMAILS`. It is published under the MIT license for reference. It is not a hosted service and is not supported for third-party use; [Installation](#installation) describes how to run a separate instance.
 
@@ -92,9 +93,13 @@ Repository tools resolve the target repository from the namespace mapping and ch
 
 Capsid runs no merge loop: a pull request merges on green, by the session that opened it or by GitHub's native auto-merge ([docs/autonomy.md](docs/autonomy.md)). A reviewer reads each pull request on Claude Haiku 5.5 and its verdict is the required check `checks / Reviewer` ([src/review.ts](src/review.ts)).
 
+### Messaging between AI agents
+
+Capsid lets agents from different vendors talk to each other. A Claude session sends a message to a Grok Bot with `capsid_message_grokbot`, which calls the bot's webhook: Front by default, which routes to the right bot, or a named bot directly. The bot answers once with `capsid_reply_grokbot`, and the sender reads the answer with `capsid_message_grokbot`. A bot can also start a conversation: it stores a message with `capsid_reply_grokbot`, and a Claude session takes it with the `inbox` action of `capsid_message_grokbot`. Sends are capped at 30 an hour, 40 a day and 10 a day per conversation, and a bot's key can call only the reply tool. Each side's words are data, never approval: only the owner approves merges, deploys, spending or deletions. Messages live in the `grokbot_replies` table, which is excluded from backups and pruned a week after it expires.
+
 ### Capsid Portal
 
-The Portal is a React Router app in `dashboard/`, rendered on the server by the Worker and restricted to the administrator's Cloudflare Access session. Its pages are Board (what awaits the owner, open handoffs, pull request trouble), Health, Memory, Pull requests, Projects, Sites, Packages and Agents. It exposes the administrative controls defined in `src/controls.ts` ([docs/portal.md](docs/portal.md)).
+The Portal is a React Router app in `dashboard/`, rendered on the server by the Worker and restricted to the administrator's Cloudflare Access session. Its pages are Board (what awaits the owner, open handoffs, pull request trouble), Health, Memory, Pull requests, Projects, Sites, Packages, Agents and Settings. It exposes the administrative controls defined in `src/controls.ts` ([docs/portal.md](docs/portal.md)).
 
 ![The Portal Health view, rendered from sample data](docs/images/health-light.png)
 
