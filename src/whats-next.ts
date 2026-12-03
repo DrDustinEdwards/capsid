@@ -4,6 +4,7 @@ import { ciVerdict, readAllPages, readCheckRuns } from "./github/pr-files";
 import { readSnapshot } from "./ops-snapshot";
 import { externalFence } from "./provenance";
 import { board } from "./board";
+import { mapLimit } from "./map-limit";
 import type { PortalPr } from "./ops-types/board";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
@@ -15,6 +16,10 @@ const PRS_TOTAL = 120;
 const REPOS_MAX = 60;
 const LIST_MAX_PAGES = 1;
 const CHECKS_MAX_PAGES = 5;
+// GitHub reads wait on the network; with 40-odd open pull requests, one at a time ran past the
+// client's 60 seconds.
+const REPOS_AT_ONCE = 4;
+const PRS_AT_ONCE = 4;
 
 interface RawPr {
   number: number;
@@ -42,8 +47,7 @@ async function openPrs(
     LIST_MAX_PAGES,
   );
   if (listed.problem) notChecked.push(`${full} open pull requests: ${listed.problem}`);
-  const out: PortalPr[] = [];
-  for (const pr of listed.items.slice(0, PRS_PER_REPO)) {
+  return mapLimit(listed.items.slice(0, PRS_PER_REPO), PRS_AT_ONCE, async (pr) => {
     const checks = await readCheckRuns(env, owner, repo, pr.head.sha, CHECKS_MAX_PAGES);
     const verdict = checks.problem
       ? { conclusion: null, note: `check runs not read: ${checks.problem}` }
@@ -60,7 +64,7 @@ async function openPrs(
       await one.body?.cancel();
       notChecked.push(`${full}#${pr.number} mergeability: ${one.status}`);
     }
-    out.push({
+    return {
       repo: full,
       namespace,
       number: pr.number,
@@ -73,16 +77,14 @@ async function openPrs(
       ci: verdict.conclusion,
       ci_note: verdict.note,
       conflict,
-    });
-  }
-  return out;
+    } satisfies PortalPr;
+  });
 }
 
 export async function readOpenPrs(
   env: Env,
   notChecked: string[],
 ): Promise<{ prs: PortalPr[]; repos_read: number }> {
-  const prs: PortalPr[] = [];
   let repos: Array<{ namespace: string; repo: string }> = [];
   try {
     repos = await mappedRepos(env.DB, notChecked);
@@ -91,19 +93,18 @@ export async function readOpenPrs(
   }
   if (repos.length > REPOS_MAX)
     notChecked.push(`${repos.length - REPOS_MAX} mapped repos were not read`);
-  for (const { namespace, repo } of repos.slice(0, REPOS_MAX)) {
-    if (prs.length >= PRS_TOTAL) {
-      notChecked.push(
-        `stopped at ${PRS_TOTAL} open pull requests; ${repo} and later repos were not read`,
-      );
-      break;
-    }
-    try {
-      prs.push(...(await openPrs(env, namespace, repo, notChecked)));
-    } catch (err) {
+  const lists = await mapLimit(repos.slice(0, REPOS_MAX), REPOS_AT_ONCE, ({ namespace, repo }) =>
+    openPrs(env, namespace, repo, notChecked).catch((err: unknown) => {
       notChecked.push(`${repo}: ${errorMessage(err)}`);
-    }
-  }
+      return [];
+    }),
+  );
+  const all = lists.flat();
+  if (all.length > PRS_TOTAL)
+    notChecked.push(
+      `${all.length - PRS_TOTAL} open pull requests past ${PRS_TOTAL} are not listed`,
+    );
+  const prs = all.slice(0, PRS_TOTAL);
   return { prs, repos_read: Math.min(repos.length, REPOS_MAX) };
 }
 
