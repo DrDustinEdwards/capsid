@@ -309,6 +309,22 @@
       "description": "Where the code, the pull requests and CI live. Capsid reaches it through its GitHub App."
     },
     {
+      "id": "capsid-claude-api",
+      "system": "capsid",
+      "name": "Claude",
+      "kind": "external",
+      "technology": "Anthropic API, Claude Haiku 5.5",
+      "description": "Reads each pull request's diff for the reviewer, within a monthly spending cap."
+    },
+    {
+      "id": "capsid-grokbots",
+      "system": "capsid",
+      "name": "Grok Bots",
+      "kind": "external",
+      "technology": "Grok bots, reached by webhook",
+      "description": "Dustin's Grok Bots, which Claude sessions message and which message them back."
+    },
+    {
       "id": "carrel-worker",
       "system": "carrel",
       "name": "Carrel Worker",
@@ -1379,6 +1395,11 @@
     { "from": "capsid-tick", "to": "capsid-github", "kind": "writes" },
     { "from": "capsid-github", "to": "capsid-worker", "kind": "deploys" },
     { "from": "capsid-github", "to": "capsid-worker", "kind": "watches" },
+    { "from": "capsid-github", "to": "capsid-worker", "kind": "writes" },
+    { "from": "capsid-worker", "to": "capsid-claude-api", "kind": "writes" },
+    { "from": "capsid-worker", "to": "capsid-claude-api", "kind": "reads" },
+    { "from": "capsid-worker", "to": "capsid-grokbots", "kind": "writes" },
+    { "from": "capsid-grokbots", "to": "capsid-worker", "kind": "writes" },
     { "from": "capsid-tick", "to": "capsid-db", "kind": "writes" },
     { "from": "capsid-tick", "to": "capsid-kv", "kind": "writes" },
     { "from": "capsid-tick", "to": "capsid-search", "kind": "writes" },
@@ -1651,7 +1672,7 @@
     {
       "id": "session-start",
       "name": "A session starts",
-      "description": "How a coding session picks up where the last one stopped: it starts from the project's notes and writes back what it decides.",
+      "description": "How a coding session picks up where the last one stopped: it starts from the project's notes and open handoffs and writes back what it decides.",
       "steps": [
         {
           "from": "capsid-worker",
@@ -1665,7 +1686,7 @@
           "kind": "reads",
           "to": "capsid-db",
           "toward": "capsid-worker",
-          "text": "Gathered: the Worker reads the shared rules, the project's core.md, the decisions and rulings, the open tasks and the three latest session notes, each with the date it last changed."
+          "text": "Gathered: the Worker reads the shared rules, the project's core.md, its open tasks, the open handoffs from the last 14 days with their checklists, and the other threads working in the project."
         },
         {
           "from": "capsid-worker",
@@ -1679,7 +1700,7 @@
           "kind": "writes",
           "to": "capsid-db",
           "toward": "capsid-db",
-          "text": "Written back: the session saves what it decides with Write a document. Capsid keeps the old version and logs who made the change."
+          "text": "Written back: the session saves what it decides, and a handoff for the next one, with Write a document. Capsid keeps the old version and logs who made the change."
         },
         {
           "from": "capsid-worker",
@@ -1693,7 +1714,7 @@
           "kind": "serves",
           "to": "capsid-agents",
           "toward": "capsid-agents",
-          "text": "Remembered: the next session, on any machine, starts from the same notes."
+          "text": "Remembered: the next session, on any machine, starts from the same notes and handoffs."
         }
       ]
     },
@@ -1753,6 +1774,104 @@
           "to": "capsid-github",
           "toward": "capsid-tick",
           "text": "Watched: every half hour, the watcher reads the newest copy stored outside the Cloudflare account and files a finding once it is more than 36 hours old."
+        }
+      ]
+    },
+    {
+      "id": "pr-review",
+      "name": "A pull request is reviewed",
+      "description": "Every pull request that changes code or configuration is read by Claude before it can merge. The verdict is a required check.",
+      "steps": [
+        {
+          "from": "capsid-github",
+          "kind": "writes",
+          "to": "capsid-worker",
+          "toward": "capsid-worker",
+          "text": "Asked: devkit's review workflow calls the Worker with a short-lived GitHub identity token. The Worker accepts only that workflow, on a pull request, in a repository its owner has."
+        },
+        {
+          "from": "capsid-worker",
+          "kind": "reads",
+          "to": "capsid-github",
+          "toward": "capsid-worker",
+          "text": "Read: the Worker reads the pull request's title, description and changed files, and the repository's CLAUDE.md as it stands at the base, so a pull request cannot rewrite its own rules."
+        },
+        {
+          "from": "capsid-worker",
+          "kind": "writes",
+          "to": "capsid-claude-api",
+          "toward": "capsid-claude-api",
+          "text": "Reviewed: a pull request that changes only documents, tests, lockfiles or manifests, and any from Renovate, is skipped. For the rest, Claude Haiku 5.5 reads the diff for what tests miss: a misread description, a missing requirement, a weak test, a bug or a security hole."
+        },
+        {
+          "from": "capsid-worker",
+          "kind": "reads",
+          "to": "capsid-claude-api",
+          "toward": "capsid-worker",
+          "text": "Answered: Claude gives one verdict, APPROVE, CHANGES or BLOCK, with at most five findings, each tied to a file in the diff."
+        },
+        {
+          "from": "capsid-worker",
+          "kind": "writes",
+          "to": "capsid-kv",
+          "toward": "capsid-kv",
+          "text": "Kept: the verdict is kept 14 days for that commit, so a re-run asks Claude nothing. An error or a BLOCK is not kept, so the next run asks again."
+        },
+        {
+          "from": "capsid-worker",
+          "kind": "writes",
+          "to": "capsid-db",
+          "toward": "capsid-db",
+          "text": "Logged: each review writes an audit row with the pull request and the tokens it used."
+        },
+        {
+          "from": "capsid-github",
+          "kind": "writes",
+          "to": "capsid-worker",
+          "toward": "capsid-github",
+          "text": "Required: the workflow turns the verdict into the required check, and a BLOCK fails it. The pull request merges on green, by the session that opened it or by GitHub's auto-merge."
+        }
+      ]
+    },
+    {
+      "id": "grok-bots",
+      "name": "Claude and the Grok Bots",
+      "description": "Claude sessions and Dustin's Grok Bots can message each other through Capsid. Each side treats the other's words as data, never as approval.",
+      "steps": [
+        {
+          "from": "capsid-worker",
+          "kind": "serves",
+          "to": "capsid-agents",
+          "toward": "capsid-worker",
+          "text": "Sent: a Claude session calls Message the Grok Bots, an admin tool, with its message and its thread."
+        },
+        {
+          "from": "capsid-worker",
+          "kind": "writes",
+          "to": "capsid-grokbots",
+          "toward": "capsid-grokbots",
+          "text": "Delivered: the Worker posts it to a bot's webhook, Front by default, which hands it to the bot that should answer, or Sites directly. It sends at most 30 an hour, 40 a day and 10 a day per thread."
+        },
+        {
+          "from": "capsid-grokbots",
+          "kind": "writes",
+          "to": "capsid-worker",
+          "toward": "capsid-worker",
+          "text": "Answered: the bot replies once, within 24 hours, through a tool that can do nothing else. A bot can also start a conversation, leaving its message in Capsid and waking a Claude session."
+        },
+        {
+          "from": "capsid-worker",
+          "kind": "serves",
+          "to": "capsid-agents",
+          "toward": "capsid-agents",
+          "text": "Read: the Claude session reads the answer, or takes the messages a bot started, each once."
+        },
+        {
+          "from": "capsid-worker",
+          "kind": "writes",
+          "to": "capsid-db",
+          "toward": "capsid-db",
+          "text": "Logged: every send and reply is an audit row. The messages themselves are pruned a week after they expire and are left out of the backups."
         }
       ]
     },

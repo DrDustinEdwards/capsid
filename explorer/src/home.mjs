@@ -100,7 +100,7 @@ const SEARCHES = [
       ["Decisions", "sample/decisions.md", false, true, true],
       ["Grants and flags", "sample/specs/grants.md", true, true, false],
       ["Agent tokens", "sample/specs/agents.md", false, true, false],
-      ["Session: the read grant", "sample/sessions/2026-10-20.md", true, false, false],
+      ["Handoff: the read grant", "sample/handoff/2026-10-20.md", true, false, false],
     ],
   },
   {
@@ -110,7 +110,7 @@ const SEARCHES = [
       ["Sample core", "sample/core.md", false, true, true],
       ["Document history", "sample/specs/versions.md", true, true, false],
       ["Restoring a page from a backup", "sample/runbooks/restore.md", false, true, false],
-      ["Session: moved the old notes", "sample/sessions/2026-10-02.md", true, false, false],
+      ["Handoff: moved the old notes", "sample/handoff/2026-10-02.md", true, false, false],
     ],
   },
   {
@@ -120,7 +120,7 @@ const SEARCHES = [
       ["Decisions", "sample/decisions.md", false, true, true],
       ["Who merges, and the can_merge flag", "sample/specs/merging.md", true, true, false],
       ["Grants and flags", "sample/specs/grants.md", false, true, false],
-      ["Session: who may merge", "sample/sessions/2026-10-18.md", true, false, false],
+      ["Handoff: who may merge", "sample/handoff/2026-10-18.md", true, false, false],
     ],
   },
 ];
@@ -130,7 +130,7 @@ const BRIEF = [
   ["Project overview", "sample/core.md", 9],
   ["Decisions", "sample/decisions.md", 11],
   ["3 open tasks", "sample/tasks/", 5],
-  ["Last 3 session notes", "sample/sessions/", 6],
+  ["Open handoffs, last 14 days", "sample/handoff/", 6],
 ];
 
 /** @param {any} model @param {any} stats */
@@ -155,7 +155,7 @@ function knowledge(model, stats) {
   const total = BRIEF.reduce((n, b) => n + Number(b[2]), 0);
   return `<section class="kb cap-page" id="memory" aria-labelledby="kb-title">
 <h2 id="kb-title">Agents remember the project</h2>
-<p class="lead">Capsid keeps each project's notes, decisions and session logs in one place. Agents search it, and every new session starts from it. Each edit keeps the old version. This server holds ${stats.store.documents.toLocaleString("en-US")} documents in ${stats.store.namespaces} namespaces.</p>
+<p class="lead">Capsid keeps each project's notes, decisions and handoffs in one place. Agents search it, and every new session starts from it. Each edit keeps the old version. This server holds ${stats.store.documents.toLocaleString("en-US")} documents in ${stats.store.namespaces} namespaces.</p>
 <div class="kb-grid">
 <div class="kb-box" data-ui data-kb-search data-mode="hybrid">
 <h3 class="kb-head">Search it <span>Example notes</span></h3>
@@ -166,8 +166,8 @@ ${more("doc-search", "How search works")}
 </div>
 <div class="kb-box" data-ui data-session>
 <h3 class="kb-head">Start a session</h3>
-<p class="kb-actions"><button type="button" class="cap-btn" data-variant="primary" data-start>Start a session</button><button type="button" class="cap-btn" data-write disabled>Write a note</button></p>
-<ol class="kb-brief">${BRIEF.map(([name, path, kb]) => `<li data-brief><span class="kb-doc"><span class="kb-title">${name}</span><code>${path}</code></span><span class="kb-size">${kb} KB</span></li>`).join("")}<li data-brief data-mine hidden><span class="kb-doc"><span class="kb-title">Your note from last session</span><code>sample/sessions/2026-10-25.md</code></span><span class="kb-size">1 KB</span></li></ol>
+<p class="kb-actions"><button type="button" class="cap-btn" data-variant="primary" data-start>Start a session</button><button type="button" class="cap-btn" data-write disabled>Write a handoff</button></p>
+<ol class="kb-brief">${BRIEF.map(([name, path, kb]) => `<li data-brief><span class="kb-doc"><span class="kb-title">${name}</span><code>${path}</code></span><span class="kb-size">${kb} KB</span></li>`).join("")}<li data-brief data-mine hidden><span class="kb-doc"><span class="kb-title">Your handoff from last session</span><code>sample/handoff/2026-10-25.md</code></span><span class="kb-size">1 KB</span></li></ol>
 <div class="kb-budget"><div class="cap-meter" data-cap="meter" data-size="sm"><span class="cap-meter-label" id="kb-budget-label">The session's brief</span><span class="cap-meter-value" data-budget-words>${total} KB of the 40 KB limit. Nothing cut.</span><span class="cap-meter-bar" role="meter" aria-labelledby="kb-budget-label" aria-valuemin="0" aria-valuemax="40" aria-valuenow="${total}" aria-valuetext="${total} KB of the 40 KB limit" data-budget><span class="cap-meter-fill"></span></span></div></div>
 <p class="kb-said" role="status" data-session-said></p>
 ${more("session-start", "How a session starts")}
