@@ -17,11 +17,9 @@ const FILE = JSON.parse(
 
 test("it says what the repo's file says, apart from client_id, so the probe is the same client in all but its id", () => {
   const { client_id: _file, ...fileRest } = FILE;
-  void _file;
   const { client_id: _served, ...servedRest } = clientDocument(
     new URL(`${ORIGIN}${VERIFY_LIVE_CLIENT_PATH}`),
   )!;
-  void _served;
   assert.deepEqual(servedRest, fileRest);
 });
 
