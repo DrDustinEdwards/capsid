@@ -244,6 +244,12 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
         "2026-10-10 11:00:00",
       ),
       handoff("handoff/b.md", "Full.\n- [x] done\n", "2026-10-09 11:00:00"),
+      handoff("handoff/e.md", "FULL. Fixed and live; nothing left.\n", "2026-10-09 10:00:00"),
+      handoff(
+        "handoff/f.md",
+        "# Notes\n\nPartial. Not covered: the live check.\n",
+        "2026-10-09 09:00:00",
+      ),
       handoff(
         "handoff/c.md",
         "Partial.\n- [ ] On Dustin's yes: merge #9\n- [ ] delete the branch\n",
@@ -291,14 +297,18 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
     assert.deepEqual(r.not_checked, ["the watcher has written no pass yet"]);
     assert.equal(r.threads.length, 1);
     assert.match(r.threads[0].thread, /Fix sample backups/);
-    assert.equal(r.handoffs.open, 3, "a ticked handoff with nothing waiting is finished");
+    assert.equal(
+      r.handoffs.open,
+      4,
+      "a ticked handoff, or one opening FULL with no boxes, is finished",
+    );
     assert.equal(r.handoffs.open_items, 3);
     const a = r.handoffs.list[0];
     assert.deepEqual([a.checklist?.done, a.checklist?.open], [1, 1]);
     assert.match(a.checklist?.open_items ?? "", /- \[ \] verify live/);
     assert.deepEqual(
       r.handoffs.list.map((h) => h.path),
-      ["handoff/a.md", "handoff/c.md", "handoff/d.md"],
+      ["handoff/a.md", "handoff/f.md", "handoff/c.md", "handoff/d.md"],
     );
     assert.equal(r.waiting_on_dustin.length, 3);
     assert.match(r.waiting_on_dustin[2].text, /Approve the release\./);
