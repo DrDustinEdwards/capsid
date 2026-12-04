@@ -63,11 +63,20 @@ function waitingOf(body: string | null, list: Checklist | null): string | null {
   return waitingOnDustin(body) ?? (asks.length ? asks.map((t) => `- [ ] ${t}`).join("\n") : null);
 }
 
-/** A handoff whose every box is ticked, with nothing waiting on Dustin, is finished work even if
- * no one closed it; the board and the start packet leave it out. */
+// A handoff opens by saying full or partial (project instructions), after any heading.
+const OPENS_FULL = /^(?:#{1,6}[ \t].*\n|[ \t]*\n)*[ \t]*\**full\b/i;
+
+function finished(body: string | null, list: Checklist | null, waiting: string | null): boolean {
+  if (waiting !== null || (list !== null && list.open > 0)) return false;
+  return list !== null || OPENS_FULL.test(body ?? "");
+}
+
+/** A handoff with nothing open and nothing waiting on Dustin is finished work even if no one closed
+ * it: every box ticked, or no boxes and it opens with FULL. The board and the start packet leave it
+ * out. */
 export function isFinished(body: string | null): boolean {
   const list = checklistOf(body);
-  return list?.open === 0 && waitingOf(body, list) === null;
+  return finished(body, list, waitingOf(body, list));
 }
 
 export interface BoardHandoff {
@@ -98,7 +107,7 @@ export async function openHandoffs(db: D1Database, limit: number): Promise<Board
     const id = `${r.namespace}/${r.path}`;
     const list = checklistOf(r.body);
     const waiting = waitingOf(r.body, list);
-    if (list?.open === 0 && waiting === null) return [];
+    if (finished(r.body, list, waiting)) return [];
     return [
       {
         namespace: r.namespace,
