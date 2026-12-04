@@ -1,5 +1,0 @@
-{
-  "raw_kib": 4022,
-  "gzip_kib": 1234,
-  "args": ["--config", "wrangler.dryrun.jsonc"]
-}
