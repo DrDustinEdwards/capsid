@@ -22,21 +22,13 @@ const NOW = new Date("2026-09-12T12:00:00.000Z");
 const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
 
 const tickEnv = () =>
-  ({ ...env, IMPROVE_SCORE_SECRET: SECRET }) as unknown as Parameters<
-    typeof watcherTick
-  >[0];
+  ({ ...env, IMPROVE_SCORE_SECRET: SECRET }) as unknown as Parameters<typeof watcherTick>[0];
 
 function gathered(findings: Finding[]): () => Promise<Gathered> {
   return async () => ({
     findings,
     ran: new Set(WATCHER_CHECKS),
-    observed: {
-      health: null,
-      offaccount: null,
-      ci: [],
-      siteMap: null,
-      probes: null,
-    },
+    observed: { health: null, offaccount: null, ci: [], siteMap: null, probes: null },
   });
 }
 
@@ -60,15 +52,12 @@ const redRun = (sha: string, when: Date, hoursOld: number) => ({
   created_at: new Date(when.getTime() - hoursOld * 3_600_000).toISOString(),
 });
 
-const SITE_MAP_DRIFT = () =>
-  siteMapFindings({ unmapped: ["sample"], unknown: [] });
+const SITE_MAP_DRIFT = () => siteMapFindings({ unmapped: ["sample"], unknown: [] });
 
 beforeEach(async () => {
   await resetCapsidDb();
   for (const ns of ["capsid", "sample"]) {
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO namespaces (namespace, repos) VALUES (?1, ?2)",
-    )
+    await env.DB.prepare("INSERT OR IGNORE INTO namespaces (namespace, repos) VALUES (?1, ?2)")
       .bind(ns, JSON.stringify([{ repo: `example/${ns}`, label: "primary" }]))
       .run();
   }
@@ -80,13 +69,7 @@ describe("reproduction: the refile the watcher's memory exists to stop", () => {
       NOW,
       ciFindings(
         "sample",
-        [
-          redRun(
-            "aaaaaaa1111111111111111111111111111111aa",
-            NOW,
-            CI_RED_HOURS + 1,
-          ),
-        ],
+        [redRun("aaaaaaa1111111111111111111111111111111aa", NOW, CI_RED_HOURS + 1)],
         NOW,
       ),
     );
@@ -97,20 +80,11 @@ describe("reproduction: the refile the watcher's memory exists to stop", () => {
       later,
       ciFindings(
         "sample",
-        [
-          redRun(
-            "bbbbbbb2222222222222222222222222222222bb",
-            later,
-            CI_RED_HOURS + 0.5,
-          ),
-        ],
+        [redRun("bbbbbbb2222222222222222222222222222222bb", later, CI_RED_HOURS + 0.5)],
         later,
       ),
     );
-    expect(
-      second.cleared,
-      "the incident was cleared while the branch was still red",
-    ).toEqual([]);
+    expect(second.cleared, "the incident was cleared while the branch was still red").toEqual([]);
     expect(
       await findingRows("ci-red-"),
       "a new head sha on a branch that is still red was recorded as a new finding",
@@ -119,9 +93,7 @@ describe("reproduction: the refile the watcher's memory exists to stop", () => {
     const row = await findingRow("ci-red-sample");
     expect(row).toMatchObject({ state: "open", seen_count: 2 });
     const evidence = JSON.parse(row!.evidence) as EvidenceEntry[];
-    expect(
-      evidence.map((e) => e.lines.find((l) => l.startsWith("head sha: "))),
-    ).toEqual([
+    expect(evidence.map((e) => e.lines.find((l) => l.startsWith("head sha: ")))).toEqual([
       "head sha: aaaaaaa1111111111111111111111111111111aa",
       "head sha: bbbbbbb2222222222222222222222222222222bb",
     ]);
@@ -152,10 +124,7 @@ describe("the finding's row across passes", () => {
     });
 
     expect((await pass(at(3), [f])).recorded).toEqual([]);
-    expect(await findingRow(f.fingerprint)).toMatchObject({
-      state: "cleared",
-      seen_count: 2,
-    });
+    expect(await findingRow(f.fingerprint)).toMatchObject({ state: "cleared", seen_count: 2 });
 
     expect((await pass(at(9), [f])).recorded).toEqual([f.fingerprint]);
     expect(await findingRow(f.fingerprint)).toMatchObject({
@@ -180,16 +149,10 @@ describe("the finding's row across passes", () => {
     expect(await memory.clear(stale, at(1))).toBe(false);
     expect(await memory.sight(stale, f, at(1))).toBe(false);
     expect(await memory.open(stale, f, at(1))).toBe(false);
-    expect(await findingRow("backup-stale")).toMatchObject({
-      state: "cleared",
-      seen_count: 1,
-    });
+    expect(await findingRow("backup-stale")).toMatchObject({ state: "cleared", seen_count: 1 });
     const cleared = (await findingRow("backup-stale"))!;
     expect(await memory.open(cleared, f, at(2))).toBe(true);
-    expect(
-      await memory.clear(cleared, at(2)),
-      "a move from a state the row has left",
-    ).toBe(false);
+    expect(await memory.clear(cleared, at(2)), "a move from a state the row has left").toBe(false);
     expect((await findingRow("backup-stale"))?.state).toBe("open");
   });
 });
