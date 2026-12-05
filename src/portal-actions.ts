@@ -21,7 +21,7 @@ import type { Env } from "./env";
 import { capsidStatus } from "./status";
 import { readRepoMap } from "./github/client";
 import { opsFeed, OPS_RETURN_TO, PORTAL_CSRF_COOKIE, type OpsFeedData } from "./ops-feed";
-import { isoTime } from "./ops-live";
+import { isoTime } from "@drdustinedwards/site-helpers/xml";
 import type { PortalActivity, PortalNamespaces, PortalPerformed } from "./ops-types/portal";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { warningHeaders } from "./http";
@@ -214,7 +214,7 @@ export const handlePortalActivity = behindGate(async (request, env, now) => {
   const body: PortalActivity = {
     generated: now.toISOString(),
     filter,
-    rows: rows.map((row) => ({ ...row, at: isoTime(row.at) })),
+    rows: rows.map((row) => ({ ...row, at: isoTime(row.at) ?? row.at })),
     limit: ACTIVITY_LIMIT,
   };
   return jsonResponse(body);

@@ -3,7 +3,7 @@ import { jsonResponse } from "@dustinedwards/site-runtime/http";
 import { behindGate } from "./portal-auth";
 import type { FetchLike } from "./http";
 import { mapLimit } from "./map-limit";
-import { isoTime } from "./ops-live";
+import { isoTime } from "@drdustinedwards/site-helpers/xml";
 import { healthUrl, readSiteConfig } from "./ops-sites";
 import { readSnapshot } from "./ops-snapshot";
 import type { ResourcesDoc } from "./ops-types/feed";
@@ -198,7 +198,7 @@ async function readSiteConvergence(
       p = {};
     }
     return {
-      at: isoTime(r.at),
+      at: isoTime(r.at) ?? r.at,
       actor: r.actor,
       tool: typeof p.tool === "string" ? p.tool : "?",
       via: typeof p.via === "string" ? p.via : null,
