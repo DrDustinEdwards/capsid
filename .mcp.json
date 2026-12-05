@@ -2,7 +2,8 @@
   "mcpServers": {
     "capsid": {
       "type": "http",
-      "url": "https://mcp.dustinedwards.info/ops/mcp"
+      "url": "https://mcp.dustinedwards.info/ops/mcp",
+      "headersHelper": "node scripts/mcp-headers.mjs"
     }
   }
 }
