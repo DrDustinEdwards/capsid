@@ -131,7 +131,7 @@
       "short": "Foxing",
       "family": "product",
       "ring": "used",
-      "description": "A reading app and web platform, Letterboxd for books: a web app, an Expo phone reader and a Discord Activity for reading clubs.",
+      "description": "A reading app and web platform, Letterboxd for books: a web app and an Expo phone reader.",
       "domain": "foxing.app",
       "repos": ["DrDustinEdwards/foxing"],
       "workers": ["foxing"]
@@ -981,14 +981,6 @@
       "description": "The phone reader, with foliate-js for EPUBs. It calls the web Worker's API."
     },
     {
-      "id": "foxing-discord",
-      "system": "foxing",
-      "name": "Discord Activity",
-      "kind": "external",
-      "technology": "Vite and React Discord Activity",
-      "description": "Club reading inside Discord: reactions, polls and sprints."
-    },
-    {
       "id": "foxing-email",
       "system": "foxing",
       "name": "Email",
@@ -1461,7 +1453,6 @@
     { "from": "foxing-worker", "to": "foxing-companion-queue", "kind": "writes" },
     { "from": "foxing-worker", "to": "foxing-companion-queue", "kind": "reads" },
     { "from": "foxing-worker", "to": "foxing-mobile", "kind": "serves" },
-    { "from": "foxing-worker", "to": "foxing-discord", "kind": "serves" },
     { "from": "foxing-worker", "to": "foxing-email", "kind": "writes" },
     { "from": "foxing-worker", "to": "foxing-covers", "kind": "writes" },
     { "from": "foxing-cron", "to": "foxing-db", "kind": "writes" },
