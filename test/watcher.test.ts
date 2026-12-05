@@ -245,6 +245,14 @@ test("a canceled or skipped run is no answer: the next older run decides", () =>
   assert.equal(fp([run("completed", "skipped", 5), run("completed", "success", 30)]), 0);
 });
 
+test("a run started by hand is no answer: a failed manual measurement is not a broken workflow", () => {
+  const manual = { ...run("completed", "failure", 30), event: "workflow_dispatch" };
+  const count = (runs: ReturnType<typeof run>[]) =>
+    ciFindings(workflow("capsid", "mutation-baseline.yml", runs), NOW).length;
+  assert.equal(count([manual]), 0);
+  assert.equal(count([manual, run("completed", "failure", 50)]), 1);
+});
+
 test("a red daily schedule is found even when other workflows in the repo are green", () => {
   const red = workflow("devkit", "live.yml", [run("completed", "failure", 26)]);
   const green = workflow("devkit", "ci.yml", [run("completed", "success", 1)]);

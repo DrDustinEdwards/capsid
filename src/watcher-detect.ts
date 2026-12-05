@@ -227,9 +227,14 @@ export interface WorkflowOutcome {
   runs: CiRun[];
 }
 
-// A run that ended without an answer: it says nothing about whether the workflow works, so the
-// next older completed run is read instead.
+// A run that says nothing about whether the workflow works: it ended without an answer, or a person
+// started it by hand (a one-off measurement or experiment whose failure is the result, not a broken
+// pipeline). The next older run decides.
 const NO_ANSWER = new Set(["cancelled", "skipped", "neutral", "stale"]);
+const answers = (r: CiRun): boolean =>
+  r.status === "completed" &&
+  !NO_ANSWER.has(r.conclusion ?? "none") &&
+  r.event !== "workflow_dispatch";
 
 const workflowFile = (path: string): string => path.split("/").pop() ?? path;
 
@@ -238,9 +243,7 @@ const workflowFile = (path: string): string => path.split("/").pop() ?? path;
 // one incident per workflow: the fingerprint names the repo and the workflow file, each sighting's
 // head sha is evidence.
 export function ciFindings(w: WorkflowOutcome, now: Date): Finding[] {
-  const latest = w.runs.find(
-    (r) => r.status === "completed" && !NO_ANSWER.has(r.conclusion ?? "none"),
-  );
+  const latest = w.runs.find(answers);
   if (!latest || latest.conclusion === "success") return [];
   const since = Date.parse(latest.created_at);
   if (Number.isNaN(since)) return [];
@@ -272,9 +275,7 @@ export function ciObservation(
   workflows: WorkflowOutcome[],
 ): CiObservation {
   const newest = workflows.flatMap((w) => {
-    const run = w.runs.find(
-      (r) => r.status === "completed" && !NO_ANSWER.has(r.conclusion ?? "none"),
-    );
+    const run = w.runs.find(answers);
     return run ? [{ w, run }] : [];
   });
   const red = newest

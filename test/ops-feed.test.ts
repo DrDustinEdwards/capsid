@@ -34,7 +34,7 @@ test("an agent is shown without its grants", () => {
     kind: "driver",
     namespaces: ["sample"],
     flags: ["can_merge"],
-    last_seen: "2026-09-28T11:00:00Z",
+    last_seen: "2026-09-28T11:00:00.000Z",
     revoked_at: null,
     pending: false,
     archived_at: null,

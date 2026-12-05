@@ -1,3 +1,4 @@
+import { isoTime } from "@drdustinedwards/site-helpers/xml";
 import { gatherInbox } from "./inbox";
 import type { Env } from "./env";
 import { agentSummaries, type AgentSummary } from "./status";
@@ -8,18 +9,6 @@ import type { OpsAgent, OpsLive } from "./ops-types/feed";
 import { openFindings } from "./watcher-digest";
 
 // The feed's live reads, each shaped for OpsLive (src/ops-feed.ts gathers them).
-
-// An instant as ISO. Columns written by datetime('now') read "YYYY-MM-DD HH:MM:SS", which is UTC
-// but which a browser's Date.parse reads as local time, so the feed hands every timestamp over in
-// one unambiguous form. Anything else passes through.
-export function isoTime(value: string): string;
-export function isoTime(value: string | null): string | null;
-export function isoTime(value: string | null): string | null {
-  if (value === null) return null;
-  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
-    ? `${value.replace(" ", "T")}Z`
-    : value;
-}
 
 // One credential as the feed shows it: the inventory capsid_read_status action status serves.
 // Grants are left out; the contract carries flags only.
