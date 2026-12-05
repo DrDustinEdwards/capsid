@@ -54,8 +54,7 @@ npm run e2e     # the browser tests, against the build
 fixture as an `as const` literal that `satisfies` its contract type, so a field the
 contract lacks, a missing field or a value outside a union fails the typecheck.
 
-From the repository root, `npm run size:dashboard` (devkit's `devkit-size-budget`, limits in `.size-budget.json`) reads React Router's asset manifest and fails (non-zero exit) when
-the heaviest page is over budget. A missing build is a failure, not a pass. Run it after the build.
+From the repository root, `npm run size:dashboard` (devkit's `devkit-route-weight`) reports the gzip JS and CSS each page loads, read from React Router's asset manifest. The Portal is signed-in only, so page weight is a report, never a gate (Dustin, 2026-12-05). A missing build is a failure, not a pass. Run it after the build.
 
 ## Constraints the build keeps
 
