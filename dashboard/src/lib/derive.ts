@@ -227,7 +227,7 @@ export function attentionItems(feed: OpsFeed, now: number, skipInbox = false): A
         out.push({
           sev: "nodata",
           kind: "CI",
-          title: `CI runs for ${c.namespace} could not be read`,
+          title: `CI runs for ${c.repo} could not be read`,
           sub: "The GitHub read failed on the last pass",
           at: parse(snap.pass_at),
           open: "view:health#ci",
@@ -236,7 +236,7 @@ export function attentionItems(feed: OpsFeed, now: number, skipInbox = false): A
         out.push({
           sev: "warn",
           kind: "CI",
-          title: `${c.namespace} default branch is ${st.label}`,
+          title: `${c.repo} ${c.workflow ?? "CI"} is ${st.label}`,
           sub: `${c.latest.head_sha.slice(0, 7)} · ${c.latest.status}`,
           at: parse(c.latest.created_at),
           open: "view:health#ci",

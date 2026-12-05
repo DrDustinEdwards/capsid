@@ -22,6 +22,8 @@ function healthDb(schema: string, repos = [{ repo: `${OWNER}/${REPO}`, label: "p
       throw new Error(`fake D1 has no answer for: ${sql.slice(0, 60)}`);
     };
     const all = async () => {
+      if (sql.includes("SELECT namespace, repos FROM namespaces"))
+        return { results: [{ namespace: REPO, repos: JSON.stringify(repos) }] };
       throw new Error(`fake D1 has no rows for: ${sql.slice(0, 60)}`);
     };
     const bound = { first, all, run: all };
@@ -151,6 +153,76 @@ test("a live schema behind the newest migration is found, and one at the newest 
   );
   const current = await gather(NEWER);
   assert.ok(!fingerprints(current.found).some((f) => f.startsWith("schema-behind-")));
+});
+
+const workflowRoutes = (
+  repo: string,
+  workflows: Array<{ id: number; file: string; conclusion: string; hoursAgo: number }>,
+): Record<string, Route> => ({
+  [`GET /repos/${OWNER}/${repo}`]: { body: { default_branch: "main" } },
+  [`GET /repos/${OWNER}/${repo}/actions/workflows`]: {
+    body: {
+      workflows: [
+        ...workflows.map((w) => ({
+          id: w.id,
+          name: w.file,
+          path: `.github/workflows/${w.file}`,
+          state: "active",
+        })),
+        { id: 99, name: "Pages", path: "dynamic/pages", state: "active" },
+        { id: 98, name: "Old", path: ".github/workflows/old.yml", state: "disabled_manually" },
+      ],
+    },
+  },
+  ...Object.fromEntries(
+    workflows.map((w) => [
+      `GET /repos/${OWNER}/${repo}/actions/workflows/${w.id}/runs`,
+      (_body: unknown, params: URLSearchParams) => ({
+        body: {
+          workflow_runs:
+            params.get("branch") === "main" && params.get("status") === "completed"
+              ? [
+                  {
+                    id: w.id * 10,
+                    head_sha: "d".repeat(40),
+                    status: "completed",
+                    conclusion: w.conclusion,
+                    event: "schedule",
+                    created_at: new Date(Date.now() - w.hoursAgo * 3_600_000).toISOString(),
+                    html_url: `https://github.com/${OWNER}/${repo}/actions/runs/${w.id * 10}`,
+                  },
+                ]
+              : [],
+        },
+      }),
+    ]),
+  ),
+});
+
+test("a red scheduled workflow is found in every mapped repo, behind a newer green workflow", async () => {
+  const repos = [
+    { repo: `${OWNER}/${REPO}`, label: "primary" },
+    { repo: `${OWNER}/devkit`, label: "devkit" },
+  ];
+  const { found, ran, failures } = await gather(NEWER, repos, {
+    ...workflowRoutes(REPO, [{ id: 1, file: "ci.yml", conclusion: "success", hoursAgo: 1 }]),
+    [`GET /repos/${OWNER}/devkit`]: { body: { default_branch: "main" } },
+    ...Object.fromEntries(
+      Object.entries(
+        workflowRoutes("devkit", [
+          { id: 2, file: "ci.yml", conclusion: "success", hoursAgo: 1 },
+          { id: 3, file: "live.yml", conclusion: "failure", hoursAgo: 30 },
+        ]),
+      ),
+    ),
+  });
+  assert.deepEqual(
+    failures.filter((f) => f.includes("ci ")),
+    [],
+  );
+  const ci = fingerprints(found).filter((f) => f.startsWith("ci-red-"));
+  assert.deepEqual(ci, ["ci-red-devkit-live.yml"]);
+  assert.ok(ran.has("ci"));
 });
 
 // A check whose read failed is not reported as run, so runPass does not clear the findings it owns; here every roster CI read fails while the rest succeed.

@@ -5,7 +5,7 @@ import { watcherTick, type Gathered } from "../src/watcher";
 import { pruneDaily } from "../src/backup-prune";
 import { WATCHER_CHECKS } from "../src/watcher-checks";
 import { siteMapFindings } from "../src/watcher-detect";
-import { ciFindings, type Finding } from "../src/watcher-detect";
+import { ciFindings, type Finding, type WorkflowOutcome } from "../src/watcher-detect";
 import { CI_RED_HOURS } from "../src/watcher-detect";
 import {
   REOPEN_QUIET_MS,
@@ -45,11 +45,22 @@ async function findingRows(prefix: string) {
   return results ?? [];
 }
 
-const redRun = (sha: string, when: Date, hoursOld: number) => ({
-  head_sha: sha,
-  status: "completed",
-  conclusion: "failure",
-  created_at: new Date(when.getTime() - hoursOld * 3_600_000).toISOString(),
+const redRun = (sha: string, when: Date, hoursOld: number): WorkflowOutcome => ({
+  namespace: "sample",
+  repo: "sample",
+  name: "CI",
+  path: ".github/workflows/ci.yml",
+  runs: [
+    {
+      id: 1,
+      head_sha: sha,
+      status: "completed",
+      conclusion: "failure",
+      event: "push",
+      url: "https://github.com/example/sample/actions/runs/1",
+      created_at: new Date(when.getTime() - hoursOld * 3_600_000).toISOString(),
+    },
+  ],
 });
 
 const SITE_MAP_DRIFT = () => siteMapFindings({ unmapped: ["sample"], unknown: [] });
@@ -67,20 +78,15 @@ describe("reproduction: the refile the watcher's memory exists to stop", () => {
   it("REPRODUCE: a red CI whose head sha changes is one incident, recorded once", async () => {
     const first = await pass(
       NOW,
-      ciFindings(
-        "sample",
-        [redRun("aaaaaaa1111111111111111111111111111111aa", NOW, CI_RED_HOURS + 1)],
-        NOW,
-      ),
+      ciFindings(redRun("aaaaaaa1111111111111111111111111111111aa", NOW, CI_RED_HOURS + 1), NOW),
     );
-    expect(first.recorded).toEqual(["ci-red-sample"]);
+    expect(first.recorded).toEqual(["ci-red-sample-ci.yml"]);
 
     const later = at(3);
     const second = await pass(
       later,
       ciFindings(
-        "sample",
-        [redRun("bbbbbbb2222222222222222222222222222222bb", later, CI_RED_HOURS + 0.5)],
+        redRun("bbbbbbb2222222222222222222222222222222bb", later, CI_RED_HOURS + 0.5),
         later,
       ),
     );
@@ -88,9 +94,9 @@ describe("reproduction: the refile the watcher's memory exists to stop", () => {
     expect(
       await findingRows("ci-red-"),
       "a new head sha on a branch that is still red was recorded as a new finding",
-    ).toEqual([{ fingerprint: "ci-red-sample", state: "open" }]);
+    ).toEqual([{ fingerprint: "ci-red-sample-ci.yml", state: "open" }]);
 
-    const row = await findingRow("ci-red-sample");
+    const row = await findingRow("ci-red-sample-ci.yml");
     expect(row).toMatchObject({ state: "open", seen_count: 2 });
     const evidence = JSON.parse(row!.evidence) as EvidenceEntry[];
     expect(evidence.map((e) => e.lines.find((l) => l.startsWith("head sha: ")))).toEqual([

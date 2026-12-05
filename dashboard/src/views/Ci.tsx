@@ -22,7 +22,7 @@ export function DefaultBranches() {
             <table className="cap-table">
               <thead>
                 <tr>
-                  <th>Project</th>
+                  <th>Repo</th>
                   <th>Latest run</th>
                   <th>Sha</th>
                   <th>When</th>
@@ -35,9 +35,15 @@ export function DefaultBranches() {
                 {snap.ci.map((c) => {
                   const st = ciState(c);
                   return (
-                    <tr key={c.namespace}>
+                    <tr key={c.repo}>
                       <td>
-                        <b>{c.namespace}</b>
+                        <b>{c.repo}</b>
+                        {c.workflow && (
+                          <span className="cap-text" data-tone="dim">
+                            {" "}
+                            {c.workflow}
+                          </span>
+                        )}
                       </td>
                       <td>
                         <Status {...KIND_STATUS[st.kind]}>{st.label}</Status>
@@ -60,7 +66,7 @@ export function DefaultBranches() {
                           <AwayLink
                             className="cap-table-open"
                             href={c.latest.url}
-                            aria-label={`Open the latest ${c.namespace} run on GitHub`}
+                            aria-label={`Open the latest ${c.repo} run on GitHub`}
                             newTab
                           >
                             Open run
