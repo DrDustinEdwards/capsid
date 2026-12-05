@@ -88,6 +88,8 @@ One agent per project and per machine, named so an audit row reads as a sentence
 
 One line, the key, `chmod 600`. It is never committed or pasted into another chat. The driver sends it as `Authorization: Bearer <key>` to `POST /ops/mcp`. A file rather than an environment variable, because a variable set in a shell profile reaches every process on the machine.
 
+The repo's `.mcp.json` runs `scripts/mcp-headers.mjs` as its `headersHelper`: it sends the first `~/.capsid/agent-*.key` as the bearer header, so Claude Code does not try OAuth on `/ops/mcp`. With no key file it sends nothing.
+
 ### What a driver holds
 
 A new agent gets read on its named namespaces and no flags. Widen it to what the work needs and no further.
