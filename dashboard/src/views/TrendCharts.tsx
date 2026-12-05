@@ -303,7 +303,7 @@ export function BackupSlots() {
               height: 20,
               cellLabels: slots.map((s) => s.key),
               formatValue: () => "kept",
-              csv: false,
+              source: { name: "Capsid backup log" },
               summary: false,
             } as const;
             return (
@@ -377,7 +377,7 @@ export function CiHistory() {
                 height: 20,
                 cellLabels: r.days.map((d) => d.day),
                 formatValue: (v: number) => (v >= 1 ? "red" : "green"),
-                csv: false,
+                source: { name: "GitHub Actions, default branch runs" },
                 summary: false,
               } as const;
               return (

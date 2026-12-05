@@ -18,6 +18,16 @@
     text-decoration: underline;
   }
 }
+/* Capsomer's compact density sets labels at 11px; the Portal's are 12px at least on a desktop screen (the chart audit's B3), as its own tokens already make them 13px up to 820px. */
+@media (min-width: 821px) {
+  [data-cap-site="capsid-portal"] {
+    --fs-label: 0.75rem;
+  }
+  /* One line, so the web font arriving cannot re-wrap a header and move the rows under it. */
+  .enarratio-table-chart thead th {
+    white-space: nowrap;
+  }
+}
 .sample {
   font-family: var(--mono);
   font-size: var(--fs-label);
