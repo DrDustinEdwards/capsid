@@ -34,7 +34,7 @@
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.0",
-    "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v0.70.1",
+    "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v0.70.2",
     "@dustinedwards/d1-dump": "github:DrDustinEdwards/d1-dump#v0.19.1",
     "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v0.188.0",
     "@modelcontextprotocol/server": "2.4.0",
@@ -53,7 +53,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.10.0",
     "@cloudflare/workers-types": "5.20261128.1",
-    "@dustinedwards/devkit": "github:DrDustinEdwards/devkit#v0.71.0",
+    "@dustinedwards/devkit": "github:DrDustinEdwards/devkit#v0.72.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/conformance": "0.2.0-alpha.12",
     "@types/node": "24.19.4",
