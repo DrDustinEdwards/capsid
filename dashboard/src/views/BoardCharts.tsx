@@ -118,6 +118,7 @@ export function HandoffsTable({ board }: { board: PortalBoard }) {
     ],
     title: "Open handoffs",
     alt: `${rows.length} open handoffs, most open items first: ${board.handoffs.open_items} items open in all.`,
+    source: { name: "Capsid handoff documents" },
     summary: false,
   });
   return (
@@ -181,6 +182,7 @@ export function RecentThreads({ threads }: { threads: PortalBoard["threads"] }) 
           ],
           title: "Recent threads",
           alt: `The ${threads.recent.length} threads seen most recently, newest first.`,
+          source: { name: "Capsid audit log, start of session" },
           summary: false,
         }),
       )}
@@ -230,6 +232,7 @@ export function PrTable({ data }: { data: PortalPrs }) {
     ],
     title: "Open pull requests",
     alt: `${plural(rows.length, "open pull request")}, oldest first: ${rows.filter((p) => p.ci === "failure").length} red, ${rows.filter((p) => p.conflict).length} in conflict, ${plural(data.overlaps.length, "pair")} sharing files.`,
+    source: { name: "GitHub, open pull requests" },
     summary: false,
   });
   return (
@@ -323,6 +326,7 @@ export function RosterTable({ actors }: { actors: AgentDaily[] | null }) {
     ],
     title: "Live agents",
     alt: `${plural(data.length, "live agent")}${actors ? `; the busiest over 30 days, ${busiest.agent}, with ${busiest.total} actions` : ""}.`,
+    source: { name: "Capsid agent registry and audit log" },
     summary: false,
   });
   return (
