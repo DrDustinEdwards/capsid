@@ -46,11 +46,8 @@ export const REVIEW_RUN_PATH = "/review/run";
 const REVIEW_MODEL = MODEL_IDS.fast;
 const REVIEW_ACTION = "pr-review";
 const REVIEW_AUDIENCE = "capsid-review";
-// The devkit workflows allowed to ask, at any ref, in any repository Dustin owns.
-const REVIEW_WORKFLOWS = [
-  "drdustinedwards/devkit/.github/workflows/review.yml@",
-  "drdustinedwards/devkit/.github/workflows/pr.yml@",
-];
+// The devkit workflow allowed to ask, at any ref, in any repository Dustin owns.
+const REVIEW_WORKFLOW = "drdustinedwards/devkit/.github/workflows/pr.yml@";
 // Dustin's GitHub account id. Owner ids never change; a login can be renamed and reused.
 export const REVIEW_OWNER_ID = "204601333";
 const RENOVATE = /^renovate(\[bot\])?$/i;
@@ -91,12 +88,12 @@ const TEST_FILE =
   /(^|\/)(test|tests|test-integration|e2e|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/i;
 const DOC_FILE = /\.(md|mdx|txt|png|jpe?g|gif|svg|webp)$/i;
 
-/** Whether a changed path cannot go wrong quietly: prose, pictures, tests, a lockfile or manifest, a Portal stylesheet. */
+/** Whether a changed path cannot go wrong quietly: prose, pictures, tests, a lockfile, a Portal stylesheet. A package.json is
+ * reviewed: its scripts run in CI and on install, and a new dependency is code. */
 export function skippable(path: string): boolean {
   if (MONEY_PATH.test(path) || ALWAYS_REVIEWED.test(path)) return false;
   return (
     LOCKFILE.test(path) ||
-    /(^|\/)package\.json$/i.test(path) ||
     TEST_FILE.test(path) ||
     /^dashboard\/.*\.css$/i.test(path) ||
     /^docs\//i.test(path) ||
@@ -111,7 +108,7 @@ export function reviewScope(files: readonly PrFileRow[]): { review: boolean; rea
     .flatMap((f) => (f.previous_filename ? [f.previous_filename, f.filename] : [f.filename]))
     .filter((p) => !skippable(p));
   return reviewed.length === 0
-    ? { review: false, reasons: ["only documents, images, tests, lockfiles or manifests changed"] }
+    ? { review: false, reasons: ["only documents, images, tests or lockfiles changed"] }
     : { review: true, reasons: [`${reviewed.length} changed file(s) hold code or configuration`] };
 }
 
@@ -121,7 +118,7 @@ export interface ReviewCaller {
   pr: number;
 }
 
-// Who a verified token's claims admit: devkit's review.yml, on a pull request, in a repository
+// Who a verified token's claims admit: devkit's pr.yml, on a pull request, in a repository
 // Dustin owns. Anything else is refused with the reason.
 export function reviewCaller(claims: Record<string, unknown>): ReviewCaller | { refusal: string } {
   const claim = (name: string) =>
@@ -131,8 +128,8 @@ export function reviewCaller(claims: Record<string, unknown>): ReviewCaller | { 
   if (claim("repository_owner_id") !== REVIEW_OWNER_ID || !owner || !repo)
     return { refusal: "only a repository Dustin owns may ask for a review" };
   const workflow = claim("job_workflow_ref").toLowerCase();
-  if (!REVIEW_WORKFLOWS.some((w) => workflow.startsWith(w)))
-    return { refusal: "only devkit's review.yml or pr.yml may ask for a review" };
+  if (!workflow.startsWith(REVIEW_WORKFLOW))
+    return { refusal: "only devkit's pr.yml may ask for a review" };
   if (claim("event_name") !== "pull_request" || !pr)
     return { refusal: "a review is asked for on a pull request only" };
   return { owner, repo, pr: Number(pr) };

@@ -10,30 +10,31 @@ import {
 } from "../src/review.ts";
 import { parseVerdict } from "../src/review-answer.ts";
 
-test("reviewCaller admits devkit's review.yml or pr.yml on a pull request in Dustin's repository and nothing else", () => {
+test("reviewCaller admits devkit's pr.yml on a pull request in Dustin's repository and nothing else", () => {
   const claims = {
     repository: "DrDustinEdwards/foxing",
     repository_owner_id: REVIEW_OWNER_ID,
     job_workflow_ref:
-      "DrDustinEdwards/devkit/.github/workflows/review.yml@0123456789abcdef0123456789abcdef01234567",
+      "DrDustinEdwards/devkit/.github/workflows/pr.yml@0123456789abcdef0123456789abcdef01234567",
     event_name: "pull_request",
     ref: "refs/pull/42/merge",
   };
   assert.deepEqual(reviewCaller(claims), { owner: "DrDustinEdwards", repo: "foxing", pr: 42 });
-  assert.deepEqual(
-    reviewCaller({
-      ...claims,
-      job_workflow_ref:
-        "DrDustinEdwards/devkit/.github/workflows/pr.yml@0123456789abcdef0123456789abcdef01234567",
-    }),
-    { owner: "DrDustinEdwards", repo: "foxing", pr: 42 },
+  assert.ok(
+    "refusal" in
+      reviewCaller({
+        ...claims,
+        job_workflow_ref:
+          "DrDustinEdwards/devkit/.github/workflows/review.yml@0123456789abcdef0123456789abcdef01234567",
+      }),
+    "devkit's retired review.yml",
   );
   assert.ok("refusal" in reviewCaller({ ...claims, repository_owner_id: "1" }), "another owner");
   assert.ok(
     "refusal" in
       reviewCaller({
         ...claims,
-        job_workflow_ref: "DrDustinEdwards/foxing/.github/workflows/review.yml@refs/heads/main",
+        job_workflow_ref: "DrDustinEdwards/foxing/.github/workflows/pr.yml@refs/heads/main",
       }),
     "a workflow of the repository's own",
   );
@@ -41,7 +42,7 @@ test("reviewCaller admits devkit's review.yml or pr.yml on a pull request in Dus
     "refusal" in
       reviewCaller({
         ...claims,
-        job_workflow_ref: "Someone/devkit/.github/workflows/review.yml@main",
+        job_workflow_ref: "Someone/devkit/.github/workflows/pr.yml@main",
       }),
     "a fork of devkit",
   );
@@ -109,13 +110,13 @@ test("money, migrations, CI, scripts and deploy configuration are never skipped"
     "wrangler.jsonc.example",
     "tsconfig.test.json",
     ".dev.vars.example",
+    "package.json",
   ])
     assert.equal(skippable(path), false, path);
   for (const path of [
     "app/routes/billboards.md",
     "docs/repayment-history.md",
     "test/unsubscribe-token.test.ts",
-    "package.json",
     "dashboard/src/styles.css",
   ])
     assert.equal(skippable(path), true, path);
