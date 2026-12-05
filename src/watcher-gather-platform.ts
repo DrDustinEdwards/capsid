@@ -1,7 +1,8 @@
 import { mapLimit } from "./map-limit";
 import { DEPLOY_ROSTER, readDeployOutcomes, deployFindings } from "./deploy-outcomes";
 import { defaultBranchHead, mappedRepos } from "./github/client";
-import { ciStatus, defaultBranchWorkflows } from "./github/actions";
+import { ciStatus } from "./github/actions";
+import { defaultBranchWorkflows } from "./github/workflow-runs";
 import { listRepoTree } from "./github/contents";
 import { healthReport } from "./health";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
