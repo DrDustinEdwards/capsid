@@ -55,37 +55,13 @@ try {
 }
 ```
 
-Drive the whole flow (act, see the result, reload and see it hold); repeat the end
-state at 390 px and dark when the change is responsive or themed.
-
 ## 3. Run the specs that cover the area
 
 Run the existing spec for the view you changed (`dashboard/e2e/`), not the whole
 suite; CI runs all of it. Stop the step 1 server first, because the config starts
 its own. On a machine with Playwright's browsers installed, `npx playwright test
-e2e/<name>.spec.ts`. In a cloud session, run it through a wrapper config in the
-scratchpad that launches the container's Chromium:
-
-```js
-// <scratchpad>/cloud.config.mjs
-const repo = process.env.REPO;
-const { default: base } = await import(`${repo}/playwright.config.ts`);
-const launchOptions = { executablePath: process.env.PW_CHROMIUM };
-export default {
-  ...base,
-  testDir: `${repo}/${base.testDir}`,
-  outputDir: `${process.env.OUT}/test-results`,
-  use: { ...base.use, launchOptions },
-  projects: base.projects.map((p) => ({ ...p, use: { ...p.use, launchOptions } })),
-  webServer: { ...base.webServer, cwd: repo },
-};
-```
-
-```sh
-cd dashboard
-REPO=$PWD OUT=<scratchpad> PW_CHROMIUM=/opt/pw-browsers/chromium \
-  npx playwright test -c <scratchpad>/cloud.config.mjs <name>.spec.ts
-```
+e2e/<name>.spec.ts`. In a cloud session, run it from `dashboard/` through the wrapper
+config in devkit docs/verify.md.
 
 ## Rules and report
 
