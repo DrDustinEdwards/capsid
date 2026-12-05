@@ -133,6 +133,24 @@ describe("the finding's row across passes", () => {
       reopen_after: null,
       seen_count: 3,
     });
+
+    // The daily prune drops cleared and dismissed rows unseen for 90 days, never open ones.
+    const insert = (fp: string, state: string, updated: Date) =>
+      env.DB.prepare(
+        "INSERT INTO watcher_findings (fingerprint, namespace, title, state, first_seen_at, last_seen_at, updated_at) VALUES (?1, 'sample', 't', ?2, ?3, ?3, ?3)",
+      )
+        .bind(fp, state, updated.toISOString())
+        .run();
+    const old = new Date(NOW.getTime() - 91 * 24 * 3_600_000);
+    await insert("prune:old-cleared", "cleared", old);
+    await insert("prune:old-dismissed", "dismissed", old);
+    await insert("prune:old-open", "open", old);
+    await insert("prune:new-cleared", "cleared", new Date(NOW.getTime() - 89 * 24 * 3_600_000));
+    await pruneDaily(env as unknown as Parameters<typeof pruneDaily>[0], NOW);
+    expect((await findingRows("prune:")).map((r) => r.fingerprint)).toEqual([
+      "prune:new-cleared",
+      "prune:old-open",
+    ]);
   });
 
   it("a state move is guarded on the state it was read in, and reports a lost race", async () => {
@@ -154,27 +172,5 @@ describe("the finding's row across passes", () => {
     expect(await memory.open(cleared, f, at(2))).toBe(true);
     expect(await memory.clear(cleared, at(2)), "a move from a state the row has left").toBe(false);
     expect((await findingRow("backup-stale"))?.state).toBe("open");
-  });
-});
-
-describe("the daily prune", () => {
-  it("drops cleared and dismissed findings unseen for 90 days and keeps open and newer ones", async () => {
-    const insert = (fp: string, state: string, updated: Date) =>
-      env.DB.prepare(
-        "INSERT INTO watcher_findings (fingerprint, namespace, title, state, first_seen_at, last_seen_at, updated_at) VALUES (?1, 'sample', 't', ?2, ?3, ?3, ?3)",
-      )
-        .bind(fp, state, updated.toISOString())
-        .run();
-    const old = new Date(NOW.getTime() - 91 * 24 * 3_600_000);
-    const recent = new Date(NOW.getTime() - 89 * 24 * 3_600_000);
-    await insert("prune:old-cleared", "cleared", old);
-    await insert("prune:old-dismissed", "dismissed", old);
-    await insert("prune:old-open", "open", old);
-    await insert("prune:new-cleared", "cleared", recent);
-    await pruneDaily(env as unknown as Parameters<typeof pruneDaily>[0], NOW);
-    expect((await findingRows("prune:")).map((r) => r.fingerprint)).toEqual([
-      "prune:new-cleared",
-      "prune:old-open",
-    ]);
   });
 });
