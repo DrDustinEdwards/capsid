@@ -237,7 +237,7 @@ test("a workflow red for longer than a flake is a finding; a fresh red or a run 
   assert.deepEqual(fingerprints([]), []);
 });
 
-test("a cancelled or skipped run is no answer: the next older run decides", () => {
+test("a canceled or skipped run is no answer: the next older run decides", () => {
   const red = run("completed", "failure", 30);
   const fp = (runs: ReturnType<typeof run>[]) =>
     ciFindings(workflow("devkit", "live.yml", runs), NOW).length;
