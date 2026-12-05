@@ -72,6 +72,10 @@ export async function pruneDaily(env: Env, now: Date): Promise<void> {
     await env.DB.prepare("DELETE FROM grokbot_replies WHERE expires_at < ?1")
       .bind(now.getTime() - GROKBOT_KEEP_MS)
       .run();
+    // Open findings stay however old; a cleared or dismissed one is gone after 90 days unseen.
+    await env.DB.prepare("DELETE FROM watcher_findings WHERE state != 'open' AND updated_at < ?1")
+      .bind(new Date(now.getTime() - DAILY_RETENTION_DAYS * DAY_MS).toISOString())
+      .run();
   } catch (err) {
     logEvent(
       "BACKUP_DAILY_PRUNE_FAILED",

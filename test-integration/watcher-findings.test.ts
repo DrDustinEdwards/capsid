@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { resetCapsidDb } from "./reset-db";
 import { beforeEach, describe, expect, it } from "vitest";
 import { watcherTick, type Gathered } from "../src/watcher";
+import { pruneDaily } from "../src/backup-prune";
 import { WATCHER_CHECKS } from "../src/watcher-checks";
 import { siteMapFindings } from "../src/watcher-detect";
 import { ciFindings, type Finding } from "../src/watcher-detect";
@@ -132,6 +133,24 @@ describe("the finding's row across passes", () => {
       reopen_after: null,
       seen_count: 3,
     });
+
+    // The daily prune drops cleared and dismissed rows unseen for 90 days, never open ones.
+    const insert = (fp: string, state: string, updated: Date) =>
+      env.DB.prepare(
+        "INSERT INTO watcher_findings (fingerprint, namespace, title, state, first_seen_at, last_seen_at, updated_at) VALUES (?1, 'sample', 't', ?2, ?3, ?3, ?3)",
+      )
+        .bind(fp, state, updated.toISOString())
+        .run();
+    const old = new Date(NOW.getTime() - 91 * 24 * 3_600_000);
+    await insert("prune:old-cleared", "cleared", old);
+    await insert("prune:old-dismissed", "dismissed", old);
+    await insert("prune:old-open", "open", old);
+    await insert("prune:new-cleared", "cleared", new Date(NOW.getTime() - 89 * 24 * 3_600_000));
+    await pruneDaily(env as unknown as Parameters<typeof pruneDaily>[0], NOW);
+    expect((await findingRows("prune:")).map((r) => r.fingerprint)).toEqual([
+      "prune:new-cleared",
+      "prune:old-open",
+    ]);
   });
 
   it("a state move is guarded on the state it was read in, and reports a lost race", async () => {
