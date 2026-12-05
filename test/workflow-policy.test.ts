@@ -181,3 +181,11 @@ test("PLANT: the rehearsal's run prefix reaches a run block only through env, af
     /RUN_PREFIX: \$\{\{ steps\.pull\.outputs\.run_prefix \}\}/,
   );
 });
+
+test("the restore rehearsal holds no Cloudflare credential (a D1 token reaches every database)", () => {
+  const text = workflowFiles().find((f) => f.name === "restore-rehearsal.yml")?.text ?? "";
+  assert.ok(text, "restore-rehearsal.yml not found");
+  const secrets = [...text.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(secrets)], ["BACKUP_CREDENTIAL_KEY"]);
+  assert.doesNotMatch(text, /CLOUDFLARE_API_TOKEN|CF_API_TOKEN/);
+});
