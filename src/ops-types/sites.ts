@@ -54,8 +54,11 @@ export interface SiteSnapshot extends SiteProbe {
   cloudflare?: SiteCloudflare;
 }
 
+// One mapped repo: its newest red workflow run on the default branch, else its newest run.
 export interface CiObservation {
   namespace: string;
+  repo: string;
+  workflow: string | null;
   latest: {
     head_sha: string;
     status: string;

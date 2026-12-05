@@ -1,7 +1,8 @@
 import { mapLimit } from "./map-limit";
 import { DEPLOY_ROSTER, readDeployOutcomes, deployFindings } from "./deploy-outcomes";
-import { defaultBranchHead } from "./github/client";
+import { defaultBranchHead, mappedRepos } from "./github/client";
 import { ciStatus } from "./github/actions";
+import { defaultBranchWorkflows } from "./github/workflow-runs";
 import { listRepoTree } from "./github/contents";
 import { healthReport } from "./health";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
@@ -10,14 +11,14 @@ import type { Observed } from "./watcher";
 import type { WatcherCheck } from "./watcher-checks";
 import { OFFACCOUNT_REPORT_KEY, OFFACCOUNT_SITES, OFFACCOUNT_SOURCES } from "./offaccount";
 import { readResources } from "./system-facts-store";
-import { APP_ROSTER } from "./roster";
 import { readStaleCanon } from "./stale-canon";
 import {
   type DeployVerdict,
   deployVerdict,
   healthFindings,
-  type CiRun,
+  type WorkflowOutcome,
   ciFindings,
+  ciObservation,
   type Finding,
 } from "./watcher-detect";
 import {
@@ -160,37 +161,40 @@ export async function gatherPlatform({ env, now, out, ran, observed }: Pass) {
     };
   }
 
-  // The ci check counts as run only when every roster repo was read. A ci-red
-  // fingerprint names its namespace, but ownership is per check, not per repo, so a
-  // repo that could not be read must not let the others' pass clear its incident.
-  let ciRead = 0;
-  const ciRuns = await mapLimit(APP_ROSTER, READ_CONCURRENCY, (namespace) =>
-    attempt(
-      `ci ${namespace}`,
-      async (): Promise<CiRun[]> => (await ciStatus(env, namespace, undefined, { limit: 5 })).runs,
-    ),
-  );
-  APP_ROSTER.forEach((namespace, i) => {
-    const runs = ciRuns[i] ?? null;
-    if (runs) {
-      ciRead++;
-      out.push(...ciFindings(namespace, runs, now));
-    }
-    const latest = runs?.find((r) => r.status === "completed") ?? runs?.[0] ?? null;
-    observed.ci.push({
-      namespace,
-      latest: latest
-        ? {
-            head_sha: latest.head_sha,
-            status: latest.status,
-            conclusion: latest.conclusion,
-            created_at: latest.created_at,
-            url: latest.url ?? null,
-          }
-        : null,
+  // The ci check counts as run only when every mapped repo was read. A ci-red fingerprint names its
+  // repo, but ownership is per check, not per repo, so a repo that could not be read must not let
+  // the others' pass clear its incident.
+  const notChecked: string[] = [];
+  const mapped = await attempt("mapped repos", () => mappedRepos(env.DB, notChecked));
+  if (mapped) {
+    const reads = await mapLimit(mapped, READ_CONCURRENCY, ({ namespace, repo }) =>
+      attempt(`ci ${repo}`, () => defaultBranchWorkflows(env, namespace, repo)),
+    );
+    mapped.forEach(({ namespace }, i) => {
+      const read = reads[i];
+      if (!read) {
+        observed.ci.push({
+          namespace,
+          repo: mapped[i]!.repo.split("/")[1]!,
+          workflow: null,
+          latest: null,
+        });
+        return;
+      }
+      const repo = read.repo.split("/")[1]!;
+      const outcomes = read.workflows.map((w): WorkflowOutcome => ({
+        namespace,
+        repo,
+        name: w.name,
+        path: w.path,
+        runs: w.runs,
+      }));
+      for (const w of outcomes) out.push(...ciFindings(w, now));
+      const seen = ciObservation(namespace, repo, outcomes);
+      if (seen.latest) observed.ci.push(seen);
     });
-  });
-  if (ciRead === APP_ROSTER.length) ran.add("ci");
+    if (reads.every((r) => r !== null) && notChecked.length === 0) ran.add("ci");
+  }
 
   let deploysRead = 0;
   const deployReads = await mapLimit(

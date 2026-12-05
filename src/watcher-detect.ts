@@ -1,6 +1,7 @@
 import { type HealthReport, BACKUP_STALE_HOURS } from "./health";
 import type { HourBucket, ServerErrors, SiteCloudflare } from "./ops-types/sites";
 import type { OpsSnapshot, SiteProbe } from "./ops-snapshot";
+import type { CiObservation } from "./ops-types/sites";
 import type { SiteMapDrift } from "./ops-sites";
 import type { LiveFinding } from "./live-findings";
 import { type RepoMapRead, unmappedRepos } from "./unmapped-repos";
@@ -207,36 +208,94 @@ function migrationNumber(name: string): number {
   return Number.isNaN(n) ? -1 : n;
 }
 
-export interface CiRun {
+interface CiRun {
+  id: number;
   head_sha: string;
   status: string;
   conclusion: string | null;
+  event: string;
   created_at: string;
-  url?: string;
+  url: string;
 }
 
-// A default branch that has been red for longer than a flake. Reads the most recent COMPLETED run,
-// because a run still in flight is not yet an answer.
-export function ciFindings(namespace: string, runs: CiRun[], now: Date): Finding[] {
-  const latest = runs.find((r) => r.status === "completed");
-  if (!latest) return [];
-  if (
-    latest.conclusion === "success" ||
-    latest.conclusion === "skipped" ||
-    latest.conclusion === "neutral"
-  )
-    return [];
+/** One workflow of one mapped repo: its newest completed runs on the default branch, newest first. */
+export interface WorkflowOutcome {
+  namespace: string;
+  repo: string;
+  name: string;
+  path: string;
+  runs: CiRun[];
+}
+
+// A run that ended without an answer: it says nothing about whether the workflow works, so the
+// next older completed run is read instead.
+const NO_ANSWER = new Set(["cancelled", "skipped", "neutral", "stale"]);
+
+const workflowFile = (path: string): string => path.split("/").pop() ?? path;
+
+// A workflow whose newest answering run on the default branch is red for longer than a flake.
+// Per workflow, so a red daily schedule never hides behind a newer green run of another workflow, and
+// one incident per workflow: the fingerprint names the repo and the workflow file, each sighting's
+// head sha is evidence.
+export function ciFindings(w: WorkflowOutcome, now: Date): Finding[] {
+  const latest = w.runs.find(
+    (r) => r.status === "completed" && !NO_ANSWER.has(r.conclusion ?? "none"),
+  );
+  if (!latest || latest.conclusion === "success") return [];
   const since = Date.parse(latest.created_at);
   if (Number.isNaN(since)) return [];
   const hours = (now.getTime() - since) / HOUR_MS;
   if (hours < CI_RED_HOURS) return [];
   return [
-    finding(namespace, `ci-red-${namespace}`, `${namespace} CI is red on its default branch`, [
-      `conclusion: ${latest.conclusion}`,
-      `head sha: ${latest.head_sha}`,
-      `red since: ${latest.created_at} (${hours.toFixed(1)} hours)`,
-    ]),
+    finding(
+      w.namespace,
+      `ci-red-${w.repo}-${workflowFile(w.path)}`,
+      `${w.repo} workflow "${w.name}" is red on its default branch`,
+      [
+        `workflow: ${w.name} (${w.path})`,
+        `run: ${latest.url}`,
+        `event: ${latest.event}`,
+        `conclusion: ${latest.conclusion}`,
+        `head sha: ${latest.head_sha}`,
+        `red since: ${latest.created_at} (${hours.toFixed(1)} hours)`,
+      ],
+    ),
   ];
+}
+
+// What the dashboard shows of one repo: the workflow whose newest answering run is red (the oldest
+// red first, as the longest-standing), else the newest answering run of any workflow. Null where the
+// repo has no run on its default branch (the caller then lists nothing for it).
+export function ciObservation(
+  namespace: string,
+  repo: string,
+  workflows: WorkflowOutcome[],
+): CiObservation {
+  const newest = workflows.flatMap((w) => {
+    const run = w.runs.find(
+      (r) => r.status === "completed" && !NO_ANSWER.has(r.conclusion ?? "none"),
+    );
+    return run ? [{ w, run }] : [];
+  });
+  const red = newest
+    .filter((n) => n.run.conclusion !== "success")
+    .sort((a, b) => Date.parse(a.run.created_at) - Date.parse(b.run.created_at));
+  const pick =
+    red[0] ?? newest.sort((a, b) => Date.parse(b.run.created_at) - Date.parse(a.run.created_at))[0];
+  return {
+    namespace,
+    repo,
+    workflow: pick?.w.name ?? null,
+    latest: pick
+      ? {
+          head_sha: pick.run.head_sha,
+          status: pick.run.status,
+          conclusion: pick.run.conclusion,
+          created_at: pick.run.created_at,
+          url: pick.run.url,
+        }
+      : null,
+  };
 }
 
 // A registered namespace the site map neither covers nor excludes, or a map entry whose namespace

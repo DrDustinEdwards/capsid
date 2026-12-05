@@ -25,6 +25,8 @@ import {
   MASTER_CI_WORKFLOW,
   deployVerdict,
   ciFindings,
+  ciObservation,
+  type WorkflowOutcome,
   healthFindings,
   type Finding,
   CI_RED_HOURS,
@@ -206,18 +208,58 @@ test("a live schema behind the newest migration, or ahead of master, is its own 
   ]);
 });
 
-test("CI red for longer than a flake is a finding; a fresh red or a run in flight is not", () => {
-  const run = (status: string, conclusion: string | null, hours: number) => [
-    { head_sha: "deadbee1234", status, conclusion, created_at: hoursAgo(hours) },
-  ];
-  assert.deepEqual(
-    ciFindings("capsid", run("completed", "failure", CI_RED_HOURS + 1), NOW).map(
-      (f) => f.fingerprint,
-    ),
-    ["ci-red-capsid"],
-  );
-  assert.deepEqual(ciFindings("capsid", run("completed", "failure", CI_RED_HOURS - 1), NOW), []);
-  assert.deepEqual(ciFindings("capsid", run("in_progress", null, 9), NOW), []);
+const run = (status: string, conclusion: string | null, hours: number, sha = "deadbee1234") => ({
+  id: 1,
+  head_sha: sha,
+  status,
+  conclusion,
+  event: "schedule",
+  created_at: hoursAgo(hours),
+  url: "https://github.com/o/r/actions/runs/1",
+});
+const workflow = (repo: string, file: string, runs: ReturnType<typeof run>[]): WorkflowOutcome => ({
+  namespace: repo,
+  repo,
+  name: "Scoreboard",
+  path: `.github/workflows/${file}`,
+  runs,
+});
+
+test("a workflow red for longer than a flake is a finding; a fresh red or a run in flight is not", () => {
+  const fingerprints = (runs: ReturnType<typeof run>[]) =>
+    ciFindings(workflow("devkit", "live.yml", runs), NOW).map((f) => f.fingerprint);
+  assert.deepEqual(fingerprints([run("completed", "failure", CI_RED_HOURS + 1)]), [
+    "ci-red-devkit-live.yml",
+  ]);
+  assert.deepEqual(fingerprints([run("completed", "failure", CI_RED_HOURS - 1)]), []);
+  assert.deepEqual(fingerprints([run("in_progress", null, 9)]), []);
+  assert.deepEqual(fingerprints([run("completed", "success", 9)]), []);
+  assert.deepEqual(fingerprints([]), []);
+});
+
+test("a canceled or skipped run is no answer: the next older run decides", () => {
+  const red = run("completed", "failure", 30);
+  const fp = (runs: ReturnType<typeof run>[]) =>
+    ciFindings(workflow("devkit", "live.yml", runs), NOW).length;
+  assert.equal(fp([run("completed", "cancelled", 5), red]), 1);
+  assert.equal(fp([run("completed", "skipped", 5), run("completed", "success", 30)]), 0);
+});
+
+test("a red daily schedule is found even when other workflows in the repo are green", () => {
+  const red = workflow("devkit", "live.yml", [run("completed", "failure", 26)]);
+  const green = workflow("devkit", "ci.yml", [run("completed", "success", 1)]);
+  const [f] = [red, green].flatMap((w) => ciFindings(w, NOW));
+  assert.equal(f.fingerprint, "ci-red-devkit-live.yml");
+  assert.ok(f.evidence?.includes("workflow: Scoreboard (.github/workflows/live.yml)"));
+  assert.ok(f.evidence?.includes("run: https://github.com/o/r/actions/runs/1"));
+});
+
+test("ciObservation shows a repo's longest-red workflow, else its newest run, else nothing", () => {
+  const red = workflow("devkit", "live.yml", [run("completed", "failure", 26)]);
+  const green = workflow("devkit", "ci.yml", [run("completed", "success", 1)]);
+  assert.equal(ciObservation("devkit", "devkit", [green, red]).latest?.conclusion, "failure");
+  assert.equal(ciObservation("devkit", "devkit", [green]).workflow, "Scoreboard");
+  assert.equal(ciObservation("devkit", "devkit", []).latest, null);
 });
 
 const HOUR = 3_600_000;
@@ -288,18 +330,7 @@ test("every fingerprint the checks produce has an owning check", () => {
       "0099_x.sql",
       "capsid",
     ),
-    ...ciFindings(
-      "germomics",
-      [
-        {
-          head_sha: "feedface99",
-          status: "completed",
-          conclusion: "failure",
-          created_at: hoursAgo(9),
-        },
-      ],
-      NOW,
-    ),
+    ...ciFindings(workflow("germomics", "live.yml", [run("completed", "failure", 9)]), NOW),
     ...offaccountFindings("capsid", ["lorem"], null, null, NOW),
     ...offaccountFindings(
       "capsid",
@@ -392,18 +423,12 @@ test("evidence keeps the newest MAX_EVIDENCE sightings, newest last, and restart
   assert.equal(fresh[0].lines[0].length, 300, "one evidence line is bounded");
 });
 
-test("ci-red is one incident per namespace: a new head sha is the same finding, and the sha is its evidence", () => {
-  const red = (sha: string) => [
-    {
-      head_sha: sha,
-      status: "completed",
-      conclusion: "failure",
-      created_at: hoursAgo(CI_RED_HOURS + 1),
-    },
-  ];
-  const [a] = ciFindings("sample", red("aaaaaaa1111111"), NOW);
-  const [b] = ciFindings("sample", red("bbbbbbb2222222"), NOW);
-  assert.equal(a.fingerprint, "ci-red-sample");
+test("ci-red is one incident per workflow: a new head sha is the same finding, and the sha is its evidence", () => {
+  const red = (sha: string) =>
+    workflow("sample", "live.yml", [run("completed", "failure", CI_RED_HOURS + 1, sha)]);
+  const [a] = ciFindings(red("aaaaaaa1111111"), NOW);
+  const [b] = ciFindings(red("bbbbbbb2222222"), NOW);
+  assert.equal(a.fingerprint, "ci-red-sample-live.yml");
   assert.equal(a.fingerprint, b.fingerprint);
   assert.equal(a.title, b.title, "the title stays the same");
   assert.ok(

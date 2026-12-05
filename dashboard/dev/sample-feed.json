@@ -9,7 +9,7 @@
       { "id": "deploy-drift", "state": "clear", "findings": [] },
       { "id": "schema", "state": "clear", "findings": [] },
       { "id": "offaccount", "state": "finding", "findings": ["offaccount-stale-sample"] },
-      { "id": "ci", "state": "finding", "findings": ["ci-red-sample-b-c91d7aa"] },
+      { "id": "ci", "state": "finding", "findings": ["ci-red-sample-b-ci.yml"] },
       { "id": "site-probes", "state": "finding", "findings": ["probe-sample-f"] },
       { "id": "errors", "state": "finding", "findings": ["errors-sample-c"] },
       {
@@ -46,6 +46,8 @@
     "ci": [
       {
         "namespace": "sample",
+        "repo": "sample",
+        "workflow": "CI",
         "latest": {
           "head_sha": "5a3c9e1b7d20",
           "status": "completed",
@@ -56,6 +58,8 @@
       },
       {
         "namespace": "sample-b",
+        "repo": "sample-b",
+        "workflow": "CI",
         "latest": {
           "head_sha": "c91d7aa31b20",
           "status": "completed",
@@ -66,6 +70,8 @@
       },
       {
         "namespace": "sample-c",
+        "repo": "sample-c",
+        "workflow": "CI",
         "latest": {
           "head_sha": "a70e3d1f9e02",
           "status": "in_progress",
@@ -74,7 +80,7 @@
           "url": "https://github.com/example-org/sample-c/actions/runs/1000000004"
         }
       },
-      { "namespace": "sample-d", "latest": null }
+      { "namespace": "sample-d", "repo": "sample-d", "workflow": "CI", "latest": null }
     ],
     "site_map": { "unmapped": ["sample-i"], "unknown": [] },
     "sites": [

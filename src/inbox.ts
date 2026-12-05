@@ -37,7 +37,7 @@ export async function gatherInbox(
   for (const ci of snapshot?.ci ?? []) {
     if (ci.latest?.conclusion === "failure") {
       add(ci.namespace, {
-        title: `CI is failing on ${ci.latest.head_sha.slice(0, 7)}`,
+        title: `${ci.repo} ${ci.workflow ?? "CI"} is failing on ${ci.latest.head_sha.slice(0, 7)}`,
         kind: "ci",
         link: ci.latest.url,
         since: ci.latest.created_at,
