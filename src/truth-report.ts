@@ -126,24 +126,18 @@ export function buildTruthReport(input: TruthInput): TruthReport {
 
   // Contradictions (src/counts.ts); a claim in an excluded document is dropped here too.
   const countClaims = input.countClaims.filter((claim) => !isUnscanned(claim.path));
+  const contradicting = new Set(countClaims.map((c) => c.path));
   checks.push({
     check: "contradictions",
-    subjects: countClaims.length,
-    ok: 0,
+    subjects: standing.length,
+    ok:
+      standing.length - [...contradicting].filter((p) => standing.some((d) => d.path === p)).length,
     findings: countClaims.map((claim) => ({
       check: "contradictions",
       subject: `${namespace}/${claim.path}`,
       detail: `states ${claim.states} ${claim.noun}; the artifact says ${claim.authoritative}. In: ${claim.quote}`,
     })),
   });
-  const contradicting = new Set(countClaims.map((c) => c.path));
-  checks[0] = {
-    check: "contradictions",
-    subjects: standing.length,
-    ok:
-      standing.length - [...contradicting].filter((p) => standing.some((d) => d.path === p)).length,
-    findings: checks[0].findings,
-  };
 
   // Stale decisions: a reader cannot apply the re-verify rule to a document whose age they cannot see.
   const decisions = standing.filter(
@@ -259,7 +253,7 @@ export function buildTruthReport(input: TruthInput): TruthReport {
           {
             check: "unconsolidated",
             subject: namespace,
-            detail: `${unconsolidated.length} unconsolidated documents, over the consolidation threshold of 5`,
+            detail: `${unconsolidated.length} unconsolidated documents, over the consolidation threshold of ${UNCONSOLIDATED_CADENCE}`,
           },
         ]
       : [],

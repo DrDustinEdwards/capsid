@@ -13,7 +13,8 @@ export const SUPERSEDE_MAX = 50;
 // would hold the window forever if it were only SUPERSEDE_MAX + 1 wide.
 const SUPERSEDE_READ = SUPERSEDE_MAX * 4;
 
-const LIVE_SOURCE = ["draft", "superseded", "closed"];
+// A document in one of these states does not supersede anything.
+const NON_LIVE_SOURCE = ["draft", "superseded", "closed"];
 
 interface Target {
   namespace: string;
@@ -38,12 +39,13 @@ export async function supersedePass(env: Env): Promise<SupersedeReport> {
      JOIN documents s ON s.namespace = l.from_ns AND s.path = l.from_path
      JOIN documents d ON d.namespace = l.to_ns AND d.path = l.to_path
      WHERE l.type IN ('supersedes', 'replaces')
+       AND NOT (l.from_ns = l.to_ns AND l.from_path = l.to_path)
        AND COALESCE(s.status, 'published') NOT IN (SELECT value FROM json_each(?1))
        AND COALESCE(d.status, 'published') NOT IN ('superseded', 'closed')
      ORDER BY d.namespace, d.path
      LIMIT ?2`,
   )
-    .bind(JSON.stringify(LIVE_SOURCE), SUPERSEDE_READ)
+    .bind(JSON.stringify(NON_LIVE_SOURCE), SUPERSEDE_READ)
     .all<Target>();
   const skipped = new Set<string>();
   const targets = results.filter((t) => {

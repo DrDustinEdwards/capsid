@@ -41,8 +41,7 @@ export const TOOL_GRANTS: Record<string, ToolRequirement> = {
   // The namespace-to-repo mapping is the authorization boundary: a write driver that could edit it
   // could remap its namespace onto any repo the App reaches.
   capsid_admin_manage_namespaces: "admin",
-  // The credential control plane. An agent that could mint, revoke or re-scope another
-  // An agent that could mint or re-scope another could widen itself.
+  // The credential control plane. An agent that could mint or re-scope another could widen itself.
   capsid_admin_manage_agents: "admin",
   capsid_admin_read_ops: "admin_read",
   // A control revokes an agent or edits a site, so a caller using one could widen itself.
@@ -56,7 +55,9 @@ export function requiredGrant(tool: string): ToolRequirement {
   return Object.hasOwn(TOOL_GRANTS, tool) ? TOOL_GRANTS[tool] : "write";
 }
 
-// An unlisted action takes `default`, so a new action is refused to a driver until listed.
+// Per-action requirements for one tool, empty today: every tool takes its requirement from
+// TOOL_GRANTS. An unlisted action of a listed tool takes `default`, so a new action is refused to
+// a driver until listed.
 export const TOOL_ACTION_GRANTS: Record<
   string,
   { default: ToolRequirement; actions: Record<string, ToolRequirement> }

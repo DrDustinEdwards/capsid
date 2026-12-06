@@ -2,7 +2,7 @@ import { z } from "zod";
 import { bounded } from "./limits";
 import type { OpsMaintenanceItem } from "./ops-types/views";
 import type { SharedCodeView } from "./ops-types/feed";
-import type { RepoPrivacy, SystemModel } from "./system-model";
+import { isPublicSystem, type RepoPrivacy, type SystemModel } from "./system-model";
 import { cmp, semver } from "./shared-code";
 import { DAY_MS } from "./time";
 
@@ -46,11 +46,7 @@ export function toPublicVersions(
   privacy: RepoPrivacy,
   asOf: string,
 ): PublicVersions {
-  const open = new Set(
-    model.systems
-      .filter((s) => s.repos.every((r) => privacy.get(r.toLowerCase()) === false))
-      .map((s) => s.id),
-  );
+  const open = new Set(model.systems.filter((s) => isPublicSystem(s, privacy)).map((s) => s.id));
   const bySystem = new Map<string, PublicVersions["systems"][number]["pins"]>();
   for (const pkg of view.packages) {
     for (const u of pkg.users) {

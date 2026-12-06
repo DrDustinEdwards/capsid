@@ -340,7 +340,7 @@ describe("the backups (check, and back up now)", () => {
             },
           });
     };
-    expect(await runSiteBackups(e, { actor: EMAIL, via: "chat" }, NOW, impl)).toEqual({
+    expect(await runSiteBackups(e, { actor: EMAIL, via: "chat" }, impl)).toEqual({
       ok: false,
       refusal: expect.stringMatching(/no site sets backup: true/),
     });
@@ -351,14 +351,13 @@ describe("the backups (check, and back up now)", () => {
       .bind(JSON.stringify({ ...JSON.parse(row!.operator), backup: true }))
       .run();
     try {
-      const ran = await runSiteBackups(e, { actor: EMAIL, via: "chat" }, NOW, impl);
+      const ran = await runSiteBackups(e, { actor: EMAIL, via: "chat" }, impl);
       expect(
         ran.ok && ran.runs.map((r) => (r.ran ? [r.namespace, r.line] : [r.namespace, r.refusal])),
       ).toEqual([["dustinedwards", "run_job { backup: true } ran: media-backup ok in 40 ms"]]);
       const again = await runSiteBackups(
         e,
         { namespace: "dustinedwards", actor: EMAIL, via: "chat" },
-        later(1),
         impl,
       );
       expect(again.ok && again.runs[0].ran).toBe(false);

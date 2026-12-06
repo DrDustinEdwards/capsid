@@ -89,8 +89,10 @@ function assemble(input: AssembleInput): AssembleResult {
   if (input.mode === "meta") return { body: current };
 
   if (input.mode === "append") {
-    // Exactly one blank line between stored body and addition.
-    return { body: `${current.replace(/\s*$/, "")}\n\n${input.body.replace(/^\s*\n/, "")}` };
+    // Exactly one blank line between stored body and addition, and none before the first text.
+    const kept = current.replace(/\s*$/, "");
+    const added = input.body.replace(/^\s*\n/, "");
+    return { body: kept === "" ? added : `${kept}\n\n${added}` };
   }
 
   const { find, replace_with } = input;

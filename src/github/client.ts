@@ -86,8 +86,6 @@ async function getInstallationToken(env: Env, owner: string, repo: string): Prom
   return minted.token;
 }
 
-// Minted per call, metadata:read only, never stored or logged: the only unscoped token in the
-// Worker.
 export interface InstalledRepo {
   full_name: string;
   private: boolean;
@@ -98,16 +96,19 @@ export interface InstalledRepo {
 const LIST_PER_PAGE = 100;
 const LIST_MAX_PAGES = 10;
 
+// Minted per call, metadata:read only, never stored or logged: the only unscoped token in the
+// Worker.
 export async function listInstalledRepos(
   env: Env,
 ): Promise<{ repos: InstalledRepo[]; installations: number }> {
   const installations: number[] = [];
   for (let page = 1; ; page++) {
-    if (page > LIST_MAX_PAGES)
-      throw new Error(`the App has more than ${LIST_MAX_PAGES * LIST_PER_PAGE} installations`);
     const resp = await appFetch(env, `/app/installations?per_page=${LIST_PER_PAGE}&page=${page}`);
     if (!resp.ok) throw new Error(`could not list the App's installations (${resp.status})`);
     const rows = (await resp.json()) as Array<{ id: number }>;
+    // One page past the limit is read, so exactly the limit is not mistaken for more.
+    if (page > LIST_MAX_PAGES && rows.length > 0)
+      throw new Error(`the App has more than ${LIST_MAX_PAGES * LIST_PER_PAGE} installations`);
     installations.push(...rows.map((r) => r.id));
     if (rows.length < LIST_PER_PAGE) break;
   }
@@ -177,6 +178,21 @@ function repoApiUrl(owner: string, repo: string, path: string): string {
     throw new Error(`refusing GitHub request that escapes ${base}: it resolves to ${pathname}`);
   }
   return url;
+}
+
+/** What a 403 from GitHub means: a spent rate limit (primary or secondary) says so, anything else is `missing`. */
+export function forbiddenMessage(resp: Response, missing: string): string {
+  const retry = resp.headers.get("retry-after");
+  if (resp.headers.get("x-ratelimit-remaining") === "0" || retry !== null) {
+    const reset = resp.headers.get("x-ratelimit-reset");
+    const when = retry
+      ? ` Retry after ${retry} seconds.`
+      : reset && Number.isFinite(Number(reset))
+        ? ` It resets at ${new Date(Number(reset) * 1000).toISOString()}.`
+        : "";
+    return `GitHub's rate limit for the App is spent.${when}`;
+  }
+  return missing;
 }
 
 export async function ghFetch(

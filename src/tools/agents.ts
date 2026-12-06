@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AGENT_KINDS, SCOPE_FLAGS, AGENT_GRANTS } from "../agents-schema";
 import { listAgents, mintAgent, revokeAgent, updateAgentScopes } from "../agents-admin";
 import { listArchivedAgents } from "../agents-archive";
-import { bounded, MAX_DOC_TYPE, nsName } from "../limits";
+import { bounded, MAX_AGENT_KIND, nsName } from "../limits";
 import { fail, ok, type ToolCtx } from "./docs";
 
 const AGENT_ACTIONS = ["mint", "list", "revoke", "update_scopes"] as const;
@@ -21,7 +21,7 @@ export function manageAgents(ctx: ToolCtx) {
         .boolean()
         .optional()
         .describe("For list: true returns the archived agents instead of the live table."),
-      kind: bounded(MAX_DOC_TYPE)
+      kind: bounded(MAX_AGENT_KIND)
         .optional()
         .describe(`For mint: ${AGENT_KINDS.join(" | ")}. Grants nothing by itself.`),
       namespaces: z

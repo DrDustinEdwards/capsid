@@ -1,7 +1,7 @@
 // Whether sessions read the portfolio rules. Every repo's CLAUDE.md says to read
 // capsid/conventions.md first, but audit_log recorded writes only. A read of that document,
 // through `capsid_read_doc` or `capsid_start_session`, now leaves one `conventions-read` row, at
-// most one per caller per hour.
+// most one per caller and thread per hour.
 
 import { HEALTH_PROBE_NS, HEALTH_PROBE_PATH } from "./store-probe";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";

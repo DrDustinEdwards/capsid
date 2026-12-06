@@ -23,7 +23,7 @@ export async function performSiteAction(
   c: PerformContext,
   action: SiteAction,
 ): Promise<ActionResult | null> {
-  const { env, actor, now, params, surface, state, auditClick } = c;
+  const { env, actor, params, surface, state, auditClick } = c;
   switch (action) {
     case "site_key_rotate": {
       const namespace = required(params, "namespace") ?? undefined;
@@ -130,11 +130,13 @@ export async function performSiteAction(
       const tool = required(params, "tool");
       if (!namespace || !tool)
         return { ok: false, refusal: "site_repair needs a namespace and a tool." };
-      const outcome = await runSiteRepair(
-        env,
-        { namespace, tool, actor, auto: false, via: surface },
-        now,
-      );
+      const outcome = await runSiteRepair(env, {
+        namespace,
+        tool,
+        actor,
+        auto: false,
+        via: surface,
+      });
       if (!outcome.ran) return { ok: false, refusal: outcome.refusal };
       state.committed = true;
       state.summary = `${namespace}: ${outcome.line}.${outcome.recorded ? "" : " The call's audit row was not written (SITE_REPAIR_NOT_RECORDED in the log)."}`;
@@ -150,7 +152,7 @@ export async function performSiteAction(
       // Capsid's own dump is its backup job.
       if (namespace === CAPSID_NAMESPACE)
         return performSiteAction({ ...c, params: { ...params, name: "backup" } }, "run_job");
-      const outcome = await runSiteBackups(env, { namespace, actor, via: surface }, now);
+      const outcome = await runSiteBackups(env, { namespace, actor, via: surface });
       if (!outcome.ok) return { ok: false, refusal: outcome.refusal };
       state.committed = outcome.runs.some((r) => r.ran);
       if (!state.committed)
@@ -174,7 +176,7 @@ export async function performSiteAction(
       const name = required(params, "name");
       if (!namespace || !name)
         return { ok: false, refusal: "run_job needs a namespace and a job name." };
-      const outcome = await runSiteJob(env, { namespace, name, actor, via: surface }, now);
+      const outcome = await runSiteJob(env, { namespace, name, actor, via: surface });
       if (!outcome.ran) return { ok: false, refusal: outcome.refusal };
       state.committed = true;
       state.summary = `${namespace}: ${outcome.line}.${outcome.recorded ? "" : " The call's audit row was not written (SITE_JOB_NOT_RECORDED in the log)."}`;

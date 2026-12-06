@@ -3,7 +3,7 @@ import type { ResourcesDoc } from "./ops-types/feed";
 import { PERMISSION, type ResourceFacts } from "./system-resources-read";
 
 export type { ResourcesDoc };
-import type { SystemModel } from "./system-model";
+import { PREVIEW_SUFFIX, type SystemModel } from "./system-model";
 
 // THE SECRETS AND DATA MODEL: each Worker's secret names, D1 databases and their tables, KV
 // namespaces, R2 buckets, Durable Objects and queues, and which systems use each, read from
@@ -58,7 +58,7 @@ export function resourcesDoc(model: SystemModel, facts: ResourceFacts, now: Date
     else {
       const seen = new Set<string>();
       for (const b of previews ?? []) {
-        const u = { script, system, binding: `${b.binding} (preview)` };
+        const u = { script, system, binding: `${b.binding}${PREVIEW_SUFFIX}` };
         let to: string | null = null;
         if (b.type === "d1") {
           to = d1Name.get(b.id) ?? `unnamed (${b.binding})`;

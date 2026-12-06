@@ -5,14 +5,13 @@ import type { Finding } from "./watcher-detect";
 
 // GitHub serves no step summary through its API, so the outcome is read from the job's conclusion,
 // its rollback step's conclusion, and the check-run annotations where the step's ::error:: lines
-// land ("rolled back: was A ... No CI secret is added: the App already reads CI.
+// land ("rolled back: was A, now B"). No CI secret is added: the App already reads CI.
 
 const LIVE_JOB = "live gate";
 const LIVE_JOB_SUFFIX = ` / ${LIVE_JOB}`;
-// `key` names the fingerprint, so two repos of one namespace never share a finding.
 // dustinedwards.info deploys from its own Deploy workflow, started by CI's completion
 // (workflow_run) and on a schedule, never by a push, so its runs are read by `workflow`, of any
-// event;
+// event. `key` names the fingerprint, so two repos of one namespace never share a finding.
 export interface DeployRepo {
   key: string;
   namespace: string;

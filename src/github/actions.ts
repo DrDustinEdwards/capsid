@@ -1,6 +1,6 @@
 import type { RepoEnv as Env } from "../env";
 import { redact, redactText, type Redacted } from "@dustinedwards/site-runtime/redact";
-import { assertRepoArg, cachedGet, ghFetch, resolveRepo } from "./client";
+import { assertRepoArg, cachedGet, forbiddenMessage, ghFetch, resolveRepo } from "./client";
 
 const ACTIONS_READ_MISSING =
   "ci_status: the capsid-repo-access GitHub App lacks Actions: Read. Add that permission in the App settings and accept the installation prompt, then retry.";
@@ -69,6 +69,9 @@ export async function ciStatus(
       "ci_status: pass jobs: true to list every job in the run, or job to read one, not both",
     );
   }
+  if (opts.runId && opts.ref) {
+    throw new Error("ci_status: pass run_id to read one run, or ref to filter runs, not both");
+  }
   if (opts.ref) assertRepoArg("ref", opts.ref);
   const { owner, repo, full } = await resolveRepo(env, namespace, repoSelector);
   const limit = opts.limit && opts.limit > 0 ? Math.min(opts.limit, 20) : 10;
@@ -127,7 +130,7 @@ export async function ciStatus(
   }
   const resp = await ghFetch(env, owner, repo, query);
   if (resp.status === 403) {
-    throw new Error(ACTIONS_READ_MISSING);
+    throw new Error(forbiddenMessage(resp, ACTIONS_READ_MISSING));
   }
   if (!resp.ok)
     throw new Error(`ci_status failed (${resp.status}): ${redactText(await resp.text())}`);
@@ -190,8 +193,8 @@ function stepLog(
         text: clean.text.length > CI_LOG_BUDGET ? clean.text.slice(-CI_LOG_BUDGET) : clean.text,
         how:
           clean.text.length > CI_LOG_BUDGET
-            ? `${label} "${name}" by timestamp window, last ${CI_LOG_BUDGET} bytes of it`
-            : `${label} "${name}" by timestamp window, whole (${clean.text.length} bytes)`,
+            ? `${label} "${name}" by timestamp window, last ${CI_LOG_BUDGET} characters of it`
+            : `${label} "${name}" by timestamp window, whole (${clean.text.length} characters)`,
         redactions: clean.redactions,
       };
     }
@@ -203,8 +206,8 @@ function stepLog(
   return {
     text: clean.text.slice(-CI_LOG_BUDGET),
     how: name
-      ? `step "${name}" had no usable timestamp window, so this is the last ${CI_LOG_BUDGET} bytes of the whole job, cleanup included`
-      : `no failing step was named, so this is the last ${CI_LOG_BUDGET} bytes of the whole job, cleanup included`,
+      ? `step "${name}" had no usable timestamp window, so this is the last ${CI_LOG_BUDGET} characters of the whole job, cleanup included`
+      : `no failing step was named, so this is the last ${CI_LOG_BUDGET} characters of the whole job, cleanup included`,
     redactions: clean.redactions,
   };
 }
@@ -393,7 +396,7 @@ async function ciRunJobs(
     `/repos/${owner}/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=${CI_JOBS_MAX}`,
   );
   if (resp.status === 403) {
-    throw new Error(ACTIONS_READ_MISSING);
+    throw new Error(forbiddenMessage(resp, ACTIONS_READ_MISSING));
   }
   if (!resp.ok)
     throw new Error(

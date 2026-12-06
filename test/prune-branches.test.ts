@@ -177,3 +177,28 @@ test("pruneVerdict keeps anything it could not see in full, and prunes only a cl
     false,
   );
 });
+
+test("an open pull request keeps its branch even when a newer one from it was merged", async () => {
+  const branches = [
+    { name: "main", commit: { sha: "m1" } },
+    { name: "feat/two", commit: { sha: "t1" } },
+  ];
+  const r: Record<string, unknown> = {
+    "GET /repos/o/r": REPO_META,
+    "GET /repos/o/r/branches": { body: branches },
+    "GET /repos/o/r/pulls": (_b: unknown, p: URLSearchParams) => ({
+      body:
+        p.get("state") === "open"
+          ? [pr(12, "feat/two", "t1", { state: "open" })]
+          : [pr(13, "feat/two", "t1")],
+    }),
+  };
+  for (const b of branches)
+    r[`GET /repos/o/r/git/ref/heads/${b.name}`] = { body: { object: { sha: b.commit.sha } } };
+  await withFetch(r as never, async () => {
+    const out = await pruneMergedBranches(makeEnv(), "ns");
+    assert.deepEqual(out.prune, []);
+    const kept = Object.fromEntries(out.kept.map((k) => [k.branch, k.reason]));
+    assert.match(kept["feat/two"], /open pull request #12/);
+  });
+});

@@ -162,7 +162,6 @@ async function watchSite(
       const outcome = await runSiteRepair(
         env,
         { namespace: site.namespace, tool, actor, auto: true, via: "watcher weekly" },
-        now,
         fetchImpl,
         target,
       );
@@ -219,7 +218,6 @@ async function watchSite(
       const outcome = await runSiteRepair(
         env,
         { namespace: site.namespace, tool, actor, auto: true, via: "watcher" },
-        now,
         fetchImpl,
         target,
       );

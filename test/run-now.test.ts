@@ -33,11 +33,12 @@ function makeEnv(seedKv: Record<string, string> = {}) {
 
 test("PLANT: run now of Capsid's backup answers at once and dumps nothing in the request", async () => {
   const { env, r2, kv, lock } = makeEnv();
-  const run = await runSiteJob(
-    env,
-    { namespace: "capsid", name: "backup", actor: "access:admin@example.com", via: "chat" },
-    new Date(),
-  );
+  const run = await runSiteJob(env, {
+    namespace: "capsid",
+    name: "backup",
+    actor: "access:admin@example.com",
+    via: "chat",
+  });
   assert.equal(run.ran, true);
   if (!run.ran) return;
   assert.equal(run.ok, true);

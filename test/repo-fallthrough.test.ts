@@ -576,7 +576,7 @@ test("ci_status caps the failing step's log at the budget, keeping the END", asy
       );
       // From the END, because CI failures print their diagnosis last.
       assert.match(body, new RegExp(marker), "the budget kept the start and dropped the diagnosis");
-      assert.match(out.failed_run.log_region ?? "", /last \d+ bytes/);
+      assert.match(out.failed_run.log_region ?? "", /last \d+ characters/);
       assert.match(out.failed_run.log_region ?? "", /timestamp window/);
     },
   );

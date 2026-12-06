@@ -1,5 +1,6 @@
 import { median } from "capsomer/behavior/format";
 import type { OffaccountSiteReport } from "./offaccount";
+import { PREVIEW_SUFFIX } from "./system-model";
 import { HOUR_MS } from "./time";
 import { finding, type Finding } from "./watcher-detect";
 
@@ -119,15 +120,15 @@ export function offaccountFindings(
       continue;
     }
     const hours = (now.getTime() - at.getTime()) / HOUR_MS;
-    if (copyAfterReport) {
-    } else if (hours >= OFFACCOUNT_STALE_HOURS) {
+    // A complete copy newer than the report means the report is the stale one: nothing to say.
+    if (!copyAfterReport && hours >= OFFACCOUNT_STALE_HOURS) {
       out.push(
         finding(namespace, `offaccount-stale-${site}`, `the Amazon copy of ${site} is stale`, [
           `newest complete copy: ${newest} (${hours.toFixed(1)} hours old, the window is ${OFFACCOUNT_STALE_HOURS})`,
           run,
         ]),
       );
-    } else if (hours >= OFFACCOUNT_LATE_HOURS) {
+    } else if (!copyAfterReport && hours >= OFFACCOUNT_LATE_HOURS) {
       out.push(
         finding(namespace, `offaccount-late-${site}`, `the Amazon copy of ${site} is late`, [
           `newest complete copy: ${newest} (${hours.toFixed(1)} hours old; a warning from ${OFFACCOUNT_LATE_HOURS}, an alert from ${OFFACCOUNT_STALE_HOURS})`,
@@ -169,7 +170,8 @@ export function offaccountCoverageFindings(
 ): Finding[] {
   return databases
     .filter(
-      (d) => d.used_by.some((u) => !u.binding?.endsWith(" (preview)")) && !covered.includes(d.name),
+      (d) =>
+        d.used_by.some((u) => !u.binding?.endsWith(PREVIEW_SUFFIX)) && !covered.includes(d.name),
     )
     .map((d) =>
       finding(

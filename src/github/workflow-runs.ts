@@ -1,6 +1,6 @@
 import type { RepoEnv as Env } from "../env";
 import { mapLimit } from "../map-limit";
-import { ghFetch, resolveRepo } from "./client";
+import { forbiddenMessage, ghFetch, resolveRepo } from "./client";
 
 const ACTIONS_READ_MISSING =
   "ci: the capsid-repo-access GitHub App lacks Actions: Read. Add that permission in the App settings and accept the installation prompt, then retry.";
@@ -68,7 +68,7 @@ export async function defaultBranchWorkflows(
     repo,
     `/repos/${owner}/${repo}/actions/workflows?per_page=100`,
   );
-  if (listed.status === 403) throw new Error(ACTIONS_READ_MISSING);
+  if (listed.status === 403) throw new Error(forbiddenMessage(listed, ACTIONS_READ_MISSING));
   if (!listed.ok) throw new Error(`workflow list failed for ${full} (${listed.status})`);
   const { workflows } = (await listed.json()) as {
     workflows: Array<{ id: number; name: string; path: string; state: string }>;

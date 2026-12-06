@@ -51,7 +51,6 @@ export type RepairOutcome =
 export async function runSiteRepair(
   env: Env,
   args: { namespace: string; tool: string; actor: string; auto: boolean; via: string },
-  now: Date,
   fetchImpl: FetchLike = fetch,
   site?: { origin: string; operator: SiteOperator },
 ): Promise<RepairOutcome> {

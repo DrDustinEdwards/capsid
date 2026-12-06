@@ -225,8 +225,7 @@ export async function gatherFindings(
     const tls = await attempt("tls", async () => {
       const read = await readTlsExpiry(env, config, fetchImpl, now);
       const stored =
-        ((await env.APP_KV.get(TLS_EXPIRY_KEY, "json").catch(() => null)) as typeof read | null)
-          ?.hosts ?? [];
+        ((await env.APP_KV.get(TLS_EXPIRY_KEY, "json")) as typeof read | null)?.hosts ?? [];
       const kept = stored.filter((h) => read.failed.some((f) => f.host === h.host));
       const merged = { ...read, hosts: [...read.hosts, ...kept] };
       await env.APP_KV.put(TLS_EXPIRY_KEY, JSON.stringify(merged));

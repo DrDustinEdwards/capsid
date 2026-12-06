@@ -92,16 +92,15 @@ export function listDocs(ctx: ToolCtx) {
 }
 
 export function readDoc(ctx: ToolCtx) {
-  const { db, actor, lastActor, lastClient } = ctx;
+  const { db, actor, lastWrite } = ctx;
 
   return action({ namespace: nsName, path: docPath }, async ({ namespace, path }) => {
     const row = await readDocument(db, namespace, path);
     if (!row) return fail(`not found: ${namespace}/${path}`);
-    const lastWriter = await lastActor(namespace, path);
-    const lastVia = await lastClient(namespace, path);
+    const last = await lastWrite(namespace, path);
     if (isConventionsDoc(namespace, path))
       await recordConventionsRead(db, actor, "read", namespace);
-    return ok({ ...row, last_actor: lastWriter, last_client: lastVia });
+    return ok({ ...row, last_actor: last.actor, last_client: last.client });
   });
 }
 
@@ -315,7 +314,7 @@ export function docVersions(ctx: ToolCtx) {
       const { results } = await db
         .prepare(
           // Bounded: retention is 90 days, so HISTORY_ROWS covers a snapshot a day.
-          `SELECT id, snapshot_at, title, LENGTH(body) AS bytes
+          `SELECT id, snapshot_at, title, LENGTH(CAST(body AS BLOB)) AS bytes
            FROM document_versions
            WHERE namespace = ?1 AND path = ?2
            ORDER BY snapshot_at DESC, id DESC
@@ -325,7 +324,7 @@ export function docVersions(ctx: ToolCtx) {
         .all();
       const live = await db
         .prepare(
-          "SELECT title, updated_at, LENGTH(body) AS bytes FROM documents WHERE namespace = ?1 AND path = ?2",
+          "SELECT title, updated_at, LENGTH(CAST(body AS BLOB)) AS bytes FROM documents WHERE namespace = ?1 AND path = ?2",
         )
         .bind(namespace, path)
         .first();
@@ -369,19 +368,24 @@ export function globDocs(ctx: ToolCtx) {
   return action(
     { namespace: nsName.optional(), glob: bounded(MAX_GLOB) },
     async ({ namespace, glob }) => {
+      // Narrowed to the portfolio paths in the query, so the row limit is not spent on rows that
+      // are dropped afterwards; every row is rechecked below.
+      const restricted = portfolioOnly(agent, namespace);
+      const allowed = restricted
+        ? JSON.stringify((await portfolioDocuments(db)).map((r) => r.path))
+        : null;
       const { results } = await db
         .prepare(
           `SELECT namespace, path, title, type, status, updated_at
            FROM documents
            WHERE path GLOB ?1 AND (?2 IS NULL OR namespace = ?2)
+             AND (?4 IS NULL OR path IN (SELECT value FROM json_each(?4)))
            ORDER BY namespace, path
            LIMIT ?3`,
         )
-        .bind(glob, namespace ?? null, MAX_ROWS + 1)
+        .bind(glob, namespace ?? null, MAX_ROWS + 1, allowed)
         .all<{ path: string }>();
-      const kept = portfolioOnly(agent, namespace)
-        ? results.filter((r) => isPortfolioPath(r.path))
-        : results;
+      const kept = restricted ? results.filter((r) => isPortfolioPath(r.path)) : results;
       return ok(boundedRows(kept, MAX_ROWS, "Tighten the glob, or add a namespace filter."));
     },
   );

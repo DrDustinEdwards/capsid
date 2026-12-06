@@ -114,6 +114,5 @@ export interface ToolCtx {
   // For what only the handler knows (an action tool's action, a repo mutation's flags); the
   // registrar has checked tool, grant, namespace and repo.
   scope: (need: ScopeNeed) => string | null;
-  lastActor: (ns: string, path: string) => Promise<string | null>;
-  lastClient: (ns: string, path: string) => Promise<string | null>;
+  lastWrite: (ns: string, path: string) => Promise<{ actor: string | null; client: string | null }>;
 }

@@ -12,8 +12,8 @@ import { capsidCookie } from "./auth";
 import { readCookie } from "@dustinedwards/site-runtime/headers";
 import type { Env } from "./env";
 // A state token is stored in OAUTH_KV for ten minutes, bound to the browser by a cookie whose
-// random value's digest the state keeps, and used once; The person is the email in the token,
-// admitted only when it equals ADMIN_EMAIL or a CO_OWNER_EMAILS entry exactly.
+// random value's digest the state keeps, and used once. The person is the email in the token,
+// admitted only when it equals ADMIN_EMAIL or a CO_OWNER_EMAILS entry, compared in lowercase.
 
 const STATE_TTL_SECONDS = 600;
 

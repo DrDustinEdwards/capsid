@@ -40,7 +40,7 @@ async function deleteMergedHead(
     };
     const branch = pr.head.ref;
     const headRepo = pr.head.repo?.full_name;
-    if (headRepo && headRepo !== `${owner}/${repo}`)
+    if (headRepo && headRepo.toLowerCase() !== `${owner}/${repo}`.toLowerCase())
       return kept(branch, `head is on ${headRepo}, not this repo, so it was left alone`);
     if (branch === pr.base.ref)
       return kept(branch, "head and base are the same branch, so nothing was deleted");
@@ -107,9 +107,10 @@ export async function managePr(
       throw new HeadMovedError(expectedSha, await resp.text());
     if (!resp.ok) throw new Error(`merge failed (${resp.status}): ${await resp.text()}`);
     const data = (await resp.json()) as { sha: string; merged: boolean; message: string };
-    // A merge writes every path the PR touched, so the whole repo's reads go.
-    await invalidateRepoReads(env, owner, repo);
     const cleanup = await deleteMergedHead(env, owner, repo, number);
+    // A merge writes every path the PR touched, and the cleanup may delete a branch, so the whole
+    // repo's reads go after both.
+    await invalidateRepoReads(env, owner, repo);
     return {
       repo: `${owner}/${repo}`,
       number,
@@ -164,13 +165,21 @@ export async function repoRefs(env: Env, namespace: string, repoSelector?: strin
   const prRows = (await prResp.json()) as Array<{
     number: number;
     title: string;
-    head: { ref: string };
+    head: { ref: string; repo?: { full_name?: string } | null };
     base: { ref: string };
     updated_at: string;
     html_url: string;
   }>;
 
-  const prByHead = new Map(prRows.map((p) => [p.head.ref, p.number]));
+  // A PR from a fork whose branch has the same name is not this branch's PR.
+  const prByHead = new Map(
+    prRows
+      .filter(
+        (p) =>
+          !p.head.repo?.full_name || p.head.repo.full_name.toLowerCase() === full.toLowerCase(),
+      )
+      .map((p) => [p.head.ref, p.number]),
+  );
 
   // Compare endpoint, one call per branch; the default branch is skipped and the fan-out is bounded
   // by the 100-branch page.
