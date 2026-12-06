@@ -75,11 +75,14 @@ export async function deriveBackupCredentialKey(rootSecret: string): Promise<str
 
 type Refusal = { ok: false; status: number; refusal: string };
 
-// An HMAC over `timestamp.body` (the timestamp inside the signature, or it could be rewritten past the
-// age check) with the backup key, inside the window both ways, compared timing-safe.
+// An HMAC over `timestamp.path.body` (the timestamp inside the signature, or it could be rewritten past the
+// age check; the path inside it, so a body signed for one endpoint cannot be replayed at the other) with
+// the backup key, inside the window both ways, compared timing-safe. The older `timestamp.body` form is
+// still admitted, and logged, until every signer has moved to the path form (capsid-backups, the restore
+// rehearsal); then this function drops it.
 export async function verifyBackupSignature(
   env: Pick<Env, "IMPROVE_SCORE_SECRET">,
-  signed: { timestamp: string; signature: string; body: string },
+  signed: { timestamp: string; signature: string; body: string; path: string },
   now: Date,
 ): Promise<{ ok: true } | Refusal> {
   if (!env.IMPROVE_SCORE_SECRET)
@@ -100,9 +103,17 @@ export async function verifyBackupSignature(
       refusal: `request timestamp is ${Math.round(age / 1000)}s from now, outside the accepted window`,
     };
   const key = await deriveBackupCredentialKey(env.IMPROVE_SCORE_SECRET);
-  const expected = await hmacSha256Hex(key, `${signed.timestamp}.${signed.body}`);
-  if (!(await safeEqual(signed.signature.trim().toLowerCase(), expected)))
+  const given = signed.signature.trim().toLowerCase();
+  const bound = await hmacSha256Hex(key, `${signed.timestamp}.${signed.path}.${signed.body}`);
+  if (await safeEqual(given, bound)) return { ok: true };
+  const legacy = await hmacSha256Hex(key, `${signed.timestamp}.${signed.body}`);
+  if (!(await safeEqual(given, legacy)))
     return { ok: false, status: 401, refusal: "backup credential signature does not verify" };
+  logEvent(
+    "BACKUP_SIGNATURE_UNBOUND",
+    { message: `BACKUP_SIGNATURE_UNBOUND ${signed.path} signed without the path` },
+    { level: "warn" },
+  );
   return { ok: true };
 }
 
@@ -298,6 +309,7 @@ export async function signedRequestBody<T extends { jti: string }>(
       timestamp: request.headers.get("X-Backup-Timestamp") ?? "",
       signature: request.headers.get("X-Backup-Signature") ?? "",
       body,
+      path: new URL(request.url).pathname,
     },
     new Date(),
   );
