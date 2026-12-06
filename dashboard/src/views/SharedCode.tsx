@@ -17,7 +17,7 @@ export function SharedCode() {
   const data = load.data;
   return (
     <div className="cap-stack">
-      {load.loading ? (
+      {!data && load.loading ? (
         <Spinner layout="page" label="Reading the shared packages" />
       ) : load.error ? (
         <p role="alert">

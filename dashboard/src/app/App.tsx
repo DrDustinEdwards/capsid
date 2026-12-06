@@ -294,8 +294,8 @@ function PortalApp() {
         key: "f",
         label: "Filter the list",
         group: "This page",
-        when: () => !!document.getElementById("qsearch"),
-        run: () => document.getElementById("qsearch")?.focus(),
+        when: () => !!document.querySelector("#qsearch, #handoff-filter"),
+        run: () => document.querySelector<HTMLInputElement>("#qsearch, #handoff-filter")?.focus(),
       }),
       register({
         key: "r",

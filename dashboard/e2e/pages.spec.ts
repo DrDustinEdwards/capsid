@@ -28,6 +28,10 @@ test("Memory: the handoffs tab draws the year's writes and the weekly handoffs, 
   await page.getByRole("searchbox", { name: "Search memory" }).fill("quokka");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.locator("#memory-results li")).toHaveCount(3);
+  // A search in the address does not pin the page to the Search tab.
+  await page.getByRole("link", { name: "Decisions", exact: true }).click();
+  await expect(page.locator("#memory-decisions")).toBeVisible();
+  await expect(page.locator("#memory-results")).toHaveCount(0);
 });
 
 test("Pull requests: every open one in a table, oldest first, each linking to GitHub", async ({

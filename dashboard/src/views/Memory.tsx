@@ -66,7 +66,15 @@ export function Memory() {
   return (
     <div className="cap-admin-page">
       <PageHead title="Memory" />
-      {!doc && <PageTabs label="Memory" path="/memory" tabs={MEMORY_TABS} current={tab} />}
+      {!doc && (
+        <PageTabs
+          label="Memory"
+          path="/memory"
+          tabs={MEMORY_TABS}
+          current={tab}
+          dropParams={(id) => (id === "search" ? [] : ["q"])}
+        />
+      )}
       {tab === "search" && !doc && (
         // The address changed (back, a link): the field follows it, so the bar starts over.
         <FilterBar
@@ -81,13 +89,14 @@ export function Memory() {
           <input
             className="search"
             type="search"
+            id="qsearch"
             name="q"
             aria-label="Search memory"
             defaultValue={q}
           />
         </FilterBar>
       )}
-      {load.loading ? (
+      {!data && load.loading ? (
         <Spinner layout="page" label="Reading memory" />
       ) : load.error ? (
         <p role="alert">
