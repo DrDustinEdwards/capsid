@@ -98,6 +98,7 @@ test("dateWindow defaults to the 28 days ending 3 days ago and refuses a bad or 
     end: "2026-10-01",
   });
   assert.throws(() => dateWindow({ start_date: "2026-13-01" }, NOW), /start_date must be a date/);
+  assert.throws(() => dateWindow({ end_date: "2026-02-30" }, NOW), /end_date must be a date/);
   assert.throws(
     () => dateWindow({ start_date: "2026-10-10", end_date: "2026-10-01" }, NOW),
     /is after end_date/,

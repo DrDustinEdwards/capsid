@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { defaultScopes, type ScopeFlag } from "../src/agents-schema.ts";
 import type { Agent } from "../src/agents.ts";
-import { changelogSection, tagRefusal, tagRelease } from "../src/github/releases.ts";
+import { changelogSection, isPrerelease, tagRefusal, tagRelease } from "../src/github/releases.ts";
 import { buildServer } from "../src/server.ts";
 import { fakeD1, fakeEnv, fakeKv, withFetch, type Route, fileBody } from "./fakes.ts";
 
@@ -160,6 +160,13 @@ test("a release with a section tags the commit and publishes the section as its 
     assert.equal(release.body, "### Added\n- The sample widget.");
     assert.equal(release.prerelease, false);
   });
+});
+
+test("only a hyphen after the version makes a release a prerelease", () => {
+  assert.deepEqual(
+    ["v1.4.0", "1.4.0-rc.1", "v1.4.0+build-5", "v1.4.0-rc.1+build-5"].map(isPrerelease),
+    [false, true, false, true],
+  );
 });
 
 test("a bad tag, a short sha, and sha with ref together are refused before GitHub is asked", async () => {

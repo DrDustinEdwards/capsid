@@ -347,8 +347,6 @@ export async function addSite(db: D1Database, actor: string, site: SiteInput): P
   return { ok: true, site: after, warning };
 }
 
-// Replace a row's fields, only if it is still at `revision`. An origin change clears the in-process
-// probe, which is right for Capsid's own origin only.
 // The refusal for an edit that moves a row's origin while it names an operator token, or null.
 // Moving the origin would send the token to the new host on the watcher's next pass: clear the
 // operator configuration first, or in the same edit.
@@ -362,6 +360,8 @@ export function originMoveRefusal(before: OpsSiteConfig, site: SiteInput): strin
   return `${site.namespace}'s origin cannot change while it names an operator token: the token would go to the new host. Clear the operator configuration (operator: none) in the same edit or first, then set it again once the new origin is right.`;
 }
 
+// Replace a row's fields, only if it is still at `revision`. An origin change clears the in-process
+// probe, which is right for Capsid's own origin only.
 export async function editSite(
   db: D1Database,
   actor: string,

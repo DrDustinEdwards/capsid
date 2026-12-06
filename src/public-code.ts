@@ -28,7 +28,7 @@ export async function readCodeMap(env: Env, repoFull: string): Promise<unknown> 
 
 // Reads and parses the code map of every repo of a public system. A repo with no map is left out; a
 // map that fails the schema, or names another repo, throws, so the build keeps the last good
-// document rather than publish one it did not check. /
+// document rather than publish one it did not check.
 export async function buildPublicCode(
   env: Env,
   model: SystemModel,

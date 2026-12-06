@@ -144,7 +144,8 @@ export function dateWindow(
     ["start_date", args.start_date],
     ["end_date", args.end_date],
   ] as const) {
-    if (v !== undefined && (!DATE.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))))
+    // Date.parse accepts 2026-02-30 and reads it as 2 March, so the day must come back as written.
+    if (v !== undefined && (!DATE.test(v) || isoDay(new Date(`${v}T00:00:00Z`)) !== v))
       throw new Error(`${label} must be a date written YYYY-MM-DD.`);
   }
   const end = args.end_date ?? isoDay(addDays(now, -DEFAULT_LAG_DAYS)) ?? "";
