@@ -39,7 +39,8 @@ export interface DefaultBranchWorkflows {
 
 const WORKFLOW_RUNS_READ = 5;
 const WORKFLOW_READ_CONCURRENCY = 3;
-const TAG_PUSH_RUNS_READ = 10;
+// GitHub cannot filter runs to tags, so read the largest page: a workflow that tags and also runs on branch pushes keeps its tag run inside it far longer than 10.
+const TAG_PUSH_RUNS_READ = 100;
 const RELEASE_TAG = /^v\d/;
 
 /**
