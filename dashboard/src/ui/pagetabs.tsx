@@ -17,17 +17,21 @@ export function PageTabs({
   path,
   tabs,
   current,
+  dropParams,
 }: {
   label: string;
   path: string;
   tabs: ReadonlyArray<PageTab>;
   current: string;
+  /** Query parameters a tab's link leaves out, for a parameter that would otherwise pin the page to one tab. */
+  dropParams?: (id: string) => string[];
 }) {
   const search = useSearchString();
   const hrefFor = (id: string) => {
     const qs = new URLSearchParams(search);
     if (id === tabs[0]?.id) qs.delete("tab");
     else qs.set("tab", id);
+    for (const name of dropParams?.(id) ?? []) qs.delete(name);
     const q = qs.toString();
     return `${path}${q ? `?${q}` : ""}`;
   };
