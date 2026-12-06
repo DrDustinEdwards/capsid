@@ -24,6 +24,8 @@ export const DUMP_RETENTION = { daily: DEFAULT_RETENTION.daily, weekly: 4, month
 
 // Tables page rather than load whole: holding every table in one batch killed the cron once version
 // bodies grew. Only append-only AUTOINCREMENT tables qualify: rows at or below the MAX(id) bound cannot change.
+// `documents` (bodies, but edited and deleted in place) and the pruned tables (task_runs, deploy_outcomes) do not
+// qualify: d1-dump's `paged` fails the dump when a row changes or goes mid-dump, so they stay in the one-instant batch.
 const PAGED = {
   document_versions: { idColumn: "id", pageRows: 100 },
   audit_log: { idColumn: "id", pageRows: 1000 },

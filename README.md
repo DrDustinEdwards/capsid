@@ -185,7 +185,7 @@ The complete list, including the signed backup routes, is in [docs/auth.md](docs
 
 An installation requires a Cloudflare account and a GitHub App. The procedure is given in full in [docs/bootstrap.md](docs/bootstrap.md), section 8. In outline:
 
-1. Install dependencies with `npm install`. Node.js 26.11.1 or later is required.
+1. Install dependencies with `npm install`. Node.js 26.13.1 is required (the exact version in `.nvmrc`).
 2. Create a D1 database, two KV namespaces and an R2 bucket with Wrangler.
 3. Copy `wrangler.jsonc.example` to `wrangler.jsonc` and enter the resource identifiers. `APP_KV` and `OAUTH_KV` must be different namespaces.
 4. Apply the migrations: `npx wrangler d1 migrations apply capsid --remote`.
