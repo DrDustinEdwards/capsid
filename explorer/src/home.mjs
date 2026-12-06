@@ -7,17 +7,8 @@ import { Hero } from "capsomer/react/hero";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import {
-  ORIGIN,
-  SITE,
-  flowStage,
-  flowsOf,
-  layout,
-  manualHead,
-  sectionAt,
-  stepPath,
-  stepWords,
-} from "./pages.mjs";
+import { flowStage, flowsOf } from "./flow-pages.mjs";
+import { ORIGIN, SITE, layout, manualHead, sectionAt, stepPath, stepWords } from "./layout.mjs";
 import { NEED, reachSentence, reaches } from "./rules.mjs";
 import { toolPath } from "./tools.mjs";
 

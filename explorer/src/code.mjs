@@ -3,7 +3,7 @@
 import { graphSvg } from "capsomer/behavior/graph";
 import { glyphHtml, statusHtml } from "capsomer/behavior/status";
 import { escapeHtml } from "@dustinedwards/site-runtime/html";
-import { layout, pageHead, readingBox, scroller, systemPath } from "./pages.mjs";
+import { layout, pageHead, readingBox, scroller, systemPath } from "./layout.mjs";
 
 const MAX_DRAWN = 40;
 

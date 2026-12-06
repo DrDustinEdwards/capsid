@@ -5,7 +5,7 @@ import { progressRing } from "enarratio";
 
 import { statusHtml } from "capsomer/behavior/status";
 import { escapeHtml } from "@dustinedwards/site-runtime/html";
-import { layout, pageHead, percent, scroller } from "./pages.mjs";
+import { layout, pageHead, percent, scroller } from "./layout.mjs";
 
 const source = {
   name: "Capsid's public stats",
