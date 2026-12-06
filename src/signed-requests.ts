@@ -78,8 +78,7 @@ type Refusal = { ok: false; status: number; refusal: string };
 // An HMAC over `timestamp.path.body` (the timestamp inside the signature, or it could be rewritten past the
 // age check; the path inside it, so a body signed for one endpoint cannot be replayed at the other) with
 // the backup key, inside the window both ways, compared timing-safe. The older `timestamp.body` form is
-// still admitted, and logged, until every signer has moved to the path form (capsid-backups, the restore
-// rehearsal); then this function drops it.
+// refused: both signers (capsid-backups, the restore rehearsal) sign the path.
 export async function verifyBackupSignature(
   env: Pick<Env, "IMPROVE_SCORE_SECRET">,
   signed: { timestamp: string; signature: string; body: string; path: string },
@@ -105,15 +104,8 @@ export async function verifyBackupSignature(
   const key = await deriveBackupCredentialKey(env.IMPROVE_SCORE_SECRET);
   const given = signed.signature.trim().toLowerCase();
   const bound = await hmacSha256Hex(key, `${signed.timestamp}.${signed.path}.${signed.body}`);
-  if (await safeEqual(given, bound)) return { ok: true };
-  const legacy = await hmacSha256Hex(key, `${signed.timestamp}.${signed.body}`);
-  if (!(await safeEqual(given, legacy)))
+  if (!(await safeEqual(given, bound)))
     return { ok: false, status: 401, refusal: "backup credential signature does not verify" };
-  logEvent(
-    "BACKUP_SIGNATURE_UNBOUND",
-    { message: `BACKUP_SIGNATURE_UNBOUND ${signed.path} signed without the path` },
-    { level: "warn" },
-  );
   return { ok: true };
 }
 
