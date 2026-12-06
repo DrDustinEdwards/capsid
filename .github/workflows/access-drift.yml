@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   drift:
-    uses: DrDustinEdwards/devkit/.github/workflows/access-drift.yml@601e8926d36420fa0d587f8f38364e215931df90 # v0.73.0
+    uses: DrDustinEdwards/devkit/.github/workflows/access-drift.yml@19f0aae224cc6219a6743b23a09989aa10e1ca49 # v0.74.0
     with:
       app: capsid-login
       admins-url: https://portal.dustinedwards.info/admin/access-drift
