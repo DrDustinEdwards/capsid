@@ -73,6 +73,35 @@ test("a 403, 429 or 401 on a blob ABORTS the scan, never an empty result", async
   }
 });
 
+test("a path_prefix narrows a tree that is too large whole, and a tree GitHub truncated cannot be narrowed", async () => {
+  const big = Array.from({ length: 5001 }, (_, i) => `vendor/f${i}.ts`);
+  const paths = [...big, "src/a.ts"];
+  await withTree({ paths, contents: { "src/a.ts": "needle" } }, async () => {
+    await assert.rejects(
+      () => searchCode(makeEnv(), "ns", "needle"),
+      /too large to scan whole.*Narrow it with path_prefix/s,
+    );
+    await assert.rejects(
+      () => searchCode(makeEnv(), "ns", "needle", { pathPrefix: "vendor/" }),
+      /under vendor\/.*a deeper path_prefix/s,
+    );
+    const found = await searchCode(makeEnv(), "ns", "needle", { pathPrefix: "src/" });
+    assert.equal(found.items.length, 1);
+  });
+  await withFetch(
+    {
+      [`GET ${REPO_PATH}`]: { body: { default_branch: "main" } },
+      [`GET ${TREE_PATH}`]: { body: { truncated: true, tree: [] } },
+    },
+    async () => {
+      await assert.rejects(
+        () => searchCode(makeEnv(), "ns", "needle", { pathPrefix: "src/" }),
+        /path_prefix cannot narrow it/,
+      );
+    },
+  );
+});
+
 test("a survivable per-file error does NOT abort, but is reported", async () => {
   await withTree(
     {

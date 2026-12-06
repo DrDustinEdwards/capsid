@@ -310,7 +310,7 @@ export function repoWriteFlags(
   args: { force?: boolean },
 ): ScopeFlag[] {
   const flags: ScopeFlag[] = [];
-  // close deletes the head branch (merge's blast radius); a tag or release can start a deploy.
+  // Closing a pull request is held to the same flag as merging it; a tag or release can start a deploy.
   if (
     tool === "capsid_close_pr" &&
     (action === "merge" || action === "close" || action === "tag" || action === "release")

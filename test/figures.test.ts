@@ -72,6 +72,15 @@ test("who acted: one row per actor and client, the rest as Other, wide by day an
   assert.equal(whoActed(plot, days, [], "day"), null);
 });
 
+test("a window that crosses February keeps one column for each day", () => {
+  const days = lastDays(new Date("2027-03-01T12:00:00.000Z"), 30);
+  assert.deepEqual([days[0], days.at(-1)], ["2027-01-31", "2027-03-01"]);
+  const row = { actor: "a", client: null, label: "a", counts: days.map(() => 1), total: 30 };
+  const html = whoActed(plot, days, [row], "day")!;
+  const cells = [...html.matchAll(/<td[^>]*>\s*1\s*<\/td>/g)].length;
+  assert.equal(cells, 30, "each of the 30 days is its own cell with its own count");
+});
+
 test("threads are counted on the day each was first seen, the top five projects and Other", () => {
   const days = lastDays(NOW, 21);
   const rows = ["a", "a", "a", "b", "b", "c", "d", "e", "f", "g"].map((ns, i) => ({

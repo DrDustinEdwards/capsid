@@ -146,6 +146,26 @@ test("PLANT: the drift lines name an unlisted Worker, a listed one that is gone,
   );
 });
 
+test("a Worker whose settings could not be read never makes a store look unbound", () => {
+  const doc = resourcesDoc(
+    MODEL,
+    {
+      workers: [{ script: "sample-web", bindings: "HTTP 500" }],
+      d1: [{ id: "d1-unused", name: "sample-preview", tables: [] }],
+      kv: [],
+      r2: ["sample-files"],
+    },
+    NOW,
+  );
+  const lines = resourceDrift(MODEL, doc).items.map((i) => i.line);
+  assert.ok(
+    lines.some((l) => l.includes("The settings of the Worker sample-web could not be read")),
+    lines.join(" | "),
+  );
+  assert.ok(!lines.some((l) => l.includes("bound by no Worker")), lines.join(" | "));
+  assert.ok(!lines.some((l) => l.includes("none of its Workers binds it")), lines.join(" | "));
+});
+
 function view(users: SharedCodeView["packages"][number]["users"]): SharedCodeView {
   const pkg = {
     name: "Kit",

@@ -22,6 +22,8 @@ interface LastDigest {
   at: string;
   outcome: "sent" | "failed";
   note: string;
+  /** When a digest last went out, kept through a failed day so the next one still covers it. */
+  sentAt?: string;
 }
 
 /** Why the digest cannot send, or null when everything it needs is configured. */
@@ -155,7 +157,7 @@ export async function digestTick(env: Env, now: Date): Promise<DigestReport> {
     return { ran: false, note: `already ${last.outcome} ${last.at}`, sent: false };
   // Since the last digest that went out, so a failed day's news is in the next one; a first digest,
   // or one after a long gap, covers the last day only.
-  const lastAt = last?.outcome === "sent" ? Date.parse(last.at) : NaN;
+  const lastAt = Date.parse((last?.outcome === "sent" ? last.at : last?.sentAt) ?? "");
   const since = new Date(
     Number.isFinite(lastAt) && now.getTime() - lastAt < 7 * DAY_MS
       ? lastAt
@@ -176,6 +178,7 @@ export async function digestTick(env: Env, now: Date): Promise<DigestReport> {
         at: now.toISOString(),
         outcome: "failed",
         note: `Cloudflare refused the mail: ${sent.error.slice(0, 300)}`,
+        ...(Number.isFinite(lastAt) ? { sentAt: new Date(lastAt).toISOString() } : {}),
       };
   await env.APP_KV.put(DIGEST_LAST_KEY, JSON.stringify(record));
   return { ran: true, note: record.note, sent: record.outcome === "sent" };
