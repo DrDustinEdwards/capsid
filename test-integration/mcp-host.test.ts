@@ -10,7 +10,7 @@ const isFallback = async (r: Response) =>
 
 describe("the MCP host", () => {
   // The /mcp challenge and the OAuth metadata on this host are in oauth.test.ts.
-  it("serves the operator endpoint and /health", async () => {
+  it("the operator endpoint answers 401 without credentials, and /health is not the fallback 404", async () => {
     const ops = await SELF.fetch(`${MCP}/ops/mcp`, {
       method: "POST",
       body: "{}",
@@ -20,7 +20,7 @@ describe("the MCP host", () => {
     expect((await SELF.fetch(`${MCP}/health`)).status).not.toBe(404);
   });
 
-  it("PLANT: answers nothing else: the Portal, its API and any page are the plain 404", async () => {
+  it("PLANT: the Portal, its API, its callback, the console and an unknown path are the plain 404 on this host", async () => {
     for (const path of [
       "/",
       "/portal",

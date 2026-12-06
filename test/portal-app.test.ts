@@ -93,7 +93,7 @@ test("PLANT: nothing is rendered, read or fetched for a caller the Portal gate r
   assert.deepEqual(reads.asked, [], "a page read the API before the gate admitted anyone");
 });
 
-test("each page gets its own nonce", async () => {
+test("two policies from dashboardCsp carry different nonces, each named in its own policy, with no unsafe directive or wildcard", async () => {
   const one = dashboardCsp();
   const two = dashboardCsp();
   assert.notEqual(one.nonce, two.nonce);

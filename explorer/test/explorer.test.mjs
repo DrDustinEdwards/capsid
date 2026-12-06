@@ -339,7 +339,7 @@ test("build.json's hash is the same for the same input and changes with what a r
   assert.notEqual(changed.content, built.content);
 });
 
-test("every system's page shows it in the network: what uses it, its parts and what it uses", () => {
+test("a system's page carries its map, in the order what uses it, its parts and what it uses", () => {
   const withParts = {
     ...model,
     containers: [
