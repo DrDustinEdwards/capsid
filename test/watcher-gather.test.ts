@@ -225,6 +225,51 @@ test("a red scheduled workflow is found in every mapped repo, behind a newer gre
   assert.ok(ran.has("ci"));
 });
 
+test("a workflow run by a v* tag push is judged by its newest tag run, not an old red run on main", async () => {
+  const hours = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const run = (id: number, conclusion: string, h: number, head_branch: string, event: string) => ({
+    id,
+    head_sha: "e".repeat(40),
+    status: "completed",
+    conclusion,
+    event,
+    created_at: hours(h),
+    head_branch,
+    html_url: `https://github.com/${OWNER}/${REPO}/actions/runs/${id}`,
+  });
+  const base = workflowRoutes(REPO, [
+    { id: 4, file: "bump-consumers.yml", conclusion: "failure", hoursAgo: 900 },
+  ]);
+  const { found, failures } = await gather(
+    NEWER,
+    [{ repo: `${OWNER}/${REPO}`, label: "primary" }],
+    {
+      ...base,
+      [`GET /repos/${OWNER}/${REPO}/actions/workflows/4/runs`]: (
+        _b: unknown,
+        params: URLSearchParams,
+      ) => ({
+        body: {
+          workflow_runs:
+            params.get("branch") === "main"
+              ? [run(1, "failure", 900, "main", "push")]
+              : params.get("event") === "push"
+                ? [run(2, "success", 5, "v1.2.0", "push"), run(3, "failure", 800, "main", "push")]
+                : [],
+        },
+      }),
+    },
+  );
+  assert.deepEqual(
+    failures.filter((f) => f.includes("ci ")),
+    [],
+  );
+  assert.deepEqual(
+    fingerprints(found).filter((f) => f.startsWith("ci-red-")),
+    [],
+  );
+});
+
 // A check whose read failed is not reported as run, so runPass does not clear the findings it owns; here every roster CI read fails while the rest succeed.
 test("gatherFindings reports only the checks whose reads succeeded", async () => {
   const { ran, failures } = await gather(NEWER);

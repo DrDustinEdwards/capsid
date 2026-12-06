@@ -13,9 +13,10 @@ interface CiRun {
   event: string;
   created_at: string;
   html_url: string;
+  head_branch: string | null;
 }
 
-// One workflow's newest completed runs on the repo's default branch, newest first.
+// One workflow's newest completed runs on the repo's default branch and on its v* release tags, newest first.
 interface WorkflowRuns {
   name: string;
   path: string;
@@ -38,6 +39,8 @@ export interface DefaultBranchWorkflows {
 
 const WORKFLOW_RUNS_READ = 5;
 const WORKFLOW_READ_CONCURRENCY = 3;
+const TAG_PUSH_RUNS_READ = 10;
+const RELEASE_TAG = /^v\d/;
 
 /**
  * Every active workflow of a repo with its newest completed runs on the default branch. Read per
@@ -74,18 +77,31 @@ export async function defaultBranchWorkflows(
     (w) => w.state === "active" && w.path.startsWith(".github/workflows/"),
   );
   const read = await mapLimit(active, WORKFLOW_READ_CONCURRENCY, async (w) => {
-    const resp = await ghFetch(
-      env,
-      owner,
-      repo,
-      `/repos/${owner}/${repo}/actions/workflows/${w.id}/runs?branch=${encodeURIComponent(branch)}&status=completed&per_page=${WORKFLOW_RUNS_READ}`,
-    );
-    if (!resp.ok) throw new Error(`runs of ${w.path} failed for ${full} (${resp.status})`);
-    const { workflow_runs } = (await resp.json()) as { workflow_runs: CiRun[] };
+    const base = `/repos/${owner}/${repo}/actions/workflows/${w.id}/runs?status=completed`;
+    const [onBranch, pushes] = await Promise.all([
+      ghFetch(
+        env,
+        owner,
+        repo,
+        `${base}&branch=${encodeURIComponent(branch)}&per_page=${WORKFLOW_RUNS_READ}`,
+      ),
+      ghFetch(env, owner, repo, `${base}&event=push&per_page=${TAG_PUSH_RUNS_READ}`),
+    ]);
+    if (!onBranch.ok) throw new Error(`runs of ${w.path} failed for ${full} (${onBranch.status})`);
+    if (!pushes.ok) throw new Error(`runs of ${w.path} failed for ${full} (${pushes.status})`);
+    const { workflow_runs } = (await onBranch.json()) as { workflow_runs: CiRun[] };
+    const pushed = ((await pushes.json()) as { workflow_runs: CiRun[] }).workflow_runs;
+    // A workflow started by a v* tag push (a release, bump-consumers) records the tag as its head
+    // branch, so the default-branch read never sees it and its newest run there can be months old.
+    const tagRuns = pushed.filter((r) => r.head_branch !== null && RELEASE_TAG.test(r.head_branch));
+    const runs = [...workflow_runs, ...tagRuns]
+      .filter((r, i, all) => all.findIndex((o) => o.id === r.id) === i)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+      .slice(0, WORKFLOW_RUNS_READ);
     return {
       name: w.name,
       path: w.path,
-      runs: workflow_runs.map((r) => ({
+      runs: runs.map((r) => ({
         id: r.id,
         head_sha: r.head_sha,
         status: r.status,
