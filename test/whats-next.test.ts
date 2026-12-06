@@ -101,15 +101,16 @@ test("mappedRepos dedupes a repo two namespaces map, keeping the first namespace
   const out = await mappedRepos(
     db({
       namespaces: [
-        { namespace: "sample", repos: repos("o/shared", "o/sample-only") },
-        { namespace: "sample-two", repos: repos("o/shared", "o/two-only") },
+        { namespace: "sample", repos: repos("o/sample-only", "o/shared") },
+        { namespace: "sample-two", repos: repos("o/two-only", "o/shared") },
       ],
     }),
   );
   assert.deepEqual(out, [
-    { namespace: "sample", repo: "o/shared" },
+    // Each namespace's primary first; o/shared is neither's, and sample (first by name) keeps it.
     { namespace: "sample", repo: "o/sample-only" },
     { namespace: "sample-two", repo: "o/two-only" },
+    { namespace: "sample", repo: "o/shared" },
   ]);
 });
 

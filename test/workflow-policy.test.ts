@@ -108,7 +108,7 @@ const callsWorkflow = (job: Job): boolean =>
 test("every job declares timeout-minutes", () => {
   const offenders = jobs()
     .filter((job) => !callsWorkflow(job))
-    .filter((job) => !job.lines.some((l) => /^\s{4,}timeout-minutes:\s*\d+/.test(l)))
+    .filter((job) => !job.lines.some((l) => /^ {4}timeout-minutes:\s*\d+/.test(l)))
     .map((job) => `${job.workflow}:${job.id}`);
   assert.deepEqual(
     offenders,

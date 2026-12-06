@@ -58,7 +58,7 @@ export function SitePage() {
   const origin = row?.origin ?? snap?.origin ?? null;
   const p = snap ? PROBE[snap.state] : null;
   return (
-    <div className="cap-admin-page">
+    <div className="cap-admin-page" key={ns}>
       <PageHead title={name} />
       <div className="site-lead">
         {p ? (

@@ -14,9 +14,9 @@ import { errorTotals } from "../ui/charts";
 import { Status } from "capsomer/react/status";
 import "./TrendCharts.css";
 
-// The Portal's charts drawn with Enarratio's primitives Each is
-// Enarratio's whole figure in Capsomer's chart frame, from enarratio/lite (no Observable Plot, to fit the chunk budget). Loads with the
-// page that shows a chart, never in the initial bundle; uptime's UptimeTicks is in ui/charts.tsx.
+// The Portal's charts, each Enarratio's whole figure in Capsomer's chart frame, from enarratio/lite (no Observable Plot, to
+// fit the chunk budget). Loads with the page that shows a chart, never in the initial bundle; uptime's UptimeTicks is in
+// ui/charts.tsx.
 
 // A later read that failed keeps the last answer on screen and says so, so numbers no longer current are not passed off.
 function Stale({ error }: { error: string | null }) {
@@ -267,9 +267,6 @@ export function DeployTimeline({ sites, days }: { sites: SiteSnapshot[]; days: n
   };
   return <ChartFrame draw={(width, fit) => timeline({ ...opts, width, ...fit })} />;
 }
-
-// As if it started when the plan was read: the plan holds estimates, not a start time, and the axis is a UTC clock.
-// Heavy lanes share one session so run in turn; the window runs a tenth past the end so the last tick is not on the edge.
 
 export function BackupSlots() {
   const { data, error, loading } = useTrends();

@@ -113,6 +113,7 @@ function SitePanel({
                         type="button"
                         className="cap-btn"
                         disabled={!op.secret_set}
+                        aria-label={`Run now: ${tool}`}
                         onClick={() => run(tool)}
                       >
                         Run now
@@ -233,6 +234,7 @@ function Checks({
                       type="button"
                       className="cap-btn"
                       disabled={!canRun}
+                      aria-label={`Run ${c.repair}`}
                       onClick={() => run(c.repair as string)}
                     >
                       Run

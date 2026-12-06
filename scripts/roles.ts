@@ -31,7 +31,7 @@ export const ROLES: Role[] = [
     repos: ["*"],
     grants: ["read", "write"],
     // Repos stays "*": the namespace-to-repo mapping is already the authorization
-    // boundary (README, Repo access), and a second list here would drift from it.
+    // boundary (docs/repo-access.md), and a second list here would drift from it.
     flags: { can_merge: true },
     what: "merges pull requests in dustinedwards and nothing else. No direct write, no workflows, no protected paths.",
   },

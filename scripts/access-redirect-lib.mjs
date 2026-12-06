@@ -1,5 +1,5 @@
 // Gate 5's check, side-effect free so a test can drive it. Approving the consent form must redirect to the MCP login's Access for SaaS app (src/access-login.ts).
-// No node_modules imports: verify-live runs in the live job, which skips npm ci.
+// No node_modules imports: verify-live runs in the live job, which installs with --ignore-scripts.
 
 import { ACCESS_SAAS } from "./bindings.mjs";
 

@@ -1,4 +1,4 @@
-// Gate 8's decisions, apart from verify-live.mjs so they can be tested. Node standard library only (the live job runs no npm ci).
+// Gate 8's decisions, apart from verify-live.mjs so they can be tested. Node standard library only (the live job installs with --ignore-scripts and imports nothing from it).
 // Every other gate stops short of the MCP connection, so a deploy that broke every tool call passed them all. This one makes a client's calls through /ops/mcp with the live-probe key (scripts/roles.ts) in both protocol eras:
 //   2025-11-25  initialize, notifications/initialized, tools/list, tools/call capsid_read_doc
 //   2026-07-28  server/discover, tools/list, tools/call capsid_read_doc, each with the _meta envelope
@@ -6,7 +6,7 @@
 
 export const ERAS = ["2025-11-25", "2026-07-28"];
 
-// What tools/list must return on /mcp to the live-probe agent: Capsid's read-grant tools (write tools are not listed for a read grant, src/scope.ts toolListed).
+// What tools/list must return on /ops/mcp to the live-probe agent: Capsid's read-grant tools (write tools are not listed for a read grant, src/scope.ts toolListed).
 // test/live-gate-mcp.test.ts holds it to CAPSID_TOOLS and TOOL_GRANTS, so a surface change changes this in the same commit.
 export const EXPECTED_TOOLS = 7;
 
