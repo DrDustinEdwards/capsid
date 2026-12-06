@@ -146,7 +146,7 @@ Agents (`/ops/`):
 
 Backups (signed, no bearer; [backups.md](backups.md)):
 
-- `POST /backup/credential` mints the read credential the off-account copy uses, and `POST /backup/offaccount-report` receives its report. Each is signed with HMAC-SHA256 over `timestamp.path.body`, so a signature made for one endpoint is refused on the other. The older `timestamp.body` form is still accepted and logs `BACKUP_SIGNATURE_UNBOUND` until it is removed.
+- `POST /backup/credential` mints the read credential the off-account copy uses, and `POST /backup/offaccount-report` receives its report. Each is signed with HMAC-SHA256 over `timestamp.path.body`, so a signature made for one endpoint is refused on the other.
 
 Public (no auth):
 

@@ -42,7 +42,7 @@ test("a stale timestamp is refused in both directions", async () => {
   }
 });
 
-test("a signature covers the path, and the older form without it is admitted only while the signers move over", async () => {
+test("a signature covers the path, and the older form without it is refused", async () => {
   const env = fakeEnv({ IMPROVE_SCORE_SECRET: "root-secret" });
   const now = new Date("2026-09-07T06:00:00Z");
   const timestamp = "2026-09-07T06:00:00Z";
@@ -60,7 +60,7 @@ test("a signature covers the path, and the older form without it is admitted onl
   );
   assert.equal((await at("/backup/credential", bound("/backup/offaccount-report"))).ok, false);
   assert.equal((await at("/backup/offaccount-report", bound("/backup/credential"))).ok, false);
-  assert.equal((await at("/backup/credential", hmac(`${timestamp}.${body}`))).ok, true);
+  assert.equal((await at("/backup/credential", hmac(`${timestamp}.${body}`))).ok, false);
 });
 
 test("parseBackupCredentialRequest: a jti is required, the site defaults to capsid, only a pinned site is read, and the body cannot pick the bucket", () => {
