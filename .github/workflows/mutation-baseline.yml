@@ -385,9 +385,10 @@ jobs:
   # code-map.yml publishes each night carries these numbers forward until the next baseline.
   code-map:
     name: publish the code map
-    needs: mutate
+    # After merge, which fails when a shard report is missing, so a failed shard never publishes a map.
+    needs: [mutate, merge]
     if: >-
-      !cancelled() && (inputs.scope == 'src' || inputs.scope == '') && inputs.only == '' && inputs.tests == ''
+      !cancelled() && needs.merge.result == 'success' && (inputs.scope == 'src' || inputs.scope == '') && inputs.only == '' && inputs.tests == ''
       && (inputs.stryker == '10.0.0' || inputs.stryker == '') && inputs.runner != 'command'
     permissions:
       contents: write

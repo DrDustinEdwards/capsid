@@ -63,8 +63,9 @@
   // two strings; test/crons.test.ts derives one list from the other and fails in
   // both directions, so this config and the handler cannot drift.
   //   "0 9 * * *"    the daily backup.
-  //   "*/5 * * * *"  the tick: auto-merge, the watcher, maintenance and the rest of
-  //                  src/tick.ts.
+  //   "*/5 * * * *"  the tick (runTick in src/tick.ts): the watcher, the off-account
+  //                  backup dispatch, maintenance, the public build, system facts, the
+  //                  doc index, site pulse, the signed-in crawl, push and the digest.
   "triggers": { "crons": ["0 9 * * *", "*/5 * * * *"] },
   // CAPSID PORTAL (dashboard/, built by `npm run build:dashboard` before every deploy): server-rendered pages and their files.
   // The pages are dashboard/build/worker/portal.js, bundled into this Worker under the name
@@ -84,11 +85,8 @@
   // with `wrangler secret put` and never committed. The installation id is not
   // configured at all: it is resolved per owner and repo at run time.
   //   wrangler secret put GITHUB_APP_PRIVATE_KEY       (paste the .pem contents)
-  //   wrangler secret put IMPROVE_SCORE_SECRET         (root of the job, policy and
-  //                                                     backup credential HMAC keys)
-  //   wrangler secret put CF_ACCESS_SYNC_TOKEN         (POST /ops/access-sync only:
-  //                                                     Access: Groups Write, Access: Users
-  //                                                     Read, Zero Trust: Seats Write)
+  //   wrangler secret put IMPROVE_SCORE_SECRET         (derives the backup credential
+  //                                                     HMAC key, src/signed-requests.ts)
   //   wrangler secret put GSC_SERVICE_ACCOUNT_KEY      (capsid_inspect_repo action search:
   //                                                     a Google service account's JSON key,
   //                                                     docs/search-console.md)
