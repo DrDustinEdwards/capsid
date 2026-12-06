@@ -53,8 +53,10 @@ main {
   color: var(--dim);
 }
 
+/* A full target (WCAG 2.5.8): 24px, or 44px on a touch screen, as the rest of the app's controls. */
 summary {
   cursor: pointer;
+  padding-block: max(0px, calc((var(--target) - 1lh) / 2));
 }
 
 .shared-read {
