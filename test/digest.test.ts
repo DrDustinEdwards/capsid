@@ -145,6 +145,21 @@ test("a refused send is recorded for the day and not retried every tick", async 
   assert.equal(state.last?.outcome, "failed");
 });
 
+test("a failed day keeps when the last digest went out, so the next covers the failed day", async () => {
+  const w = world({
+    last: { at: "2026-10-09T12:00:00.000Z", outcome: "sent", note: "" },
+    send: async () => {
+      throw new Error("destination address not verified");
+    },
+  });
+  await digestTick(w.env, NOON);
+  const state = await digestState(w.env);
+  assert.deepEqual(
+    { outcome: state.last?.outcome, sentAt: state.last?.sentAt },
+    { outcome: "failed", sentAt: "2026-10-09T12:00:00.000Z" },
+  );
+});
+
 test("a digest covers the time since the last one sent, or the last day", async () => {
   const since = async (last?: object) => {
     const w = world(last ? { last } : {});
@@ -156,8 +171,14 @@ test("a digest covers the time since the last one sent, or the last day", async 
       await since({ at: "2026-10-09T12:00:00.000Z", outcome: "sent", note: "" }),
       await since(),
       await since({ at: "2026-10-10T12:00:00.000Z", outcome: "failed", note: "" }),
+      await since({
+        at: "2026-10-10T12:00:00.000Z",
+        outcome: "failed",
+        note: "",
+        sentAt: "2026-10-09T12:00:00.000Z",
+      }),
     ],
-    ["2026-10-09 12:00:00", "2026-10-10 12:05:00", "2026-10-10 12:05:00"],
+    ["2026-10-09 12:00:00", "2026-10-10 12:05:00", "2026-10-10 12:05:00", "2026-10-09 12:00:00"],
   );
 });
 

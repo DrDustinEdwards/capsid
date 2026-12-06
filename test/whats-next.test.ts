@@ -158,6 +158,24 @@ test("each pull request carries its CI verdict, draft flag and conflict", async 
   });
 });
 
+test("a repo with more open pull requests than are read says how many were left out", async () => {
+  const prs = Array.from({ length: 33 }, (_, i) => ({
+    number: i + 1,
+    checks: GREEN,
+    detail: CLEAN,
+  }));
+  const mapped = env(db({ namespaces: [{ namespace: "sample", repos: repos("o/r") }] }));
+  let r!: Awaited<ReturnType<typeof whatsNext>>;
+  await withFetch(github("o/r", prs), async () => {
+    r = await whatsNext(mapped, NOW);
+  });
+  assert.equal(r.pull_requests.all.length, 30);
+  assert.ok(
+    r.not_checked.includes("o/r: 3 open pull requests beyond the first 30 were not read"),
+    r.not_checked.join(" | "),
+  );
+});
+
 test("a pull request list that fails lands in not_checked, not as a repo with nothing open", async () => {
   await withFetch(
     { "GET /repos/o/r/pulls": { status: 500, body: { message: "Server Error" } } },

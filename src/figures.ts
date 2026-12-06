@@ -92,7 +92,13 @@ export function whoActed(
   by: "day" | "week",
 ): string | null {
   if (rows.length === 0) return null;
-  const names = days.map((d) => String(Number(d.slice(8, 10))));
+  const dayOfMonth = days.map((d) => String(Number(d.slice(8, 10))));
+  // A window that crosses a short month repeats a day of the month (1 March after 1 February); the
+  // columns are then month/day so two days never share one.
+  const names =
+    new Set(dayOfMonth).size === dayOfMonth.length
+      ? dayOfMonth
+      : days.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`);
   const colOf = (i: number) => (by === "day" ? names[i]! : weekOf(days[i]!));
   const columns = [...new Set(days.map((_, i) => colOf(i)))];
   const data = rows.flatMap((r) => {

@@ -202,6 +202,8 @@ export function resourceDrift(
     for (const r of w.r2) b.r2.add(r.bucket);
     bound.set(w.system, b);
   }
+  // A system with a Worker whose settings could not be read may bind the store through that Worker.
+  const unread = new Set(doc.workers.filter((w) => w.error).map((w) => w.system));
   const d1Read = !doc.problems.some((p) => p.includes(PERMISSION.d1)) && doc.databases.length > 0;
   for (const s of model.systems) {
     if (!(s.workers ?? []).some((w) => live.has(w))) continue;
@@ -220,7 +222,7 @@ export function resourceDrift(
             `${s.id}'s Workers bind the D1 database ${db}, which system/model.json does not show: add a database container for it.`,
           );
       for (const db of modelD1)
-        if (!b.d1.has(db))
+        if (!b.d1.has(db) && !unread.has(s.id))
           add(
             `system/model.json shows the D1 database ${db} in ${s.id}, but none of its Workers binds it: fix the model.`,
           );
@@ -231,22 +233,24 @@ export function resourceDrift(
           `${s.id}'s Workers bind the R2 bucket ${r}, which system/model.json does not show: add a bucket container for it.`,
         );
     for (const r of modelR2)
-      if (!b.r2.has(r))
+      if (!b.r2.has(r) && !unread.has(s.id))
         add(
           `system/model.json shows the R2 bucket ${r} in ${s.id}, but none of its Workers binds it: fix the model.`,
         );
   }
 
-  // A store nothing binds is a cleanup candidate, or a store something outside Workers uses.
-  for (const d of doc.databases)
+  // A store nothing binds is a cleanup candidate, or a store something outside Workers uses. Not said
+  // while a Worker's settings could not be read: that Worker may be the one that binds it.
+  const allRead = doc.problems.length === 0 && doc.workers.every((w) => !w.error);
+  for (const d of allRead ? doc.databases : [])
     if (d.used_by.length === 0)
       add(
         `The D1 database ${d.name} is bound by no Worker: delete it if nothing else uses it (back it up first).`,
       );
-  for (const k of doc.kv_namespaces)
+  for (const k of allRead ? doc.kv_namespaces : [])
     if (k.used_by.length === 0)
       add(`The KV namespace ${k.title} is bound by no Worker: delete it if nothing else uses it.`);
-  for (const r of doc.buckets)
+  for (const r of allRead ? doc.buckets : [])
     if (r.used_by.length === 0)
       add(
         `The R2 bucket ${r.name} is bound by no Worker: delete it if nothing else uses it (a backup copy or a public bucket may be used outside Workers).`,

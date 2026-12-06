@@ -9,7 +9,7 @@ export interface DigestState {
   problem: string | null;
   to: string | null;
   hour_utc: number;
-  last: { at: string; outcome: "sent" | "failed"; note: string } | null;
+  last: { at: string; outcome: "sent" | "failed"; note: string; sentAt?: string } | null;
 }
 
 // GET /portal/api/push -> PortalPush: the VAPID public key a browser subscribes with (null with the problem

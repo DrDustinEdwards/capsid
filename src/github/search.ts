@@ -71,13 +71,21 @@ async function searchCandidates(
     tree: TreeEntry[];
     truncated: boolean;
   };
-  if (tree.truncated || tree.tree.length > SEARCH_TREE_LIMIT) {
+  // GitHub cuts a very large tree short, and then no prefix can recover the missing entries.
+  if (tree.truncated) {
     throw new Error(
-      `search_code: ${full}@${ref} tree is too large to scan whole (${tree.tree.length} entries, truncated=${tree.truncated}). Narrow it with path_prefix.`,
+      `search_code: ${full}@${ref} tree is too large for GitHub to list whole (truncated=true), so path_prefix cannot narrow it. Search a local checkout instead.`,
+    );
+  }
+  // The size limit counts only what lies under the prefix, so a prefix does narrow an oversized tree.
+  const scoped = pathPrefix ? tree.tree.filter((e) => e.path.startsWith(pathPrefix)) : tree.tree;
+  if (scoped.length > SEARCH_TREE_LIMIT) {
+    throw new Error(
+      `search_code: ${full}@${ref} tree is too large to scan whole (${scoped.length} entries${pathPrefix ? ` under ${pathPrefix}` : ""}). Narrow it with ${pathPrefix ? "a deeper path_prefix" : "path_prefix"}.`,
     );
   }
 
-  return tree.tree.filter((e) => {
+  return scoped.filter((e) => {
     if (e.type !== "blob") return false;
     if (pathPrefix && !e.path.startsWith(pathPrefix)) return false;
     if (SEARCH_EXCLUDE_DIRS.some((d) => e.path.startsWith(d) || e.path.includes(`/${d}`)))

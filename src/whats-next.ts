@@ -47,6 +47,10 @@ async function openPrs(
     LIST_MAX_PAGES,
   );
   if (listed.problem) notChecked.push(`${full} open pull requests: ${listed.problem}`);
+  if (listed.items.length > PRS_PER_REPO)
+    notChecked.push(
+      `${full}: ${listed.items.length - PRS_PER_REPO} open pull requests beyond the first ${PRS_PER_REPO} were not read`,
+    );
   return mapLimit(listed.items.slice(0, PRS_PER_REPO), PRS_AT_ONCE, async (pr) => {
     const checks = await readCheckRuns(env, owner, repo, pr.head.sha, CHECKS_MAX_PAGES);
     const verdict = checks.problem

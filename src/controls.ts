@@ -25,7 +25,7 @@ function describeAction(action: PortalAction, params: ActionParams): string {
   const ns = params.namespace ?? "";
   switch (action) {
     case "pr_close":
-      return `Close pull request #${params.number ?? ""} in ${ns}${params.repo ? ` (${params.repo})` : ""} without merging it. Its head branch is deleted as capsid_close_pr action close deletes it. GitHub can reopen it; the Portal does not.`;
+      return `Close pull request #${params.number ?? ""} in ${ns}${params.repo ? ` (${params.repo})` : ""} without merging it. Its head branch is kept. GitHub can reopen it; the Portal does not.`;
     case "revoke_agent":
       return `Revoke the agent ${params.name ?? ""}. Its key stops resolving immediately. The row stays, so its audit history still reads, and the name can never be minted again.`;
     case "activate_agent":
