@@ -6,7 +6,7 @@ import { domainAlerts } from "../src/domain-expiry.ts";
 const NOW = new Date("2026-10-31T12:00:00Z");
 const at = (days: number) => new Date(NOW.getTime() + days * 86_400_000 + 3_600_000).toISOString();
 
-test("a certificate alerts once at 21 days and again at 3, under a new key each time; one further out is quiet", () => {
+test("a certificate alerts at 21 days and again at 3, under a new key each time; one further out is quiet", () => {
   const read = (days: number) => ({
     read_at: NOW.toISOString(),
     hosts: [{ host: "sample.example.com", expires: at(days) }],

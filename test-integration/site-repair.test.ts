@@ -170,7 +170,7 @@ describe("the watcher's site repairs", () => {
     expect(last?.findings[0].evidence.join(" ")).toMatch(/limit of 1 per 30 minute\(s\) is spent/);
   });
 
-  it("runs the weekly tool once a week", async () => {
+  it("runs the weekly tool once, and not again an hour later", async () => {
     const { env: e } = siteEnv();
     const site = fakeSite({ drift: [] });
     await watchSites(e, await config(), "agent:watcher", site.impl, NOW);

@@ -88,7 +88,7 @@ describe("the three cron expressions", () => {
     ]);
   });
 
-  it("an unrecognized cron expression does no work at all", async () => {
+  it("an unrecognized cron expression writes nothing to the media bucket", async () => {
     // The dispatch is on the expression, so a cron added to the config and
     // not to the handler must be inert rather than falling into the backup branch.
     const before = (await env.MEDIA.list()).objects.length;

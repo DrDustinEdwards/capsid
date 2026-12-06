@@ -197,7 +197,7 @@ describe("maintenanceTick", () => {
     expect(nextDay.ran).toBe(true);
   });
 
-  it("a pass that throws waits an hour before it runs again", async () => {
+  it("a pass that throws is not run again on the next tick", async () => {
     let runs = 0;
     const failing = async () => {
       runs += 1;

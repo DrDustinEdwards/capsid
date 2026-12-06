@@ -162,7 +162,7 @@ describe("GET /ops/inbox", () => {
 });
 
 describe("capsid_read_status carries the same answer per namespace", () => {
-  it("needs_dustin matches what the route serves for that namespace", async () => {
+  it("needs_dustin carries the count and severity of that namespace's reported items", async () => {
     await reported("capsid", "Add the health route", PR);
     const status = await capsidStatus(workerEnv(), "capsid");
     const capsid = status.namespaces.find((n) => n.namespace === "capsid");
