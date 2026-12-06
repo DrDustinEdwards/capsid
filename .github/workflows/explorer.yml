@@ -163,7 +163,7 @@ jobs:
     concurrency:
       group: explorer-deploy
       cancel-in-progress: false
-    uses: DrDustinEdwards/devkit/.github/workflows/worker-deploy.yml@c8470f1b80722bfc06c9c404ba738b4559d9cbe9 # v0.74.1
+    uses: DrDustinEdwards/devkit/.github/workflows/worker-deploy.yml@71d18ae3c69df2325d7a1280efa8ede6830228f4 # v0.74.2
     with:
       worker-name: capsid
       health-url: https://capsid.dustinedwards.info/health

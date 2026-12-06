@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v0.70.3",
-    "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v0.192.0",
+    "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v0.193.0",
     "capsomer": "github:DrDustinEdwards/capsomer#v0.165.1",
     "enarratio": "0.17.3",
     "react": "19.3.1",

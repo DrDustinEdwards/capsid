@@ -27,7 +27,7 @@ jobs:
       pull-requests: write
       id-token: write
       checks: write
-    uses: DrDustinEdwards/devkit/.github/workflows/pr.yml@c8470f1b80722bfc06c9c404ba738b4559d9cbe9 # v0.74.1
+    uses: DrDustinEdwards/devkit/.github/workflows/pr.yml@71d18ae3c69df2325d7a1280efa8ede6830228f4 # v0.74.2
     with:
       review: true
       install: npm ci && npm ci --prefix dashboard && npm ci --prefix explorer
