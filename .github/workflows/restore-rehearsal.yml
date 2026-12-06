@@ -54,7 +54,7 @@ jobs:
           fi
           TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           BODY=$(node -e 'process.stdout.write(JSON.stringify({ jti: require("crypto").randomUUID() }))')
-          SIG=$(TS="${TS}" BODY="${BODY}" node -e 'const c=require("crypto");const h=c.createHmac("sha256",process.env.BACKUP_CREDENTIAL_KEY);h.update(process.env.TS+"."+process.env.BODY);process.stdout.write(h.digest("hex"))')
+          SIG=$(TS="${TS}" BODY="${BODY}" node -e 'const c=require("crypto");const h=c.createHmac("sha256",process.env.BACKUP_CREDENTIAL_KEY);h.update(process.env.TS+"./backup/credential."+process.env.BODY);process.stdout.write(h.digest("hex"))')
           CRED_FILE=$(mktemp)
           STATUS=$(/usr/bin/curl --silent --show-error -o "${CRED_FILE}" -w '%{http_code}' \
             -X POST "${CAPSID_URL}/backup/credential" \
