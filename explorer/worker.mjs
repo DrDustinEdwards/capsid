@@ -23,6 +23,8 @@ const site = staticSite({
   preload: PAGE_PRELOADS.header,
   reportPath: null,
   canonical: false,
+  // No edge rewriting of a page, which dropped its ETag: src/layout.mjs writes the beacon and the search lines itself.
+  untransformedPages: true,
 });
 
 // Each page's Markdown copy and llms-full.txt are files build.mjs writes; serveMarkdownCopies answers them.

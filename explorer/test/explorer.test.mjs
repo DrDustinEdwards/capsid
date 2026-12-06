@@ -277,6 +277,17 @@ test("no page carries an inline script, an inline style or a time of day", () =>
     assert.doesNotMatch(text, /\sstyle="/, `${file} has a style attribute`);
     assert.doesNotMatch(text, /\b\d{1,2}:\d{2}\b/, `${file} shows a time of day`);
     assert.ok(text.includes("2026-01-15"), `${file} does not say what day its data is of`);
+    // What the edge used to add, which the no-transform pages now carry themselves.
+    assert.equal(
+      text.split("beacon.min.js/").length,
+      2,
+      `${file} carries one Web Analytics beacon`,
+    );
+    assert.equal(
+      text.split('<meta name="agent:').length,
+      5,
+      `${file} carries the four Search for Agents lines`,
+    );
   }
 });
 

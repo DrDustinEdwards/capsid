@@ -3,6 +3,7 @@ import { patchSvg } from "capsomer/behavior/manual";
 import { familyFooterHtml } from "capsomer/behavior/family-footer";
 import { letterheadHtml } from "capsomer/behavior/site-header";
 import { escapeHtml } from "@dustinedwards/site-runtime/html";
+import { pageTagsHtml } from "@dustinedwards/site-runtime/page-tags";
 import { defineHead, headHtml } from "@drdustinedwards/site-helpers/head";
 import { sectionOf } from "@drdustinedwards/site-helpers/site-map";
 import { iconLinks } from "@drdustinedwards/site-helpers/icons";
@@ -11,6 +12,13 @@ import { jsonLd } from "@drdustinedwards/site-helpers/schema";
 export const SITE = "https://dustinedwards.info";
 
 export const ORIGIN = "https://capsid.dustinedwards.info";
+
+/**
+ * The Search for Agents lines and the Web Analytics beacon, written here instead of by the edge (the token is
+ * dustinedwards.info's, public in every page). Every page leaves the Worker with no-transform (worker.mjs), because
+ * either edit dropped the page's ETag and a repeat visit downloaded the page again.
+ */
+const EDGE_TAGS = pageTagsHtml({ token: "000167977dd94619889112c24865d522", origin: ORIGIN });
 
 export const INDEXNOW_KEY = "a2cbc5ceca2a712d80485582eb13b926";
 
@@ -151,6 +159,7 @@ ${ICON_LINKS}
 ${body.includes('class="enarratio') ? '<link rel="stylesheet" href="/assets/enarratio.css">\n' : ""}<link rel="stylesheet" href="/assets/explorer.css">
 <script src="/assets/theme.js"></script>
 <script type="module" src="/assets/explorer.js"></script>
+${EDGE_TAGS}
 </head>
 <body>
 ${header(here, path)}
