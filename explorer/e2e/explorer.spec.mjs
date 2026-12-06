@@ -33,6 +33,9 @@ async function watch(page, expect404 = false) {
   /** @type {string[]} */
   const problems = [];
   await page.route("https://mcp.dustinedwards.info/**", (route) => route.abort());
+  // The Web Analytics beacon (src/layout.mjs) loads and runs under the policy as it does live. Its report goes to
+  // this origin's /cdn-cgi/rum, which only Cloudflare's edge answers: answered here as the edge does.
+  await page.route("**/cdn-cgi/rum*", (route) => route.fulfill({ status: 204 }));
   await page.addInitScript(() => {
     // Enforced violations only: the staged Report-Only policy (Trusted Types, from the registry)
     // reports Capsomer's DOM sinks by design, and those reports are what it is staged to collect.
