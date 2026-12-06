@@ -12,7 +12,7 @@ import { HOUR_MS } from "./time";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 // The public data build (design capsid/research/design-system-explorer.md, section 2;
 // docs/public-data.md). Once a UTC day the tick reads every repo's visibility from GitHub, runs the
-// model through toPublic, computes the aggregate numbers, and stores both documents in KV.
+// model through toPublic, computes the aggregate numbers, and stores the documents in KV.
 
 export const PUBLIC_MODEL_PATH = "/public/model/v1.json";
 export const PUBLIC_MODEL_KEY = "public:model:v1";
@@ -32,7 +32,7 @@ const CACHE_SECONDS = 3600;
 
 // Fail closed: an unreadable counter refuses rather than serve without a limit. The
 // edge cache answers most requests before the counter is read at all. One budget for
-// both routes.
+// every public route.
 const PUBLIC_DATA_RULES = [
   { limit: 120, windowSeconds: 3600 },
   { limit: 1000, windowSeconds: 86_400 },
@@ -151,7 +151,7 @@ export const PUBLIC_DOCS = {
 
 // GET of one public document. The colo's cache first, so a cached answer costs no KV read and no
 // counter; then the per-IP limit; then the stored document. 503 until the first build, and never a
-// computed fallback. /
+// computed fallback.
 export async function handlePublicDocument(
   request: Request,
   env: Env,

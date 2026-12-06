@@ -12,6 +12,11 @@ const TAG = /^v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]{1,40})?$/;
 const SHA = /^[0-9a-f]{40}$/;
 const NOTES_MAX = 50_000;
 
+/** A hyphen after the version marks a prerelease; one inside build metadata (v1.4.0+build-5) does not. */
+export function isPrerelease(tag: string): boolean {
+  return /^v?[0-9]+\.[0-9]+\.[0-9]+-/.test(tag);
+}
+
 export function tagRefusal(tag: string): string | null {
   return TAG.test(tag)
     ? null
@@ -147,7 +152,7 @@ async function publishRelease(
       name: tag,
       body: notes,
       draft: false,
-      prerelease: /-/.test(tag),
+      prerelease: isPrerelease(tag),
     }),
   });
   if (!released.ok) throw new Error(`${released.status}: ${(await released.text()).slice(0, 300)}`);

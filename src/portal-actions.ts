@@ -26,7 +26,7 @@ import type { PortalActivity, PortalNamespaces, PortalPerformed } from "./ops-ty
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { warningHeaders } from "./http";
 import { jsonResponse, textResponse } from "@dustinedwards/site-runtime/http";
-// The Portal's routes for the controls (src/controls.ts holds the controls): the eight actions,
+// The Portal's routes for the controls (src/controls.ts holds the controls): the Portal's actions,
 // what each will do, the one dispatch to the shared mutators, and the routes the app calls (the
 // contract is the bottom of src/ops-types/).
 
