@@ -418,7 +418,12 @@ function SiteRow({ site, now, backUp }: { site: SiteBackupRow; now: number; back
         )}
       </td>
       <td>
-        <button type="button" className="cap-btn" onClick={backUp}>
+        <button
+          type="button"
+          className="cap-btn"
+          aria-label={`Back up now: ${site.namespace}`}
+          onClick={backUp}
+        >
           Back up now
         </button>
       </td>

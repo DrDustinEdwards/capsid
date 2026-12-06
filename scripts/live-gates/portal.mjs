@@ -6,6 +6,8 @@ const PORTAL_ORIGIN = (process.env.PORTAL_ORIGIN ?? "https://portal.dustinedward
   /\/$/,
   "",
 );
+// Gate 7: the Portal on its own host (src/portal-host.ts). Without a session its root and any other path (here /mcp, which must not reach the MCP endpoint)
+// redirect to the Access sign-in, from the Worker's login or Access at the edge; never the app, never a 401 from /mcp. Not followed.
 export async function gatePortalHost() {
   const problems = [];
   for (const path of ["/", "/mcp"]) {

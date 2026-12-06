@@ -184,5 +184,3 @@ export async function gateBackupFreshness() {
   const verdict = checkBackupFreshness(data, { assert: assertFresh });
   record("1c backup freshness", verdict.passed, verdict.detail);
 }
-
-// Gate 3: the consent form renders. A 302 means the fast path was taken and the run is VOID, not a plain fail.

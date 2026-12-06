@@ -1,5 +1,5 @@
 // Pinned Cloudflare binding identities, in one place: ci-config.mjs asserts the deploy against them and verify-live gate 2b reads the OAuth KV namespace, so two copies could drift.
-// Side-effect free and no node_modules imports (the live job skips npm ci). Inert without an API token: an assertion, not a credential.
+// Side-effect free and no node_modules imports (the live job installs with --ignore-scripts, and these need none). Inert without an API token: an assertion, not a credential.
 
 // Same string as wrangler.jsonc.example's compatibility_date (test/cloudflare-platform.test.ts asserts it).
 // nodejs_compat is default-on from 2026-08-04; the example's explicit flag is redundant but kept.

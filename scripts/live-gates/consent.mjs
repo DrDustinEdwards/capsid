@@ -24,6 +24,7 @@ function authorizeUrl(clientId) {
   return u.href;
 }
 
+// Gate 3: the consent form renders. A 302 means the fast path was taken and the run is VOID, not a plain fail.
 export async function gateConsentForm(clientId) {
   let resp;
   try {
@@ -228,6 +229,3 @@ export async function gateAccessRedirect(clientId, form) {
     `status=${resp.status} location=${shown}${problem ? `: ${problem}` : ""} (not followed)`,
   );
 }
-
-// Gate 7: the Portal on its own host (src/portal-host.ts). Without a session its root and any other path (here /mcp, which must not reach the MCP endpoint)
-// redirect to the Access sign-in, from the Worker's login or Access at the edge; never the app, never a 401 from /mcp. Not followed.

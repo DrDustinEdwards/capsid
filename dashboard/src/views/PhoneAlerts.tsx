@@ -117,11 +117,11 @@ function DailyDigest({ digest, now }: { digest: PortalPush["digest"]; now: numbe
         {digest.last &&
           (digest.last.outcome === "failed" ? (
             <Alert tone="crit">
-              Last attempt failed {ago(Date.parse(digest.last.at), now)}: {digest.last.note}
+              Last attempt failed {ago(parse(digest.last.at), now)}: {digest.last.note}
             </Alert>
           ) : (
             <p className="cap-text" data-tone="dim">
-              Last sent {ago(Date.parse(digest.last.at), now)}: {digest.last.note}
+              Last sent {ago(parse(digest.last.at), now)}: {digest.last.note}
             </p>
           ))}
       </div>
