@@ -140,6 +140,7 @@ jobs:
       sha-var: BUILD_SHA
       d1-database: capsid
       gradual-percent: 10
+      gradual-minutes: 10
       # Cloudflare makes no preview URL for a Worker that has a Durable Object.
       preview: false
       warm: false
