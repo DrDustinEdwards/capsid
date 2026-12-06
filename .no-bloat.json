@@ -12,7 +12,7 @@
     }
   ],
   "baseline": {
-    "measured_at": "161e54e",
+    "measured_at": "4b1abb5",
     "knip (Worker)": {},
     "knip (dashboard)": {},
     "jscpd": {
@@ -31,7 +31,6 @@
       "dashboard/src/views/SiteTraffic.tsx": 602,
       "explorer/src/explorer.css": 1419,
       "explorer/src/pages.mjs": 796,
-      "scripts/verify-live.mjs": 627,
       "test/fakes.ts": 516
     },
     "tests": {
@@ -39,8 +38,8 @@
       "cases": 940
     },
     "comments": {
-      "lines": 3773,
-      "code": 73439,
+      "lines": 3777,
+      "code": 73485,
       "percentage": 4.89
     }
   }
