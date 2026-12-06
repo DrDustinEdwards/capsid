@@ -142,7 +142,10 @@ describe("authorize", () => {
 
     // The enforced CSP is set by the dialog rather than by src/security-headers.ts.
     const csp = response.headers.get("content-security-policy");
-    expect(csp, "the consent dialog must carry its own enforced CSP").toBeTruthy();
+    // The default policy has no style-src, so hashed styles prove this is the dialog's own policy.
+    expect(csp, "the consent dialog must carry its own enforced CSP").toMatch(
+      /style-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+'/,
+    );
   });
 
   it("refuses an authorize with a redirect_uri the client never registered", async () => {
@@ -151,6 +154,8 @@ describe("authorize", () => {
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("redirect_uri", "https://attacker.example.com/collect");
     url.searchParams.set("response_type", "code");
+    url.searchParams.set("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+    url.searchParams.set("code_challenge_method", "S256");
     const response = await SELF.fetch(url.toString());
     // Whatever the shape of the refusal, it must not be a 200 consent page for an
     // unregistered destination, and it must not redirect there.

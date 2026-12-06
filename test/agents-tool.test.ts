@@ -131,7 +131,7 @@ test("list shows the inventory and last_seen, and never the verifier", async () 
   assert.equal(
     agents.length,
     2,
-    "list hides revoked agents, which is how a revoked credential becomes invisible instead of accounted for",
+    "list shows revoked agents too, so a revoked credential stays accounted for instead of invisible",
   );
   const live = agents.find((a) => a.name === "capsid-driver");
   assert.ok(live);

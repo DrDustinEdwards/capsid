@@ -133,7 +133,7 @@ test("PLANT: a token that is expired, edited, for another action or session, or 
         `malformed '${bad.slice(0, 12)}'`,
         async (w) => [await doPerform(w, bad), w],
         403,
-        /./,
+        /token|forbidden|malformed|invalid/i,
       ],
     ),
   ];

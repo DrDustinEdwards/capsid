@@ -173,6 +173,7 @@ describe("the writes", () => {
       },
       capsid.revision + 1,
     );
+    expect(moved.ok, "the edit that turns the self probe off was refused").toBe(true);
     expect(moved.ok && moved.site.self_probe).toBe(false);
   });
 
