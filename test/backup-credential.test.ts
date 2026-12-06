@@ -26,14 +26,41 @@ test("a stale timestamp is refused in both directions", async () => {
   const key = await deriveBackupCredentialKey("root-secret");
   const { createHmac } = await import("node:crypto");
   for (const timestamp of ["2026-09-07T04:00:00Z", "2026-09-07T08:00:00Z"]) {
-    const sig = createHmac("sha256", key).update(`${timestamp}.${body}`).digest("hex");
-    const verdict = await verifyBackupSignature(env, { timestamp, signature: sig, body }, now);
+    const sig = createHmac("sha256", key)
+      .update(`${timestamp}./backup/credential.${body}`)
+      .digest("hex");
+    const verdict = await verifyBackupSignature(
+      env,
+      { timestamp, signature: sig, body, path: "/backup/credential" },
+      now,
+    );
     assert.equal(
       verdict.ok,
       false,
       `timestamp ${timestamp} was admitted against now=${now.toISOString()}`,
     );
   }
+});
+
+test("a signature covers the path, and the older form without it is admitted only while the signers move over", async () => {
+  const env = fakeEnv({ IMPROVE_SCORE_SECRET: "root-secret" });
+  const now = new Date("2026-09-07T06:00:00Z");
+  const timestamp = "2026-09-07T06:00:00Z";
+  const body = JSON.stringify({ jti: "0123456789" });
+  const key = await deriveBackupCredentialKey("root-secret");
+  const { createHmac } = await import("node:crypto");
+  const hmac = (signed: string) => createHmac("sha256", key).update(signed).digest("hex");
+  const at = (path: string, signature: string) =>
+    verifyBackupSignature(env, { timestamp, signature, body, path }, now);
+  const bound = (path: string) => hmac(`${timestamp}.${path}.${body}`);
+  assert.equal((await at("/backup/credential", bound("/backup/credential"))).ok, true);
+  assert.equal(
+    (await at("/backup/offaccount-report", bound("/backup/offaccount-report"))).ok,
+    true,
+  );
+  assert.equal((await at("/backup/credential", bound("/backup/offaccount-report"))).ok, false);
+  assert.equal((await at("/backup/offaccount-report", bound("/backup/credential"))).ok, false);
+  assert.equal((await at("/backup/credential", hmac(`${timestamp}.${body}`))).ok, true);
 });
 
 test("parseBackupCredentialRequest: a jti is required, the site defaults to capsid, only a pinned site is read, and the body cannot pick the bucket", () => {

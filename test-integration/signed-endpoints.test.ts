@@ -19,7 +19,7 @@ const otherKey = () => hmacSha256Hex(ROOT, "capsid-other-credential:v1");
 async function backupPost(key: string, body: unknown, path = "/backup/credential") {
   const text = JSON.stringify(body);
   const ts = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  const signature = await hmacSha256Hex(key, `${ts}.${text}`);
+  const signature = await hmacSha256Hex(key, `${ts}.${path}.${text}`);
   return SELF.fetch(`https://capsid.test${path}`, {
     method: "POST",
     headers: {
@@ -32,6 +32,25 @@ async function backupPost(key: string, body: unknown, path = "/backup/credential
 }
 
 describe("/backup/credential", () => {
+  it("refuses a body signed for the report endpoint when it is posted at the credential mint", async () => {
+    const text = JSON.stringify({ jti: crypto.randomUUID() });
+    const ts = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    const signature = await hmacSha256Hex(
+      await backupKey(),
+      `${ts}.${OFFACCOUNT_REPORT_PATH}.${text}`,
+    );
+    const response = await SELF.fetch("https://capsid.test/backup/credential", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Backup-Timestamp": ts,
+        "X-Backup-Signature": signature,
+      },
+      body: text,
+    });
+    expect(response.status).toBe(401);
+  });
+
   it("refuses a request signed with another key derived from the same root", async () => {
     const response = await backupPost(await otherKey(), { jti: crypto.randomUUID() });
     expect(response.status).toBe(401);
