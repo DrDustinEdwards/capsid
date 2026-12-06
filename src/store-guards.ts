@@ -168,7 +168,8 @@ export function clientOf(actor: string, client: string | undefined): string | nu
 
 // The audit row, spelled once. Every write path appends one (snapshot invariant,
 // test/write-invariants.test.ts). params is stored as JSON. An audit row whose params come from
-// inside the batch (delete's edges, a skill transition guarded by its new status) is an INSERT ...
+// inside the batch (delete's edges, a skill transition guarded by its new status) is written by an
+// INSERT ... SELECT of its own, where the write is made.
 export function auditStatement(
   db: D1Database,
   actor: string,

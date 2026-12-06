@@ -30,6 +30,14 @@ test("append normalizes leading and trailing whitespace across repeated appends"
   assert.equal(body, "# Doc\n\nOne.\n\nTwo.\n\nThree.");
 });
 
+test("append to an empty body adds no leading blank lines", () => {
+  const r = assembleBody({ exists: true, priorBody: "", mode: "append", body: "\n\nFirst.\n" });
+  assert.deepEqual(r, { body: "First.\n" });
+  assert.deepEqual(assembleBody({ exists: true, priorBody: "\n\n", mode: "append", body: "x" }), {
+    body: "x",
+  });
+});
+
 test("patch REFUSES a missing, empty, ambiguous or CRLF-missed anchor and writes nothing", () => {
   const cases: Array<[string, string, string, RegExp]> = [
     ["# Doc\n\nFirst section.\n", "Nonexistent.", "x", /anchor not found/],

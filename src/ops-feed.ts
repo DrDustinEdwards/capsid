@@ -39,7 +39,8 @@ export const OPS_RETURN_TO = PORTAL_PREFIX;
 // D1 statements: one per task, and 7 more. KV gets: the snapshot twice.
 export const OPS_FEED_READS = { d1: 7 + TASKS.length, kv: 2 } as const;
 
-// The uptime target the Portal shows each site against.
+// The uptime target the Portal shows each site against. The SQL below counts a day under it as
+// up * 1000 < probes * 999, the same 99.9% in whole numbers.
 const UPTIME_TARGET = 0.999;
 
 // Each site's probes and up probes over the retention window, and the days under the target. Null,
@@ -239,13 +240,21 @@ export const handleOpsRefresh = behindGate(async (request, env, now, user, deps:
       { message: `OPS_REFRESH_PASS_FAILED ${message}` },
       { level: "error" },
     );
-    await env.DB.batch([
-      auditStatement(env.DB, actor, "portal-ops-refresh", null, null, {
-        ran: false,
-        error: message,
-        source_address: sourceAddress(request),
-      }),
-    ]);
+    try {
+      await env.DB.batch([
+        auditStatement(env.DB, actor, "portal-ops-refresh", null, null, {
+          ran: false,
+          error: message,
+          source_address: sourceAddress(request),
+        }),
+      ]);
+    } catch (auditErr) {
+      logEvent(
+        "OPS_REFRESH_AUDIT_FAILED",
+        { message: `OPS_REFRESH_AUDIT_FAILED ${errorMessage(auditErr)}` },
+        { level: "error" },
+      );
+    }
     return textResponse(`the watcher pass failed: ${message}`, 500);
   }
 

@@ -146,7 +146,6 @@ export async function editPackage(
       refusal: `${p.name} was edited and then removed before it could be read back.`,
     };
   const warning = await auditCommitted(db, actor, "ops-package-edited", null, { before, after });
-  // A changed name source makes the cached history wrong; the next view refetches.
   return { ok: true, pkg: after, warning };
 }
 

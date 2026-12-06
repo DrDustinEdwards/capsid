@@ -8,6 +8,7 @@ export const MAX_TAGS = 1024;
 export const MAX_NAMESPACE = 64;
 export const MAX_DOC_TYPE = 64;
 export const MAX_DOC_STATUS = 64;
+export const MAX_AGENT_KIND = 64;
 export const MAX_BODY = 1_000_000;
 export const MAX_LINKS_JSON = 8192;
 export const MAX_REPOS_JSON = 4096;

@@ -98,23 +98,17 @@ function build(
   const db = env.DB;
 
   // Provenance: who last wrote a document a session treats as context.
-  const lastActor = async (ns: string, path: string): Promise<string | null> => {
+  const lastWrite = async (
+    ns: string,
+    path: string,
+  ): Promise<{ actor: string | null; client: string | null }> => {
     const row = await db
       .prepare(
-        "SELECT actor FROM audit_log WHERE namespace = ?1 AND path = ?2 ORDER BY id DESC LIMIT 1",
+        "SELECT actor, client FROM audit_log WHERE namespace = ?1 AND path = ?2 ORDER BY id DESC LIMIT 1",
       )
       .bind(ns, path)
-      .first<{ actor: string | null }>();
-    return row?.actor ?? null;
-  };
-  const lastClient = async (ns: string, path: string): Promise<string | null> => {
-    const row = await db
-      .prepare(
-        "SELECT client FROM audit_log WHERE namespace = ?1 AND path = ?2 ORDER BY id DESC LIMIT 1",
-      )
-      .bind(ns, path)
-      .first<{ client: string | null }>();
-    return row?.client ?? null;
+      .first<{ actor: string | null; client: string | null }>();
+    return { actor: row?.actor ?? null, client: row?.client ?? null };
   };
 
   const ctx: ToolCtx = {
@@ -125,8 +119,7 @@ function build(
     client: clientName,
     agent,
     scope: (need) => checkScope(agent, need),
-    lastActor,
-    lastClient,
+    lastWrite,
   };
 
   const info = surface === "admin" ? ADMIN_SERVER_INFO : SERVER_INFO;

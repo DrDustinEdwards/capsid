@@ -174,8 +174,8 @@ export function guardRegistrations(
         path: typeof args.path === "string" ? args.path : undefined,
         action,
         stepUp: needsStepUp(name, action),
-        // An "action" tool outside TOOL_ACTION_GRANTS is checked by its handler, where the
-        // namespace is known.
+        // A tool whose requirement is "action" is checked by its handler, where the namespace is
+        // known.
         ...needFor(requiredForAction(name, action)),
       });
       if (refusal) return refusal;

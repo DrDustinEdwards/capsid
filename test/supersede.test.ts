@@ -125,3 +125,11 @@ test("PLANT: an edge to a canon document never marks it superseded", async () =>
     0,
   );
 });
+
+test("a document that names itself as superseded stays published", async () => {
+  const { raw, env } = fresh();
+  put(raw, "self.md");
+  link(raw, "self.md", "supersedes", "self.md");
+  assert.deepEqual((await supersedePass(env)).marked, []);
+  assert.equal(status(raw, "self.md"), "published");
+});

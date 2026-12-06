@@ -196,6 +196,15 @@ export async function gatherBranchItems(
         continue;
       }
       const ms = now.getTime() - Date.parse(at);
+      if (!Number.isFinite(ms)) {
+        items.push(
+          notChecked(
+            namespace,
+            `the age of ${plan.repo} branch ${k.branch}: no usable commit date`,
+          ),
+        );
+        continue;
+      }
       stale.push({ branch: k.branch, reason: k.reason, age: days(ms), sha: k.sha, ms });
     }
     stale.sort((a, b) => b.ms - a.ms);

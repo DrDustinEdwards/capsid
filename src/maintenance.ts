@@ -16,7 +16,7 @@ export const MAINTENANCE_LAST_KEY = "maintenance:last";
 // Set for an hour after a pass throws, so a failing pass is not retried on every tick.
 export const MAINTENANCE_RETRY_KEY = "maintenance:retry";
 
-// Once per UTC day after this hour, so the list is fresh for the morning (06:00 in Chicago).
+// Once per UTC day after this hour, so the list is fresh for the morning (05:00 CST or 06:00 CDT in Chicago).
 const DAILY_AFTER_UTC_HOUR = 11;
 
 /** The model drift check, injected so a test can run the pass without GitHub. */

@@ -1,4 +1,5 @@
 import { sha256Hex } from "@dustinedwards/site-runtime/encoding";
+import { errorMessage } from "@dustinedwards/site-runtime/log";
 import { parseReposList, repoTokenOk, requireSinglePrimary, type RepoEntry } from "./github/client";
 import { MAX_NAMESPACE, MAX_REPO_SELECTOR, MAX_REPOS_JSON } from "./limits";
 import { auditStatement, isMissingRowAbort } from "./store-guards";
@@ -85,12 +86,19 @@ export async function registerNamespace(
 ): Promise<{ ok: true } | { ok: false; refusal: string }> {
   if ((await namespaceRepos(db, namespace)) !== null)
     return { ok: false, refusal: ALREADY_REGISTERED(namespace) };
-  await db.batch([
-    db
-      .prepare("INSERT INTO namespaces (namespace, repos) VALUES (?1, ?2)")
-      .bind(namespace, JSON.stringify(list)),
-    auditStatement(db, actor, "register_namespace", namespace, null, list),
-  ]);
+  try {
+    await db.batch([
+      db
+        .prepare("INSERT INTO namespaces (namespace, repos) VALUES (?1, ?2)")
+        .bind(namespace, JSON.stringify(list)),
+      auditStatement(db, actor, "register_namespace", namespace, null, list),
+    ]);
+  } catch (err) {
+    // A second registration that passed the read above loses the race on the primary key.
+    if (/UNIQUE/i.test(errorMessage(err)))
+      return { ok: false, refusal: ALREADY_REGISTERED(namespace) };
+    throw err;
+  }
   return { ok: true };
 }
 

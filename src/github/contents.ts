@@ -129,7 +129,10 @@ export async function readRepoFiles(
     requested: paths.length,
     ok: files.length - failed,
     failed,
-    bytes: files.reduce((n, f) => n + ("content" in f && f.content ? f.content.length : 0), 0),
+    bytes: files.reduce(
+      (n, f) => n + ("content" in f && f.content ? new TextEncoder().encode(f.content).length : 0),
+      0,
+    ),
     files,
   };
 }

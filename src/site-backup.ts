@@ -146,7 +146,6 @@ async function runOne(
   env: Env,
   site: BackupSite,
   args: { actor: string; via: string },
-  now: Date,
   fetchImpl: FetchLike,
 ): Promise<BackupRun> {
   const wait = await takeLimit(env, site.namespace, BACKUP_LIMIT, false);
@@ -199,7 +198,6 @@ async function runOne(
 export async function runSiteBackups(
   env: Env,
   args: { namespace?: string; actor: string; via: string },
-  now: Date,
   fetchImpl: FetchLike = fetch,
 ): Promise<{ ok: true; runs: BackupRun[] } | { ok: false; refusal: string }> {
   const all = await backupSites(env);
@@ -216,7 +214,7 @@ export async function runSiteBackups(
   const runs = await Promise.all(
     targets.map((site) =>
       tokenSet(env, site.operator)
-        ? runOne(env, site, args, now, fetchImpl)
+        ? runOne(env, site, args, fetchImpl)
         : Promise.resolve<BackupRun>({
             namespace: site.namespace,
             ran: false,

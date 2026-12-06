@@ -246,6 +246,10 @@ test("REFUSES step without job, job or jobs without run_id, and jobs with job, b
       () => ciStatus(env, "ns", undefined, { runId: 42, jobs: true, job: "deploy" }),
       /not both/,
     );
+    await assert.rejects(
+      () => ciStatus(env, "ns", undefined, { runId: 42, ref: "main" }),
+      /run_id to read one run, or ref/,
+    );
     assert.equal(calls.length, 0, "a refused call reached GitHub");
   });
 });
@@ -321,5 +325,23 @@ test("PLANT: through the tool, a read-only key gets no step log and the log is n
     });
     assert.equal(typeof out.log, "string", "the namespace's driver was refused its own step log");
     assert.ok(calls.some((c) => c.path.includes("/logs")));
+  });
+});
+
+test("a 403 that is a spent rate limit says so, and any other 403 still names the missing permission", async () => {
+  const env = makeEnv();
+  const limited = {
+    "GET /repos/o/r/actions/runs": {
+      status: 403,
+      body: { message: "API rate limit exceeded" },
+      headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1790000000" },
+    },
+  };
+  await withFetch(limited as never, async () => {
+    await assert.rejects(() => ciStatus(env, "ns", undefined, {}), /rate limit.*resets at 20/);
+  });
+  const denied = { "GET /repos/o/r/actions/runs": { status: 403, body: { message: "no" } } };
+  await withFetch(denied as never, async () => {
+    await assert.rejects(() => ciStatus(env, "ns", undefined, {}), /lacks Actions: Read/);
   });
 });

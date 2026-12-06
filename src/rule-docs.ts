@@ -94,7 +94,6 @@ export function staleSummary(stale: readonly StaleName[]): string {
     .join("; ")}`;
 }
 
-/** What is wrong with one rule document, or null when it is not one or nothing is. */
 export interface RuleDocProblem {
   namespace: string;
   path: string;
@@ -104,6 +103,7 @@ export interface RuleDocProblem {
   stale: StaleName[];
 }
 
+/** What is wrong with one rule document, or null when it is not one or nothing is. */
 export function ruleDocProblem(
   namespace: string,
   path: string,

@@ -270,7 +270,7 @@ export function ciFindings(w: WorkflowOutcome, now: Date): Finding[] {
 
 // What the dashboard shows of one repo: the workflow whose newest answering run is red (the oldest
 // red first, as the longest-standing), else the newest answering run of any workflow. Null where the
-// repo has no run on its default branch (the caller then lists nothing for it).
+// repo has no run on its default branch; the caller then lists nothing for it.
 export function ciObservation(
   namespace: string,
   repo: string,

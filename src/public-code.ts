@@ -1,3 +1,4 @@
+import { readCapped } from "@dustinedwards/site-runtime/body";
 import type { Env } from "./env";
 import { fetchRawFile } from "./github/client";
 import { CodeMapSchema, type PublicCode } from "./public-code-schema";
@@ -20,9 +21,8 @@ export async function readCodeMap(env: Env, repoFull: string): Promise<unknown> 
   const resp = await fetchRawFile(env, owner, repo, FILE, BRANCH);
   if (resp.status === 404) return null;
   if (!resp.ok) throw new Error(`code map read failed for ${repoFull} (${resp.status})`);
-  const text = await resp.text();
-  if (text.length > MAX_FILE_BYTES)
-    throw new Error(`code map for ${repoFull} is ${text.length} bytes, over ${MAX_FILE_BYTES}`);
+  const text = await readCapped(resp, MAX_FILE_BYTES);
+  if (text === null) throw new Error(`code map for ${repoFull} is over ${MAX_FILE_BYTES} bytes`);
   return JSON.parse(text);
 }
 

@@ -149,7 +149,7 @@ async function agents(env: Env, plot: Plot, now: Date): Promise<Partial<PortalFi
   const narrow = whoActed(plot, days, heat, "week");
   return {
     figures: wide && narrow ? { who_acted: wide, who_acted_weeks: narrow } : {},
-    empty: wide ? {} : { who_acted: "No one acted in the last 30 days." },
+    empty: wide && narrow ? {} : { who_acted: "No one acted in the last 30 days." },
   };
 }
 

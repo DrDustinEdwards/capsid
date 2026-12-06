@@ -219,6 +219,9 @@ export function parseSystemModel(
   };
 }
 
+// Appended to a binding name that a Worker's Preview declares, so it is told from production's.
+export const PREVIEW_SUFFIX = " (preview)";
+
 // Repo visibility as GitHub reports it, keyed by "owner/name" in lower case: true for a private
 // repo, false for a public one. A repo missing from the map is unknown.
 export type RepoPrivacy = ReadonlyMap<string, boolean>;
@@ -229,7 +232,7 @@ const relationshipId = (r: { from: string; kind: string; to: string }) =>
 
 // Public only when GitHub says every repo the system lists is public. Any other answer, an unknown
 // repo included, is private.
-function isPublicSystem(s: ModelSystem, privacy: RepoPrivacy): boolean {
+export function isPublicSystem(s: ModelSystem, privacy: RepoPrivacy): boolean {
   return s.repos.every((r) => privacy.get(r.toLowerCase()) === false);
 }
 

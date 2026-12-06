@@ -115,7 +115,7 @@ describe("query plans", () => {
     // `id DESC` inside these indexes lets the LIMIT 1 stop at the first entry instead
     // of sorting; a plan that says SEARCH but then TEMP B-TREE FOR ORDER BY has lost that.
     const lastActor = await planOf(
-      "SELECT actor FROM audit_log WHERE namespace = ?1 AND path = ?2 ORDER BY id DESC LIMIT 1",
+      "SELECT actor, client FROM audit_log WHERE namespace = ?1 AND path = ?2 ORDER BY id DESC LIMIT 1",
     );
     expect("details" in lastActor).toBe(true);
     const actorPlan = ("details" in lastActor ? lastActor.details : []).join(" | ");

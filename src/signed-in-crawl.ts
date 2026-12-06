@@ -8,6 +8,7 @@ import {
 } from "@dustinedwards/site-runtime/signed-in-crawl";
 import type { Env } from "./env";
 import { portalSessionCookie } from "./portal-auth";
+import { PORTAL_HOST } from "./portal-host";
 import { HOUR_MS } from "./time";
 
 // THE SIGNED-IN CRAWL (completeness area 2). devkit's live check has no session, so it grades only
@@ -17,7 +18,7 @@ const SIGNED_IN_REPORT_KEY = "reports:signed-in-security";
 // Hourly; devkit reads it once a day and refuses one older than 180 minutes.
 const REFRESH_MS = HOUR_MS;
 
-const PORTAL_ORIGIN = "https://portal.dustinedwards.info";
+const PORTAL_ORIGIN = `https://${PORTAL_HOST}`;
 
 export type Fetch = (request: Request) => Promise<Response>;
 

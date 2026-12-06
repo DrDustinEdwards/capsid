@@ -28,7 +28,7 @@ import { errorMessage } from "@dustinedwards/site-runtime/log";
 const LINT_TOOL = "capsid_lint_namespace";
 
 export function lintNamespace(ctx: ToolCtx) {
-  const { env, db, actor } = ctx;
+  const { env, db, actor, client } = ctx;
 
   // The Worker does no reasoning: a client calls gather, synthesizes with capsid_read_doc and
   // capsid_write_doc, then finalize archives what it consumed.
@@ -43,12 +43,12 @@ export function lintNamespace(ctx: ToolCtx) {
       // gather and report also read the far end of every edge and the repo tree, so each is asked
       // of checkScope with this call's action; capsid's conventions is exempt (see the rules query
       // in gather).
-      const action = mode ?? "gather";
+      const lintAction = mode ?? "gather";
       const reaches = (other: string) =>
-        ctx.scope({ tool: LINT_TOOL, action, namespace: other }) === null;
+        ctx.scope({ tool: LINT_TOOL, action: lintAction, namespace: other }) === null;
       const withinScope = <T extends { from_ns: unknown; to_ns: unknown }>(rows: T[]) =>
         rows.filter((e) => reaches(String(e.from_ns)) && reaches(String(e.to_ns)));
-      if (action === "gather") {
+      if (lintAction === "gather") {
         const gatherRefusal = ctx.scope({
           tool: LINT_TOOL,
           action: "gather",
@@ -181,7 +181,12 @@ export function lintNamespace(ctx: ToolCtx) {
         });
       }
 
-      const modeRefusal = ctx.scope({ tool: LINT_TOOL, action, grant: "write", namespace });
+      const modeRefusal = ctx.scope({
+        tool: LINT_TOOL,
+        action: lintAction,
+        grant: "write",
+        namespace,
+      });
       if (modeRefusal) return fail(modeRefusal);
 
       // mode "report" stores the result so the trend is a document (capsid/conventions.md); one per
@@ -228,7 +233,7 @@ export function lintNamespace(ctx: ToolCtx) {
         let repoPaths: Set<string> | undefined;
         try {
           const { full } = await resolveRepo(env, namespace);
-          if (ctx.scope({ tool: LINT_TOOL, action, namespace, repo: full }) === null) {
+          if (ctx.scope({ tool: LINT_TOOL, action: lintAction, namespace, repo: full }) === null) {
             repoPaths = (await repoBlobPaths(env, namespace, full)) ?? undefined;
           }
         } catch {
@@ -274,10 +279,15 @@ export function lintNamespace(ctx: ToolCtx) {
           documentUpsert(db, namespace, path, title, body, "reference", null, "published"),
         );
         statements.push(
-          auditStatement(db, actor, "lint_report", namespace, path, {
-            integrity: report.integrity,
-            findings: report.findings.length,
-          }),
+          auditStatement(
+            db,
+            actor,
+            "lint_report",
+            namespace,
+            path,
+            { integrity: report.integrity, findings: report.findings.length },
+            client,
+          ),
         );
         await db.batch(statements);
         return ok({ mode: "report", stored: `${namespace}/${path}`, ...report });
@@ -318,7 +328,7 @@ export function lintNamespace(ctx: ToolCtx) {
       }
       const policyRefusal = policyPathsRefusal(
         ctx,
-        { tool: LINT_TOOL, action },
+        { tool: LINT_TOOL, action: lintAction },
         namespace,
         false,
         paths,
@@ -337,10 +347,15 @@ export function lintNamespace(ctx: ToolCtx) {
         ...pathMutation(db, namespace, path, `archive/${path}`),
       ]);
       statements.push(
-        auditStatement(db, actor, "lint", namespace, null, {
-          consolidated: paths.length,
-          consumed: paths,
-        }),
+        auditStatement(
+          db,
+          actor,
+          "lint",
+          namespace,
+          null,
+          { consolidated: paths.length, consumed: paths },
+          client,
+        ),
       );
       try {
         await db.batch(statements);

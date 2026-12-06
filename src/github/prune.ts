@@ -180,7 +180,14 @@ export async function readPrunePlan(
   for (const pr of [...open.rows, ...closed.rows]) {
     if (pr.head.repo?.full_name?.toLowerCase() !== full.toLowerCase()) continue;
     const seen = latest.get(pr.head.ref);
-    if (!seen || pr.number > seen.number) {
+    // An open pull request outranks a newer closed one: its branch is in use.
+    const isOpen = pr.state === "open";
+    const outranks = seen
+      ? isOpen !== (seen.state === "open")
+        ? isOpen
+        : pr.number > seen.number
+      : true;
+    if (outranks) {
       latest.set(pr.head.ref, {
         number: pr.number,
         state: pr.state,

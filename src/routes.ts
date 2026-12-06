@@ -261,8 +261,8 @@ async function handleCspReport(request: Request, env: Env): Promise<Response> {
   });
 }
 
-// The backup-credential mint: one hour of object-read-only on backups/json/. The jti scope
-// "backup" is not in ROSTER.
+// The backup-credential mint: one hour of object-read-only on a site's backups/json/ and files/
+// prefixes, or on tool-calls/ for an audit log. The jti scope "backup" is not in ROSTER.
 async function handleBackupCredential(request: Request, env: Env): Promise<Response> {
   const front = await signedRequestBody(request, env, {
     scope: "backup",

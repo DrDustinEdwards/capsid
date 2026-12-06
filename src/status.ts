@@ -38,8 +38,7 @@ export interface AgentSummary {
   archived_at: string | null;
 }
 
-// Exported for the Watch Floor feed (src/ops-feed.ts), which lists the same inventory. The archive
-// grows as revoked agents move out of the live table, so it is read bounded.
+// The archive grows as revoked agents move out of the live table, so it is read bounded.
 const SUMMARY_ARCHIVE_LIMIT = 50;
 
 export async function agentSummaries(db: D1Database): Promise<AgentSummary[]> {

@@ -186,7 +186,6 @@ export type JobRun =
 export async function runSiteJob(
   env: Env,
   args: { namespace: string; name: string; actor: string; via: string },
-  now: Date,
   fetchImpl: FetchLike = fetch,
 ): Promise<JobRun> {
   const refusal = await jobRefusal(env, args.namespace, args.name);

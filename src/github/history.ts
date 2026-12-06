@@ -44,9 +44,10 @@ function filesWithBudget(
       deletions: f.deletions,
     };
     if (wantPatch && f.patch) {
-      if (spent + f.patch.length <= REPO_PATCH_BUDGET) {
+      const patchBytes = new TextEncoder().encode(f.patch).length;
+      if (spent + patchBytes <= REPO_PATCH_BUDGET) {
         row.patch = f.patch;
-        spent += f.patch.length;
+        spent += patchBytes;
       } else {
         truncated = true;
       }
