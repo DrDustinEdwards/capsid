@@ -132,7 +132,7 @@ export function sendToGrokbot(ctx: ToolCtx): Action {
         });
       return fail(
         status === null
-          ? `Not delivered: no answer within ${TIMEOUT_MS / 1000} s. message_id ${message_id}.`
+          ? `No answer within ${TIMEOUT_MS / 1000} s, but the message may have arrived and a run may have started. Do not send it again: poll read_reply with message_id ${message_id}.`
           : `Not started: the webhook answered ${status} (paused routine or a stale key). message_id ${message_id}.`,
       );
     },

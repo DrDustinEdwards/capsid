@@ -259,3 +259,13 @@ test("a refused webhook or a dropped connection is an error that never echoes th
   assert.equal(dropped.sent.length, 1);
   assert.doesNotMatch(refused.text + dropped.text, new RegExp(`${KEY_SECRET}|${URL_SECRET}`));
 });
+
+test("a webhook that times out keeps the reply slot and tells the caller to poll, not to send again", async () => {
+  const { result, text, audit } = await run(SECRETS, { thread_id: "t-timeout" }, () => {
+    throw new Error("timed out");
+  });
+  assert.equal(result.isError, true);
+  assert.match(text, /Do not send it again: poll read_reply with message_id /);
+  assert.doesNotMatch(text, /Not delivered/);
+  assert.equal(audit.length, 1);
+});
