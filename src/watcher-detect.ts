@@ -228,13 +228,15 @@ export interface WorkflowOutcome {
 }
 
 // A run that says nothing about whether the workflow works: it ended without an answer, or a person
-// started it by hand (a one-off measurement or experiment whose failure is the result, not a broken
-// pipeline). The next older run decides.
+// started it by hand and it failed (a one-off measurement or experiment whose failure is the result,
+// not a broken pipeline). The next older run decides. A hand-started run that passed does answer: it
+// is proof the workflow works on the default branch now, so it clears a red the schedule has not yet
+// had the chance to redo.
 const NO_ANSWER = new Set(["cancelled", "skipped", "neutral", "stale"]);
 const answers = (r: CiRun): boolean =>
   r.status === "completed" &&
   !NO_ANSWER.has(r.conclusion ?? "none") &&
-  r.event !== "workflow_dispatch";
+  (r.event !== "workflow_dispatch" || r.conclusion === "success");
 
 const workflowFile = (path: string): string => path.split("/").pop() ?? path;
 
