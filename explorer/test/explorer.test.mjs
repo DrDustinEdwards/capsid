@@ -22,14 +22,14 @@ import { servedTools } from "../src/surface.mjs";
 import { PAGE_PRELOADS } from "../worker.mjs";
 import {
   SITE,
-  allPages,
   containersPath,
   flowPath,
   percent,
   stepPath,
   stepWords,
   systemPath,
-} from "../src/pages.mjs";
+} from "../src/layout.mjs";
+import { allPages } from "../src/pages.mjs";
 
 const fixtures = new URL("../fixtures/", import.meta.url).pathname;
 const read = (/** @type {string} */ name) => JSON.parse(readFileSync(join(fixtures, name), "utf8"));

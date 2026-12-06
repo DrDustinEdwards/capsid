@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { join } from "node:path";
 import { AUTHORITATIVE, scanCountClaims } from "../src/counts.ts";
@@ -18,15 +18,22 @@ const GATES = CAPSID.liveGates;
 
 const read = (p: string) => readFileSync(join(import.meta.dirname, p), "utf8");
 
-test("live gate count matches the distinct gates in verify-live.mjs", () => {
-  const src = read("../scripts/verify-live.mjs");
+test("live gate count matches the distinct gates in verify-live.mjs and its gate files", () => {
+  const src = [
+    "../scripts/verify-live.mjs",
+    ...readdirSync(join(import.meta.dirname, "..", "scripts", "live-gates")).map(
+      (f) => `../scripts/live-gates/${f}`,
+    ),
+  ]
+    .map(read)
+    .join("\n");
   // Gates 3 and 5 each call record() twice, once on the skipped path, so count
   // DISTINCT labels rather than call sites.
   const labels = new Set([...src.matchAll(/record\(\s*"([^"]+)"/g)].map((m) => m[1]));
   assert.equal(
     labels.size,
     CAPSID.liveGates,
-    `verify-live.mjs has ${labels.size} distinct gates (${[...labels].join(", ")}) but counts.ts says ${CAPSID.liveGates}`,
+    `the live gates have ${labels.size} distinct gates (${[...labels].join(", ")}) but counts.ts says ${CAPSID.liveGates}`,
   );
 });
 

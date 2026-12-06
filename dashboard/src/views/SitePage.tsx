@@ -26,7 +26,8 @@ import "./SitePage.css";
 const SiteForm = lazy(() => import("./SiteConfig").then((m) => ({ default: m.SiteForm })));
 import { Uptime90 } from "./Uptime90";
 import { SiteWorkers } from "./Workers";
-import { SearchAndTraffic, SiteBuilds } from "./SiteTraffic";
+import { SiteBuilds } from "./SiteBuilds";
+import { SearchAndTraffic } from "./SiteTraffic";
 
 const ErrorRate = trendChart("ErrorRate");
 

@@ -1,6 +1,6 @@
 // Built from the Worker's own registrations (src/surface.mjs), so the catalog cannot drift from what is served. Pure.
 import { escapeHtml } from "@dustinedwards/site-runtime/html";
-import { layout, pageHead, scroller } from "./pages.mjs";
+import { layout, pageHead, scroller } from "./layout.mjs";
 import { NEED } from "./rules.mjs";
 
 /** @param {string} name */

@@ -2,7 +2,7 @@
 // Prelum's submitIndexNow. A refused or failed ping is a warning; the engines then crawl on their own schedule.
 import { readFileSync } from "node:fs";
 import { recentSitemapUrls, submitIndexNow } from "@drdustinedwards/site-helpers/indexnow";
-import { INDEXNOW_KEY, ORIGIN } from "./src/pages.mjs";
+import { INDEXNOW_KEY, ORIGIN } from "./src/layout.mjs";
 
 const urls = recentSitemapUrls(readFileSync(new URL("dist/sitemap.xml", import.meta.url), "utf8"));
 if (!(await submitIndexNow({ origin: ORIGIN, key: INDEXNOW_KEY, urls })))

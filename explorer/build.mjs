@@ -40,7 +40,8 @@ import { buildSync } from "esbuild";
 
 import { PublicCodeSchema } from "../src/public-code-schema.ts";
 import { PublicStatsSchema } from "../src/public-stats.ts";
-import { INDEXNOW_KEY, ORIGIN, allPages, searchDocument } from "./src/pages.mjs";
+import { INDEXNOW_KEY, ORIGIN } from "./src/layout.mjs";
+import { allPages, searchDocument } from "./src/pages.mjs";
 
 const SECURITY_TXT_EXPIRES = "2027-10-25T00:00:00Z";
 import { servedTools } from "./src/surface.mjs";
