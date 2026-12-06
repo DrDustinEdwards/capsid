@@ -90,7 +90,7 @@ test("PLANT: a green run of one workflow does not hide another workflow that is 
   );
 });
 
-test("PLANT: a backup slot is filled only by a complete run inside it", () => {
+test("PLANT: a backup slot is filled by a run inside it, and a slot with none stays empty", () => {
   const slots = backupSlots(
     ["2026-10-11T03-10-00-000Z", "2026-10-09T03-10-00-000Z", "2026-08-01T03-10-00-000Z"],
     NOW,
