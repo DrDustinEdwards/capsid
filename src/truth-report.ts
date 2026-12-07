@@ -82,6 +82,7 @@ const NAMESPACE_PREFIXES = [
   "foxhound/",
   "dustinedwards/",
   "julieedwards/",
+  "indgamers/",
   "txasm/",
   "bsw/",
   "claude-skills/",

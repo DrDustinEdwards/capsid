@@ -11,6 +11,7 @@ export const OFFACCOUNT_SOURCES = {
   foxhound: { bucket: "foxhound-backups", database: "foxhound" },
   dustinedwards: { bucket: "dustinedwards-backups", database: "dustinedwards" },
   julieedwards: { bucket: "julieedwards-backups", database: "julieedwards" },
+  indgamers: { bucket: "indgamers-backups", database: "indgamers" },
   carrel: { bucket: "carrel-backups", database: "carrel" },
   bsw: { bucket: "bsw-backups", database: "bsw" },
 } as const satisfies Record<string, { bucket: string; database: string }>;

@@ -20,13 +20,20 @@ export interface DeployRepo {
 }
 const OWN_DEPLOY_WORKFLOW: Readonly<Record<string, string>> = { dustinedwards: "deploy.yml" };
 export const DEPLOY_ROSTER: readonly DeployRepo[] = [
-  ...[...APP_ROSTER, "carrel", "julieedwards", "txasm", "bsw", "capsomer", "enarratio"].map(
-    (namespace) => ({
-      key: namespace,
-      namespace,
-      ...(OWN_DEPLOY_WORKFLOW[namespace] ? { workflow: OWN_DEPLOY_WORKFLOW[namespace] } : {}),
-    }),
-  ),
+  ...[
+    ...APP_ROSTER,
+    "carrel",
+    "julieedwards",
+    "indgamers",
+    "txasm",
+    "bsw",
+    "capsomer",
+    "enarratio",
+  ].map((namespace) => ({
+    key: namespace,
+    namespace,
+    ...(OWN_DEPLOY_WORKFLOW[namespace] ? { workflow: OWN_DEPLOY_WORKFLOW[namespace] } : {}),
+  })),
   { key: "prelum", namespace: "dustinedwards", selector: "prelum" },
 ];
 
