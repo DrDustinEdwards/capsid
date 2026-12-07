@@ -77,6 +77,7 @@
     "0073_drop_ops_package_weeks.sql": "c3d78fdeae78535e95be575fec01e6cfe7a85b15fc735ece3aebb81a25331233",
     "0074_drop_audit_log_action_ns_at.sql": "774267f504b7f66adbfd54c269be30f60088abe8bb93ad0b8b7232810be7ccab",
     "0075_grokbot_replies.sql": "91b313b4ada704aa1622cd2fcce728e18991294137486cc6df12442ad06d927e",
-    "0076_drop_grokbot_reply_token.sql": "7109e479679efe92dcaff900375fe3f53d90b7b91e9af40f6668d156c4305fef"
+    "0076_drop_grokbot_reply_token.sql": "7109e479679efe92dcaff900375fe3f53d90b7b91e9af40f6668d156c4305fef",
+    "0077_ops_sites_indgamers.sql": "e7f35243fea760d700ec1b656d2c49ab834884f07ca97991cc275dbcaee951c4"
   }
 }
