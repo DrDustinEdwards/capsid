@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.10.3",
-    "@cloudflare/workers-types": "5.20261128.1",
+    "@cloudflare/workers-types": "5.20261202.1",
     "@dustinedwards/devkit": "github:DrDustinEdwards/devkit#v0.74.3",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/conformance": "0.2.0-alpha.12",
