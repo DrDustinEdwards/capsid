@@ -58,7 +58,7 @@
     "@modelcontextprotocol/conformance": "0.2.0-alpha.12",
     "@types/node": "26.6.11",
     "jscpd": "5.4.3",
-    "knip": "6.49.0",
+    "knip": "6.51.0",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
