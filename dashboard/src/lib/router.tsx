@@ -14,7 +14,7 @@ export function pageBase(pathname: string): string {
   return pathname === DEMO_BASE || pathname.startsWith(`${DEMO_BASE}/`) ? DEMO_BASE : "";
 }
 
-function withBase(base: string, to: string): string {
+function prefixBase(base: string, to: string): string {
   if (!base || !to.startsWith("/")) return to;
   return to === "/" ? `${base}/` : `${base}${to}`;
 }
@@ -28,7 +28,7 @@ export function useLocation(): [string, (to: string, opts?: { replace?: boolean 
   const base = pageBase(pathname);
   const nav = useNavigate();
   const navigate = useCallback(
-    (to: string, opts?: { replace?: boolean }) => void nav(withBase(base, to), opts),
+    (to: string, opts?: { replace?: boolean }) => void nav(prefixBase(base, to), opts),
     [nav, base],
   );
   return [pathname.slice(base.length) || "/", navigate];
@@ -43,7 +43,7 @@ export const Link = forwardRef<
   AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }
 >(function Link({ href, ...rest }, ref) {
   const base = pageBase(useRouterLocation().pathname);
-  return <RouterLink ref={ref} to={withBase(base, href)} {...rest} />;
+  return <RouterLink ref={ref} to={prefixBase(base, href)} {...rest} />;
 });
 
 export function rowLink({
@@ -65,7 +65,7 @@ export function rowLink({
 export function useHtmlLinks() {
   const base = pageBase(useRouterLocation().pathname);
   const nav = useNavigate();
-  const href = useCallback((to: string) => withBase(base, to), [base]);
+  const href = useCallback((to: string) => prefixBase(base, to), [base]);
   const onClick = useCallback(
     (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
