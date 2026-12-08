@@ -306,10 +306,10 @@ test("audit_log is streamed in pages, every row once and in id order, in the sam
     table: "audit_log",
     rows: sorted,
   });
-  const exportBatch = batches.find((b) => b.includes('SELECT * FROM "documents"'));
+  assert.ok(batches.length > 0, "the dump ran no batch");
   assert.ok(
-    exportBatch && !exportBatch.includes('SELECT * FROM "audit_log"'),
-    "audit_log was read whole inside the batch",
+    !batches.some((b) => b.includes('SELECT * FROM "audit_log"')),
+    "audit_log was read whole inside a batch",
   );
 });
 
@@ -362,7 +362,11 @@ test("a version written after the snapshot batch is not in the dump", async () =
     statements: Parameters<typeof batch>[0],
   ) => {
     const out = await batch(statements);
-    if (first) {
+    // The snapshot batch is the one that counts rows; d1-dump 0.20 reads each table's columns in a batch before it.
+    if (
+      first &&
+      (statements as unknown as Array<{ sql: string }>).some((s) => /COUNT\(\*\)/.test(s.sql))
+    ) {
       first = false;
       insertRows(d1.sql, "document_versions", [version(3, "written after the snapshot")]);
     }

@@ -13,6 +13,7 @@ const OWNER = "DrDustinEdwards";
 const REPO = "capsid-backups";
 const WORKFLOW = "offaccount.yml";
 // capsid-backups' own schedule is 11:23 UTC. The sites' last nightly dump is 05:00 UTC.
+const COPY_SLOT = "11:23:00Z";
 const DISPATCH_AFTER_UTC_HOUR = 11;
 const DISPATCH_AFTER_UTC_MINUTE = 25;
 
@@ -24,8 +25,9 @@ function dispatchDue(now: Date): boolean {
 }
 
 // Runs once per UTC day after 11:25. It first asks GitHub whether the workflow has any run
-// created today (schedule, a person's dispatch or an earlier try of this step), so a day the
-// schedule was on time, or a person already ran it, is not run twice.
+// created since today's 11:23 slot (schedule, a person's dispatch or an earlier try of this step), so a day the
+// schedule was on time, or a person already ran it, is not run twice. A schedule run that GitHub started
+// after midnight for yesterday's slot does not count: it copied yesterday's dumps, before today's were made.
 export async function offaccountDispatchTick(env: Env, now: Date): Promise<DispatchReport> {
   const day = dayKey(now, "UTC");
   const probed = await probeOncePerDay(env, day);
@@ -121,7 +123,12 @@ function unreachable(err: unknown): Extract<DispatchReport, { ran: true }> {
 
 async function attempt(env: Env, now: Date, day: string, key: string): Promise<DispatchReport> {
   const base = `/repos/${OWNER}/${REPO}/actions/workflows/${WORKFLOW}`;
-  const listed = await ghFetch(env, OWNER, REPO, `${base}/runs?created=%3E%3D${day}&per_page=1`);
+  const listed = await ghFetch(
+    env,
+    OWNER,
+    REPO,
+    `${base}/runs?created=%3E%3D${day}T${COPY_SLOT}&per_page=1`,
+  );
   if (!listed.ok) {
     return {
       ran: true,
@@ -144,7 +151,7 @@ async function attempt(env: Env, now: Date, day: string, key: string): Promise<D
     return {
       ran: true,
       ok: true,
-      note: `${WORKFLOW} already has ${total} run today; left alone`,
+      note: `${WORKFLOW} already has ${total} run since ${COPY_SLOT.slice(0, 5)} UTC; left alone`,
     };
   }
 
