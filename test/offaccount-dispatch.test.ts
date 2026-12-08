@@ -52,6 +52,18 @@ test("leaves the copy alone when the schedule or a person already started it tod
   );
 });
 
+test("asks for runs since the 11:23 slot, so a schedule run GitHub started after midnight for yesterday does not count", async () => {
+  const { env } = setup();
+  await withFetch(
+    { [RUNS]: { body: { total_count: 0 } }, [DISPATCH]: dispatch(204) },
+    async (calls) => {
+      await offaccountDispatchTick(env, LATE);
+      const asked = calls.find((c) => c.method === "GET" && c.path.endsWith("/runs"));
+      assert.equal(new URLSearchParams(asked?.search).get("created"), ">=2026-11-08T11:23:00Z");
+    },
+  );
+});
+
 test("a forbidden dispatch is a failure the ledger shows, tried again an hour later, not at once", async () => {
   const { kv, env } = setup();
   await withFetch(
