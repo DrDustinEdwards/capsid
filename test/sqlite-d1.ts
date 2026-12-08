@@ -33,7 +33,7 @@ const bindable = (params: unknown[]) =>
 export function d1(db: DatabaseSync): D1Database {
   const statement = (sql: string, params: unknown[] = []) => {
     const args = bindable(params);
-    const returns = /\bRETURNING\b|^\s*(SELECT|WITH)\b/i.test(sql);
+    const returns = /\bRETURNING\b|^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql);
     return {
       bind: (...next: unknown[]) => statement(sql, next),
       first: async () => {
