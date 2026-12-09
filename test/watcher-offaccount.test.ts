@@ -107,6 +107,11 @@ test("a copy under a quarter or over double the median of the copies before it i
     "offaccount-size-lorem",
     "offaccount-size-ipsum",
   ]);
+  // A jump that has stopped growing is the new normal (txasm after its data loads), not a runaway.
+  const jumped = [190, 200, 100, 100, 100];
+  assert.deepEqual(prints(report({ lorem: line(5, 205, jumped), ipsum: line(5, 300, jumped) })), [
+    "offaccount-size-ipsum",
+  ]);
   // Two earlier copies are not a median worth judging by.
   assert.deepEqual(prints(report({ lorem: line(5, 1, [100, 100]), ipsum: line(5) })), []);
 });
