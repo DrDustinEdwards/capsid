@@ -15,9 +15,13 @@ export const OFFACCOUNT_STALE_HOURS = 36;
 export const OFFACCOUNT_LATE_HOURS = 30;
 
 // Item 6 again: a copy under a quarter of, or over double, the median of the site's recent
-// copies is a gutted or runaway dump. Judged only with enough history to have a median.
+// copies is a gutted or runaway dump. Judged only with enough history to have a median. A big
+// copy that has stopped growing (within 1.25x of each of the two copies before it) is a new plateau after a
+// real data load, not a runaway, so the high side clears once the size settles instead of
+// waiting a week for the median to catch up (txasm, 12-08: 3.3 MB to 17.5 MB over two nights).
 const OFFACCOUNT_SIZE_LOW = 0.25;
 const OFFACCOUNT_SIZE_HIGH = 2;
+const OFFACCOUNT_SIZE_SETTLED = 1.25;
 const OFFACCOUNT_SIZE_MIN_HISTORY = 3;
 
 // The restore drill runs monthly (the 3rd); a month plus slack without a pass means nobody has
@@ -140,7 +144,11 @@ export function offaccountFindings(
     if (line.bytes !== null && before.length >= OFFACCOUNT_SIZE_MIN_HISTORY) {
       const mid = median(before) as number;
       const ratio = mid > 0 ? line.bytes / mid : Number.POSITIVE_INFINITY;
-      if (ratio < OFFACCOUNT_SIZE_LOW || ratio > OFFACCOUNT_SIZE_HIGH) {
+      // Settled means within 1.25x of both of the two copies before it, so steady growth of
+      // 12% a night or more still trips the check.
+      const floor = Math.min(before[0] as number, before[1] as number);
+      const settled = floor > 0 && line.bytes <= floor * OFFACCOUNT_SIZE_SETTLED;
+      if (ratio < OFFACCOUNT_SIZE_LOW || (ratio > OFFACCOUNT_SIZE_HIGH && !settled)) {
         out.push(
           finding(
             namespace,

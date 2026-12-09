@@ -30,7 +30,7 @@ This Worker mints that repo's R2 read credential at `POST /backup/credential` an
 **Measurement.** The Worker holds no AWS key. Every 6 hours capsid-backups' `watch.yml` lists the bucket with a list-only role and posts `POST /backup/offaccount-report`, signed with the backup key and replay-protected. For every site in `OFFACCOUNT_SOURCES` it names the newest complete copy and its size, up to 14 recent daily copy sizes, and the newest weekly and monthly copies. The Worker refuses a report that omits or adds a site and stores it in `APP_KV` as `offaccount:report`. Every half hour the watcher judges it (`src/watcher-detect.ts`):
 
 - newest copy older than `OFFACCOUNT_LATE_HOURS` (30): `offaccount-late-<site>`, a Portal warning; older than `OFFACCOUNT_STALE_HOURS` (36): `offaccount-stale-<site>`, an alert; none: `offaccount-no-copy-<site>`;
-- newest copy under a quarter of, or over double, the median of at least three before it: `offaccount-size-<site>`;
+- newest copy under a quarter of, or over double, the median of at least three before it: `offaccount-size-<site>` (a big copy within 1.25x of each of the two copies before it is a settled plateau, not flagged);
 - a report older than `OFFACCOUNT_REPORT_STALE_HOURS` (13): `offaccount-report-stale`; none: `offaccount-no-report`;
 - no passing `drill.yml` run (restores every site's newest copy) in `OFFACCOUNT_DRILL_STALE_DAYS` (35): `offaccount-drill-stale`;
 - a D1 database some Worker binds (`src/system-resources.ts`) that no `OFFACCOUNT_SOURCES` row covers: `offaccount-uncovered-<database>`.
