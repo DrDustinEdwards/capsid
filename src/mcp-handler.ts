@@ -39,6 +39,12 @@ export async function serveMcp(
   });
 }
 
+// The caller a session's requests are counted under. Capsid Admin on /mcp/admin has its own count,
+// so a fan-out of threads on /mcp cannot lock the coordinator out. Never keyed on a thread's own
+// name: a caller could mint names to get fresh allowances, and the brake would stop braking.
+export const mcpCallerKey = (email: string, adminRoute: boolean): string =>
+  adminRoute ? `access:${email}:admin` : `access:${email}`;
+
 // The door's rate limit on all three MCP routes, per caller (`access:<email>` for a session, the
 // agent's actor for a key): site-runtime's MCP_PER_MINUTE on the RATE_LIMITER Durable
 // Object, refusing when it cannot count. A refusal is logged as `rate-limited`, naming the server

@@ -113,7 +113,7 @@ async function readPrsFresh(env: Env, now: Date): Promise<PortalPrs> {
   };
 }
 
-function readPortalPrs(env: Env, now: Date): Promise<PortalPrs> {
+export function readPortalPrs(env: Env, now: Date): Promise<PortalPrs> {
   return kvCached(
     env.APP_KV,
     PRS_CACHE_KEY,

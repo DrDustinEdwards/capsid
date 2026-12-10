@@ -8,7 +8,7 @@ import { defaultHandler } from "./routes";
 import { withSecurityHeaders } from "./security-headers";
 import type { Env, Props } from "./env";
 import { ADMIN_SERVER_INFO, buildAdminServer, buildServer, SERVER_INFO } from "./server";
-import { ADMIN_MCP_ROUTE, mcpRateLimited, SCOPES, serveMcp } from "./mcp-handler";
+import { ADMIN_MCP_ROUTE, mcpCallerKey, mcpRateLimited, SCOPES, serveMcp } from "./mcp-handler";
 import { audienceRefusal, mcpOriginRefusal } from "@dustinedwards/site-runtime/mcp-server";
 import {
   DCR_CALLBACKS,
@@ -75,10 +75,9 @@ const apiHandler = {
         status: 403,
       });
     }
-    // Admin calls count apart, so a fan-out of threads on /mcp cannot lock the coordinator out.
     const limited = await mcpRateLimited(
       env,
-      adminRoute ? `access:${email}:admin` : `access:${email}`,
+      mcpCallerKey(email, adminRoute),
       adminRoute ? ADMIN_SERVER_INFO : SERVER_INFO,
     );
     if (limited) return limited;

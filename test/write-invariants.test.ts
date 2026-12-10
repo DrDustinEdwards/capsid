@@ -19,6 +19,8 @@ interface FakeOptions {
   // A concurrent writer. Runs once, after the handler's pre-read of the document row and
   // before its commit-time read and its batch: the window the write predicate closes.
   raceAfterPreRead?: (live: LiveState) => void;
+  // Run the race after every pre-read: a writer that wins each time.
+  raceEveryPreRead?: boolean;
 }
 
 interface LiveState {
@@ -77,6 +79,7 @@ function connectOptions(opts: FakeOptions) {
       },
     ],
     namespaces: namespaceExists ? [{ namespace: "capsid", repos: "[]" }] : [],
+    raceEveryPreRead: opts.raceEveryPreRead,
     raceAfterPreRead: opts.raceAfterPreRead
       ? (sql: DatabaseSync, target: { namespace: string; path: string }) => {
           const key = [target.namespace, target.path];
@@ -383,7 +386,7 @@ test("a body that changes after the pre-read is refused at commit, with the race
   assert.deepEqual(recorded, [], "a refused predicate still committed statements");
 });
 
-test("an append racing another write is refused, not allowed to drop the other's text", async () => {
+test("an append racing another write is run again on the body that landed, so both texts stay", async () => {
   const { result, text, recorded } = await run(
     "capsid_write_doc",
     { action: "write", ...DOC, mode: "append", body: "mine" },
@@ -393,7 +396,29 @@ test("an append racing another write is refused, not allowed to drop the other's
       },
     },
   );
+  assert.ok(!result.isError, text);
+  const out = JSON.parse(text) as { bytes_before: number; concurrency_warning?: string };
+  // The retry appended to the racer's body, not to the one first read.
+  assert.equal(out.bytes_before, new TextEncoder().encode(RACED).length);
+  assert.equal(out.concurrency_warning, undefined);
+  assert.match(sqlFor(recorded), SNAPSHOT_COPY);
+});
+
+test("an append that loses the race twice is refused, with nothing written", async () => {
+  let races = 0;
+  const { result, text, recorded } = await run(
+    "capsid_write_doc",
+    { action: "write", ...DOC, mode: "append", body: "mine" },
+    {
+      raceEveryPreRead: true,
+      raceAfterPreRead: (live) => {
+        live.body = `${RACED} ${races++}`;
+      },
+    },
+  );
   assert.equal(result.isError, true);
+  // Two attempts, each a pre-read and a read of the racer's sha: a third would read more.
+  assert.equal(races, 4, "the append did not retry exactly once");
   assert.match(text, /append conflict/);
   assert.deepEqual(recorded, []);
 });
