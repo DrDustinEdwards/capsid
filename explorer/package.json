@@ -11,8 +11,8 @@
     "indexnow": "node indexnow.mjs"
   },
   "dependencies": {
-    "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v0.71.1",
-    "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v0.196.1",
+    "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v0.71.2",
+    "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v0.196.2",
     "capsomer": "github:DrDustinEdwards/capsomer#v0.171.1",
     "enarratio": "0.17.3",
     "react": "19.3.1",
