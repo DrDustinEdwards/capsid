@@ -36,7 +36,7 @@ export const TOOLS: Record<string, ToolSpec> = {
   capsid_start_session: {
     title: "Start a session",
     description:
-      "Start a session in a namespace: capsid/conventions.md, its core.md, the portfolio documents to read first, open tasks as stubs, open handoffs (under handoff/, not closed, from the last 14 days) newest first with their checklists, core.md's edges, and the other threads working here. Size-bounded; trimmed says what was cut.",
+      "Start a session in a namespace: capsid/conventions.md, its core.md, the portfolio documents to read first, open tasks as stubs, open handoffs (under handoff/, not closed, from the last 14 days) newest first with their checklists, core.md's edges, the other threads working here, and the open pull requests in the namespace's repos with the ones that change the same files. Size-bounded; trimmed says what was cut.",
     single: startSession,
   },
   capsid_find_docs: {

@@ -26,6 +26,7 @@ import { hybridSearch } from "../doc-index";
 import { DOC_STATUS_LIST, DOC_TYPE_LIST } from "../doc-meta";
 import { checklistOf, isFinished } from "../handoffs";
 import { readThreads } from "../board";
+import { pullRequestsHere } from "../board-slice";
 import { externalFence } from "../provenance";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
@@ -105,7 +106,7 @@ export function readDoc(ctx: ToolCtx) {
 }
 
 export function startSession(ctx: ToolCtx) {
-  const { db, actor } = ctx;
+  const { db, actor, env } = ctx;
 
   // One-call session start so a session cannot skip part of the read ritual; size-bounded, and says when trimmed.
   return action(
@@ -272,6 +273,7 @@ export function startSession(ctx: ToolCtx) {
         open_handoffs: handoffsOut,
         core_links: { outgoing: coreOut, incoming: coreIn },
         working_here: workingHere,
+        pull_requests_here: await pullRequestsHere(env, namespace),
         // Portfolio rules, by path, for every namespace; a session reads these first. Rulings are dated records, not rules, so not read first.
         portfolio_documents: {
           namespace: PORTFOLIO_DOCS.namespace,

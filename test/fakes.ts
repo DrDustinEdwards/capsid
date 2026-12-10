@@ -167,9 +167,9 @@ export interface FakeD1Options {
   auditLog?: Row[];
   agents?: Row[];
   sites?: Row[];
-  // A concurrent writer, run once after the handler's first read of a documents row
-  // (not the commit-time `SELECT updated_at`) and before its batch.
+  // A concurrent writer, run after a read of a documents row (not `SELECT updated_at`), before its batch.
   raceAfterPreRead?: (sql: DatabaseSync, target: { namespace: string; path: string }) => void;
+  raceEveryPreRead?: boolean;
   failBatchMatching?: RegExp;
 }
 
@@ -231,7 +231,7 @@ export function fakeD1(opts: FakeD1Options = {}): FakeD1 {
         log(q, params);
         if (
           opts.raceAfterPreRead &&
-          !raced &&
+          (opts.raceEveryPreRead || !raced) &&
           /^\s*SELECT (?!updated_at)[\s\S]+FROM documents\b/i.test(q)
         ) {
           raced = true;

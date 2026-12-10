@@ -104,7 +104,7 @@ export function guardedCommit(opts: {
     async run(
       elicited: boolean,
       statements: D1PreparedStatement[],
-    ): Promise<{ refusal: string } | { results: D1Result[] }> {
+    ): Promise<{ refusal: string; raced?: true } | { results: D1Result[] }> {
       let guard: WriteGuard = "none";
       const armed: D1PreparedStatement[] = [];
       if (!prior) {
@@ -123,10 +123,15 @@ export function guardedCommit(opts: {
             refusal: refusals.batchFailed(errorMessage(err)),
           };
         }
-        if (guard === "missing") return { refusal: refusals.createCollision };
+        // `raced` marks a refusal that another write caused, so a caller whose change does not
+        // depend on the body (an append) may run again.
+        if (guard === "missing") return { refusal: refusals.createCollision, raced: true };
         const current = await readDocument(db, namespace, path);
-        if (!current) return { refusal: refusals.deletedInFlight };
-        return { refusal: refusals.bodyChanged(await sha256Hex(current.body ?? ""), elicited) };
+        if (!current) return { refusal: refusals.deletedInFlight, raced: true };
+        return {
+          refusal: refusals.bodyChanged(await sha256Hex(current.body ?? ""), elicited),
+          raced: true,
+        };
       }
     },
   };
