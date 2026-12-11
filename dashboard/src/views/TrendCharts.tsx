@@ -188,10 +188,6 @@ export function ErrorRate({ site }: { site: SiteSnapshot }) {
     yLabel: "Error rate (%)",
     formatValue: (v: number) => `${v}%`,
     references: [{ y: 1, label: "Alert at 1%" }],
-    markers: inWindow.map((d) => ({
-      x: new Date(parse(d.created_on)).toISOString(),
-      label: `Deploy ${shortId(d.version_id ?? d.id)}`,
-    })),
     height: 220,
     title,
     subtitle: `${shortCount(tot.req)} requests and ${shortCount(tot.err)} errors (${pct(tot.rate)})`,
@@ -201,7 +197,23 @@ export function ErrorRate({ site }: { site: SiteSnapshot }) {
       : "No deploy in the window.",
     source: { name: "Cloudflare Workers analytics, hourly" },
   } as const;
-  return <ChartFrame draw={(width, fit) => lineChart({ ...opts, width, ...fit })} />;
+  const marks = inWindow.map((d) => ({ at: parse(d.created_on), label: `Deploy ${shortId(d.version_id ?? d.id)}` }));
+  return <ChartFrame draw={(width, fit) => lineChart({ ...opts, markers: markerLabels(marks, t0, t1, width), width, ...fit })} />;
+}
+
+// A rule for every deploy, but a name only where the last one has room: labels closer than a label's width overprint, and
+// the caption lists every deploy anyway.
+const MARKER_LABEL_PX = 130;
+function markerLabels(marks: { at: number; label: string }[], t0: number, t1: number, width: number) {
+  let last = -Infinity;
+  return [...marks]
+    .sort((a, b) => a.at - b.at)
+    .map((m) => {
+      const px = ((m.at - t0) / (t1 - t0)) * width;
+      const room = px - last >= MARKER_LABEL_PX;
+      if (room) last = px;
+      return { x: new Date(m.at).toISOString(), label: room ? m.label : "" };
+    });
 }
 
 // Enarratio gives way to a plain list where narrow, so a phone reads events instead of scrolling a drawing.
