@@ -21,7 +21,8 @@ export type TaskId =
   | "supersede"
   | "site-pulse"
   | "signed-in-crawl"
-  | "tool-call-log-export";
+  | "tool-call-log-export"
+  | "lint-weekly";
 
 // Twice its period, Foxhound's rule: one missed run is normal, and flagging it would teach the
 // reader to ignore the flag.
@@ -49,6 +50,7 @@ export const TASKS: ReadonlyArray<{
   { id: "site-pulse", label: "Site pulse", period_ms: null },
   { id: "signed-in-crawl", label: "Signed-in header crawl", period_ms: 2 * HOUR_MS },
   { id: "tool-call-log-export", label: "Tool-call log export", period_ms: DAY_MS },
+  { id: "lint-weekly", label: "Weekly truth report", period_ms: null },
 ];
 
 const STALE_PERIODS = 2;
