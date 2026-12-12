@@ -7,7 +7,7 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 // 230 ms APAC). Capsid's counters had been created by callers all over, and every MCP request waited on one for
 // ~100 ms. The hint puts a new one next to the Worker (placement aws:us-east-1, D1 primary in EWR); the name
 // prefix gives each key a fresh object, since a hint does not move one that exists.
-const LIMITER_PREFIX = "enam:";
+export const LIMITER_PREFIX = "enam:";
 
 export function rateLimiter(env: {
   RATE_LIMITER?: DurableObjectNamespace;
