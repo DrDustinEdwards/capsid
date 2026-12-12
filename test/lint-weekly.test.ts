@@ -95,7 +95,15 @@ test("a link to another namespace's path never reaches the stored report", async
       "INSERT INTO document_links (from_ns, from_path, type, to_ns, to_path) VALUES ('alpha', 'core.md', 'references', 'beta', 'deleted-plan.md')",
     )
     .run();
+  raw
+    .prepare(
+      "INSERT INTO document_links (from_ns, from_path, type, to_ns, to_path) VALUES ('alpha', 'core.md', 'references', 'alpha', 'alpha-missing.md')",
+    )
+    .run();
   await lintWeeklyTick(env, MONDAY);
-  const body = reports(raw)[0]?.body ?? "";
+  assert.equal(reports(raw).length, 1);
+  const body = reports(raw)[0]!.body;
+  // A link inside the namespace is still counted, so the filter is not dropping every edge.
+  assert.match(body, /alpha-missing/);
   assert.doesNotMatch(body, /secret-plan|deleted-plan/);
 });
