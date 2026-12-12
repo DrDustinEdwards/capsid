@@ -46,7 +46,12 @@ export async function lintWeeklyTick(env: Env, now: Date): Promise<LintWeeklyRes
         .bind(namespace, `${REPORTS_PREFIX}lint-%`, path)
         .first<{ body: string }>();
       const before = integrityOf(prior?.body);
-      const report = await computeTruthReport(env, namespace, now);
+      // The stored report is read by whoever may read this namespace, so it counts only edges with both
+      // ends here: a link to another namespace's path would show that path to readers who cannot read it.
+      const report = await computeTruthReport(env, namespace, now, {
+        edges: (rows) =>
+          rows.filter((e) => String(e.from_ns) === namespace && String(e.to_ns) === namespace),
+      });
       const integrity = report.integrity;
       if (before !== null && integrity === before) continue;
       if (before !== null && integrity !== null && integrity <= before - DROP_POINTS)
