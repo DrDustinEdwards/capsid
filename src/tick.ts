@@ -12,6 +12,7 @@ import { pushTick } from "./push";
 import { sitePulseTick } from "./site-pulse";
 import { type Fetch, signedInCrawlTick } from "./signed-in-crawl";
 import { digestTick } from "./digest";
+import { lintWeeklyTick } from "./lint-weekly";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { CRON_SKIPPED } from "@dustinedwards/site-runtime/cron";
 import { withLease } from "@dustinedwards/site-runtime/cron-lock";
@@ -79,6 +80,12 @@ async function runTick(env: Env, now: Date, self?: Fetch): Promise<void> {
     "push",
     () => pushTick(env, now),
     (r) => r.sent.length === 0,
+  );
+  await step(
+    env,
+    "lint-weekly",
+    () => lintWeeklyTick(env, now),
+    (r) => r.failed,
   );
   await step(
     env,

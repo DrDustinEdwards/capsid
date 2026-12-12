@@ -1,8 +1,6 @@
 import { action } from "./tool";
 import { readDocument } from "../doc-reads";
 import { z } from "zod";
-import { resolveRepo } from "../github/client";
-import { repoBlobPaths } from "../github/contents";
 import {
   auditStatement,
   documentUpsert,
@@ -11,14 +9,8 @@ import {
   snapshotLive,
 } from "../store-guards";
 import { authoritativeFor, scanCountClaims } from "../counts";
-import {
-  buildTruthReport,
-  isUnscanned,
-  renderTruthReport,
-  reportPath,
-  type ReportDoc,
-  type ReportEdge,
-} from "../truth-report";
+import { computeTruthReport } from "../lint-report";
+import { renderTruthReport, reportPath, type ReportEdge } from "../truth-report";
 import { docPath, GATHER_BUDGET, LINT_CONSUMED_MAX, nsName } from "../limits";
 import { canonGuarded, canonRefusal } from "../canon";
 import { policyPathsRefusal } from "./docs-write";
@@ -193,69 +185,10 @@ export function lintNamespace(ctx: ToolCtx) {
       // namespace per day, a second run overwrites.
       if (mode === "report") {
         const now = new Date();
-        const docs = await db
-          .prepare(
-            `SELECT path, type, status, title, body, updated_at FROM documents
-             WHERE namespace = ?1 ORDER BY path`,
-          )
-          .bind(namespace)
-          .all<ReportDoc>();
-        const edges = await db
-          .prepare(
-            `SELECT from_ns, from_path, type, to_ns, to_path FROM document_links
-             WHERE from_ns = ?1 OR to_ns = ?1`,
-          )
-          .bind(namespace)
-          .all<ReportEdge>();
-        const dangling = await db
-          .prepare(
-            `SELECT l.from_ns, l.from_path, l.type, l.to_ns, l.to_path,
-                    CASE WHEN f.id IS NULL THEN 1 ELSE 0 END AS source_missing,
-                    CASE WHEN t.id IS NULL THEN 1 ELSE 0 END AS target_missing
-             FROM document_links l
-             LEFT JOIN documents f ON f.namespace = l.from_ns AND f.path = l.from_path
-             LEFT JOIN documents t ON t.namespace = l.to_ns AND t.path = l.to_path
-             WHERE (f.id IS NULL OR t.id IS NULL)
-               AND (l.from_ns = ?1 OR l.to_ns = ?1)`,
-          )
-          .bind(namespace)
-          .all<ReportEdge>();
-        // `isUnscanned` is the one statement of which prefixes are standing, so the scanner and
-        // report cannot disagree.
-        const claims = scanCountClaims(
-          docs.results
-            .filter((d) => !isUnscanned(d.path))
-            .map((d) => ({ path: d.path, type: d.type, body: d.body })),
-          namespace,
-        );
-        // Undefined, not an empty set, when the tree is unreadable or out of scope: an empty set
-        // would report every canon path as drift.
-        let repoPaths: Set<string> | undefined;
-        try {
-          const { full } = await resolveRepo(env, namespace);
-          if (ctx.scope({ tool: LINT_TOOL, action: lintAction, namespace, repo: full }) === null) {
-            repoPaths = (await repoBlobPaths(env, namespace, full)) ?? undefined;
-          }
-        } catch {
-          repoPaths = undefined;
-        }
-
-        const report = buildTruthReport({
-          namespace,
-          now,
-          docs: docs.results,
-          // Both lists drop an edge whose other end is out of this caller's scope, so
-          // broken_links counts subjects and findings over the same edges.
-          edges: withinScope(edges.results),
-          danglingEdges: withinScope(dangling.results),
-          countClaims: claims.map((c) => ({
-            path: c.path,
-            noun: c.noun,
-            states: c.states,
-            authoritative: c.authoritative,
-            quote: c.quote,
-          })),
-          repoPaths,
+        const report = await computeTruthReport(env, namespace, now, {
+          edges: withinScope,
+          repo: (full) =>
+            ctx.scope({ tool: LINT_TOOL, action: lintAction, namespace, repo: full }) === null,
         });
         const path = reportPath(now);
         const body = renderTruthReport(report);
