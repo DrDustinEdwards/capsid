@@ -1,6 +1,6 @@
 {
   "name": "capsid-watch-floor",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Capsid Portal: the operations dashboard the capsid Worker renders on portal.dustinedwards.info",
   "license": "MIT",
