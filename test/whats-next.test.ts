@@ -347,3 +347,23 @@ test("the coordinator board: threads, open handoffs with checklists, what waits 
     assert.deepEqual(r.overlaps, [{ repo: "o/r", pr: 1, other: 2, files: ["src/b.ts"] }]);
   });
 });
+
+test("an active-work line goes stale when the path or pull request it needs is gone", async () => {
+  const { staleReason } = await import("../src/board.ts");
+  const e = env(db());
+  await withFetch(
+    {
+      "GET /repos/o/r/contents/apps/gone": { status: 404, body: { message: "Not Found" } },
+      "GET /repos/o/r/contents/apps/here": { body: { type: "dir" } },
+      "GET /repos/o/r/pulls/7": { body: { state: "closed", merged: true } },
+      "GET /repos/o/r/pulls/8": { body: { state: "open", merged: false } },
+    },
+    async () => {
+      assert.match((await staleReason(e, "x [needs o/r:apps/gone]")) ?? "", /no longer exists/);
+      assert.equal(await staleReason(e, "x [needs o/r:apps/here]"), null);
+      assert.match((await staleReason(e, "x [open o/r#7]")) ?? "", /o\/r#7 is merged/);
+      assert.equal(await staleReason(e, "x [open o/r#8]"), null);
+      assert.equal(await staleReason(e, "no condition"), null);
+    },
+  );
+});

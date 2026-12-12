@@ -6,6 +6,7 @@
 import type { Env } from "./env";
 import { openHandoffs, type BoardHandoff } from "./handoffs";
 import { overlapsOf, type PrOverlap } from "./pr-overlaps";
+import { ghFetch } from "./github/client";
 import { readPrFiles } from "./github/pr-files";
 import { externalFence } from "./provenance";
 import { mapLimit } from "./map-limit";
@@ -21,8 +22,13 @@ const FILE_READS_AT_ONCE = 6;
 // Open work is read live (threads, handoffs, pull requests, findings). This document holds only
 // what those cannot know, such as dated check-ins and decisions Dustin owes: one "- YYYY-MM-DD:
 // text" line each, the date being the day to act or ask again. A line on or past its date, or with
-// no valid date, is due.
+// no valid date, is due. A line may also name what keeps it true: "[needs owner/repo:path]" holds
+// while that path exists on the repo's default branch, "[open owner/repo#N]" while that pull
+// request is open. When that stops being so, the line is stale: it is due and says why, so work
+// that merged closes its own line (the 2026-12-12 apps/discord line outlived the PR that deleted
+// the app by a week).
 const ACTIVE_WORK = { namespace: "capsid", path: "active-work.md" } as const;
+const KEEPS = /\[(needs|open) ([\w.-]+\/[\w.-]+)(?::([^\]\s]+)|#(\d+))\]/;
 const LINE = /^[ \t]*[-*][ \t]+(?:(\d{4}-\d{2}-\d{2})[ \t]*:?[ \t]*)?(.+?)[ \t]*$/gm;
 
 export interface BoardPr {
@@ -33,7 +39,7 @@ export interface BoardPr {
 export interface Board {
   active_work: {
     path: string;
-    items: Array<{ text: string; date: string | null; due: boolean }>;
+    items: Array<{ text: string; date: string | null; due: boolean; stale: string | null }>;
   } | null;
   threads: Array<{ thread: string; namespace: string | null; last_seen: string; reads: number }>;
   handoffs: {
@@ -100,26 +106,49 @@ async function threads(db: D1Database): Promise<Board["threads"]> {
   }));
 }
 
-async function activeWork(db: D1Database, now: Date): Promise<Board["active_work"]> {
-  const row = await db
-    .prepare("SELECT path, body FROM documents WHERE namespace = ?1 AND path = ?2")
+// Why a line no longer holds, or null when its condition holds, is absent or could not be read.
+export async function staleReason(env: Env, text: string): Promise<string | null> {
+  const m = KEEPS.exec(text);
+  if (!m) return null;
+  const [, kind, full, path, number] = m as unknown as [string, string, string, string?, string?];
+  const [owner, repo] = full.split("/") as [string, string];
+  const url =
+    kind === "needs"
+      ? `/repos/${full}/contents/${path!.split("/").map(encodeURIComponent).join("/")}`
+      : `/repos/${full}/pulls/${number}`;
+  try {
+    const resp = await ghFetch(env, owner, repo, url);
+    if (kind === "needs") return resp.status === 404 ? `${full}:${path} no longer exists` : null;
+    if (!resp.ok) return null;
+    const pr = (await resp.json()) as { state?: string; merged?: boolean };
+    return pr.state === "open" ? null : `${full}#${number} is ${pr.merged ? "merged" : "closed"}`;
+  } catch {
+    return null;
+  }
+}
+
+async function activeWork(env: Env, now: Date): Promise<Board["active_work"]> {
+  const row = await env.DB.prepare(
+    "SELECT path, body FROM documents WHERE namespace = ?1 AND path = ?2",
+  )
     .bind(ACTIVE_WORK.namespace, ACTIVE_WORK.path)
     .first<{ path: string; body: string | null }>();
   if (!row) return null;
   const id = `${ACTIVE_WORK.namespace}/${row.path}`;
   const today = now.toISOString().slice(0, 10);
-  return {
-    path: id,
-    items: [...(row.body ?? "").matchAll(LINE)].map(([, date, text]) => {
-      const ms = date === undefined ? NaN : Date.parse(date);
-      const valid = !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(date!);
-      return {
-        text: externalFence("capsid-doc", id, text!, 500),
-        date: date ?? null,
-        due: !valid || date <= today,
-      };
-    }),
-  };
+  const lines = [...(row.body ?? "").matchAll(LINE)];
+  const items = await mapLimit(lines, FILE_READS_AT_ONCE, async ([, date, text]) => {
+    const ms = date === undefined ? NaN : Date.parse(date);
+    const valid = !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(date!);
+    const stale = await staleReason(env, text!);
+    return {
+      text: externalFence("capsid-doc", id, text!, 500),
+      date: date ?? null,
+      due: !valid || date! <= today || stale !== null,
+      stale,
+    };
+  });
+  return { path: id, items };
 }
 
 // The phone alerts sent in the last day (src/push.ts), so the board shows what reached Dustin.
@@ -191,7 +220,7 @@ export async function board(
   now: Date,
 ): Promise<Board> {
   const [work, seen, handoffs, open, shared, alerts] = await Promise.all([
-    part("the active work document", notChecked, null, () => activeWork(env.DB, now)),
+    part("the active work document", notChecked, null, () => activeWork(env, now)),
     part("the thread list", notChecked, [], () => threads(env.DB)),
     part("the open handoffs", notChecked, [], () => openHandoffs(env.DB, HANDOFFS_MAX + 1)),
     part("the watcher's open findings", notChecked, [], () => findings(env.DB)),
