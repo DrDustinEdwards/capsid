@@ -77,3 +77,25 @@ test("a fall of two points or more is refused and the new report is stored", asy
   assert.match(second.note, /integrity fell: alpha/);
   assert.equal(reports(raw).length, 2);
 });
+
+test("a link to another namespace's path never reaches the stored report", async () => {
+  const { raw, env } = fresh();
+  raw
+    .prepare(
+      "INSERT INTO documents (namespace, path, title, type, body, updated_at) VALUES ('beta', 'secret-plan.md', 'beta secret', 'concept', 'beta', '2026-12-01 10:00:00')",
+    )
+    .run();
+  raw
+    .prepare(
+      "INSERT INTO document_links (from_ns, from_path, type, to_ns, to_path) VALUES ('alpha', 'core.md', 'references', 'beta', 'secret-plan.md')",
+    )
+    .run();
+  raw
+    .prepare(
+      "INSERT INTO document_links (from_ns, from_path, type, to_ns, to_path) VALUES ('alpha', 'core.md', 'references', 'beta', 'deleted-plan.md')",
+    )
+    .run();
+  await lintWeeklyTick(env, MONDAY);
+  const body = reports(raw)[0]?.body ?? "";
+  assert.doesNotMatch(body, /secret-plan|deleted-plan/);
+});
