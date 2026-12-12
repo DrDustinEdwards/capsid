@@ -380,7 +380,7 @@ export function fakeRateLimiter(
     };
   };
   return {
-    idFromName: (name: string) => name,
+    idFromName: (name: string) => name.replace(/^enam:/, ""),
     get: (key: string) => ({
       peek: async (rules: Parameters<typeof answer>[1]) => answer(key, rules, false),
       hit: async (rules: Parameters<typeof answer>[1]) => answer(key, rules, true),
