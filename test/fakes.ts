@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-import { LIMITER_PREFIX } from "../src/http.ts";
 import type { OpsFeedData } from "../src/ops-feed.ts";
 import {
   REOPEN_QUIET_MS,
@@ -381,15 +380,11 @@ export function fakeRateLimiter(
     };
   };
   return {
-    idFromName: (name: string) => name,
-    // The counter's name carries src/http.ts's location prefix; the tests count by the key they passed.
-    get: (name: string, _options?: unknown) => {
-      const key = name.startsWith(LIMITER_PREFIX) ? name.slice(LIMITER_PREFIX.length) : name;
-      return {
-        peek: async (rules: Parameters<typeof answer>[1]) => answer(key, rules, false),
-        hit: async (rules: Parameters<typeof answer>[1]) => answer(key, rules, true),
-      };
-    },
+    idFromName: (name: string) => name.replace(/^enam:/, ""),
+    get: (key: string) => ({
+      peek: async (rules: Parameters<typeof answer>[1]) => answer(key, rules, false),
+      hit: async (rules: Parameters<typeof answer>[1]) => answer(key, rules, true),
+    }),
   };
 }
 
