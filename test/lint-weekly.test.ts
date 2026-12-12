@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import type { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { LINT_WEEKLY_LAST_KEY, lintWeeklyTick } from "../src/lint-weekly.ts";
+import { integrityOf } from "../src/truth-report.ts";
+import { fakeEnv, fakeKv } from "./fakes.ts";
+import { d1, migratedDb } from "./sqlite-d1.ts";
+
+// The weekly truth report runs the real migrations in Node's SQLite. The namespace maps no repo, so
+// the report reads no GitHub tree.
+
+const MONDAY = new Date("2026-12-07T08:00:00Z");
+const NEXT_MONDAY = new Date("2026-12-14T08:00:00Z");
+
+function fresh() {
+  const raw: DatabaseSync = migratedDb();
+  raw.prepare("INSERT INTO namespaces (namespace, repos) VALUES ('alpha', NULL)").run();
+  raw
+    .prepare(
+      "INSERT INTO documents (namespace, path, title, type, body, updated_at) VALUES ('alpha', 'core.md', 'alpha core', 'core', 'alpha core', '2026-12-01 10:00:00')",
+    )
+    .run();
+  const kv = fakeKv();
+  return { raw, kv, env: fakeEnv({ DB: d1(raw), APP_KV: kv.kv }) };
+}
+
+const reports = (raw: DatabaseSync) =>
+  raw
+    .prepare(
+      "SELECT path, body FROM documents WHERE namespace = 'alpha' AND path LIKE 'reports/%' ORDER BY path",
+    )
+    .all() as Array<{ path: string; body: string }>;
+
+test("it waits for a Monday after 07:00 UTC", async () => {
+  const { env } = fresh();
+  assert.deepEqual(await lintWeeklyTick(env, new Date("2026-12-09T08:00:00Z")), {
+    ran: false,
+    note: "not a Monday",
+  });
+  const early = await lintWeeklyTick(env, new Date("2026-12-07T06:00:00Z"));
+  assert.equal(early.ran, false);
+});
+
+test("the first run stores a report and marks the day, a second run the same day does nothing", async () => {
+  const { raw, kv, env } = fresh();
+  const first = await lintWeeklyTick(env, MONDAY);
+  assert.equal(first.ran, true);
+  assert.equal(reports(raw).length, 1);
+  assert.equal(reports(raw)[0]?.path, "reports/lint-2026-12-07.md");
+  assert.equal(kv.store.get(LINT_WEEKLY_LAST_KEY), "2026-12-07");
+  const again = await lintWeeklyTick(env, MONDAY);
+  assert.deepEqual(again, { ran: false, note: "already ran 2026-12-07" });
+});
+
+test("a week with the same integrity stores nothing and does not refuse", async () => {
+  const { raw, env } = fresh();
+  await lintWeeklyTick(env, MONDAY);
+  const second = await lintWeeklyTick(env, NEXT_MONDAY);
+  assert.equal(second.ran, true);
+  assert.equal(second.ran && second.failed, false);
+  assert.equal(reports(raw).length, 1);
+});
+
+test("a fall of two points or more is refused and the new report is stored", async () => {
+  const { raw, env } = fresh();
+  await lintWeeklyTick(env, MONDAY);
+  const stored = reports(raw)[0]!;
+  const now = integrityOf(stored.body);
+  assert.notEqual(now, null);
+  // The previous report said a higher number, so this week's number is a fall.
+  raw
+    .prepare("UPDATE documents SET body = ?1 WHERE namespace = 'alpha' AND path = ?2")
+    .run(stored.body.replace(/^integrity:.*$/m, `integrity: ${(now ?? 0) + 5}%`), stored.path);
+  const second = await lintWeeklyTick(env, NEXT_MONDAY);
+  assert.equal(second.ran, true);
+  assert.equal(second.ran && second.failed, true);
+  assert.match(second.note, /integrity fell: alpha/);
+  assert.equal(reports(raw).length, 2);
+});
