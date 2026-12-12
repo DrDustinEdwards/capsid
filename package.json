@@ -53,7 +53,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.10.3",
     "@cloudflare/workers-types": "5.20261203.1",
-    "@dustinedwards/devkit": "github:DrDustinEdwards/devkit#v0.76.3",
+    "@dustinedwards/devkit": "github:DrDustinEdwards/devkit#v0.76.4",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/conformance": "0.2.0-alpha.12",
     "@types/node": "26.6.11",

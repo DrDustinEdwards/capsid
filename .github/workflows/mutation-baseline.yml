@@ -396,7 +396,7 @@ jobs:
     concurrency:
       group: code-map
       cancel-in-progress: false
-    uses: DrDustinEdwards/devkit/.github/workflows/code-map.yml@22aa462eaf6a28474454666d2059a7ce624482a2 # v0.76.3
+    uses: DrDustinEdwards/devkit/.github/workflows/code-map.yml@966a06a02a925be932aa1399615e9871a2302326 # v0.76.4
     with:
       coverage-command: mkdir -p coverage && node --import ./test/resolve-ts.mjs --test --experimental-test-coverage --test-coverage-include='src/**' --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test-reporter=dot --test-reporter-destination=stdout "test/*.test.ts"
       coverage-file: coverage/lcov.info
