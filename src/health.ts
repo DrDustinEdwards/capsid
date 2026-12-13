@@ -189,7 +189,7 @@ export async function handleHealth(env: Env): Promise<Response> {
   if (env.PORTAL_PAGES) {
     const pages = env.PORTAL_PAGES;
     checks.push({
-      name: "portal_pages",
+      name: "portal_worker",
       level: "warn",
       run: async () => (await pages.ping()) === "ok",
     });
