@@ -75,7 +75,7 @@ test("a stale, unparseable or unreadable backup and a failing binding warn, neve
 
   // The Portal's pages Worker (dashboard/src/entry.ts): a ping that answers passes, one that throws warns.
   const up = await read(healthEnv({ DB: store(), PORTAL_PAGES: { ping: async () => "ok" } }));
-  assert.equal(up.byName.portal_pages, "ok");
+  assert.equal(up.byName.portal_pages, "pass");
   const down = await read(
     healthEnv({
       DB: store(),
