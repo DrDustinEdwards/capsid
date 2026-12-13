@@ -19,6 +19,10 @@
     // The dev mock dashboard/vite.config.ts imports, read here too so the devkit-no-bloat check counts it as source, not as
     // part of a Knip config (it would otherwise treat every line deleted from it as a narrower measure).
     "dashboard/dev/mock-api.ts",
+    // The one module wrangler.jsonc.example's alias gives the Worker as "capsid-portal-pages" (src/portal-pages.d.ts): it calls the
+    // PORTAL_PAGES service binding. Knip cannot follow an alias in a config that is not committed, and the tests resolve the same
+    // name to test/fixtures/portal-pages.ts, so nothing imports it by path.
+    "src/portal-pages-remote.ts",
   ],
   "project": ["src/**/*.ts", "scripts/**/*.{mjs,ts}", "test/**/*.ts", "test-integration/**/*.ts"],
   // jscpd runs through devkit-no-bloat and @modelcontextprotocol/conformance through devkit-conformance, each by its bin, which Knip does not trace.
