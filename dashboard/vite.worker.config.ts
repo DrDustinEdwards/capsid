@@ -18,6 +18,7 @@ export default defineConfig({
     target: "es2022",
     minify: true,
     rollupOptions: {
+      external: ["cloudflare:workers"],
       output: { entryFileNames: "portal.js", format: "es", inlineDynamicImports: true },
     },
   },

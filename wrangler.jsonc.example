@@ -72,16 +72,21 @@
   //                  doc index, site pulse, the signed-in crawl, push and the digest.
   "triggers": { "crons": ["0 9 * * *", "*/5 * * * *"] },
   // CAPSID PORTAL (dashboard/, built by `npm run build:dashboard` before every deploy): server-rendered pages and their files.
-  // The pages are dashboard/build/worker/portal.js, bundled into this Worker under the name
-  // src/portal-pages.d.ts declares (the alias below); the files are dashboard/build/client.
+  // The pages run in their own Worker, capsid-portal-pages (dashboard/wrangler.jsonc), reached through the
+  // PORTAL_PAGES service binding below, so this Worker does not load the 0.8 MB React Router build at start-up
+  // (the MCP door's first request after idle was 650-900 ms; the conformance suite's window is 500 ms). The alias
+  // names src/portal-pages-remote.ts, the one module that calls the binding, as src/portal-pages.d.ts declares.
+  // ci.yml's pre-deploy deploys that Worker first, because the binding needs it to exist. The files are
+  // dashboard/build/client, served by this Worker's assets.
   // run_worker_first is REQUIRED, not a preference: with it off, the platform's
   // navigation handling could answer a browser's /authorize or /portal/callback with
   // a file and break both logins. Every request reaches the Worker, which serves the hashed
   // files on the Portal host and everything else only after the Portal gate.
   // not_found_handling is "none" because every page is the Worker's own render.
   // scripts/dry-run-config.mjs removes the assets block (between the two markers) for
-  // `npm run types`; the alias stays, so the dry run measures the pages with the Worker.
-  "alias": { "capsid-portal-pages": "./dashboard/build/worker/portal.js" },
+  // `npm run types`; the alias stays, so the dry run measures this Worker's own size.
+  "alias": { "capsid-portal-pages": "./src/portal-pages-remote.ts" },
+  "services": [{ "binding": "PORTAL_PAGES", "service": "capsid-portal-pages", "entrypoint": "PortalPages" }],
   // ASSETS-BEGIN
   "assets": { "directory": "./dashboard/build/client", "binding": "ASSETS", "run_worker_first": true, "not_found_handling": "none" },
   // ASSETS-END
