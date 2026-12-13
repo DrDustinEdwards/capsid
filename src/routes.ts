@@ -142,7 +142,6 @@ async function handleOperatorMcp(
 ): Promise<Response> {
   // The bearer is resolved to a caller once, here, and every tool in this request is
   // checked against it. A minted agent carries the scopes its row says.
-  const t0 = Date.now();
   const resolved = await resolveAgent(request, env);
   if (!resolved) {
     return new Response("unauthorized: a valid agent key is required", {
@@ -150,25 +149,12 @@ async function handleOperatorMcp(
       headers: { "WWW-Authenticate": 'Bearer realm="capsid-operator"' },
     });
   }
-  const t1 = Date.now();
   const limited = await mcpRateLimited(env, resolved.agent.actor, SERVER_INFO);
   if (limited) return limited;
-  const t2 = Date.now();
   // last_seen is not part of authorizing, so a slow or failing write rides on
   // waitUntil rather than slowing the tool call.
   ctx.waitUntil(resolved.touch());
-  const response = await serveMcp(request, env, ctx, "/ops/mcp", () =>
-    buildServer(env, resolved.agent),
-  );
-  // Where an agent-key request's time goes, by phase, for the cost of reaching the Worker from far callers.
-  logEvent("OPS_MCP_PHASES", {
-    message: `OPS_MCP_PHASES agent ${t1 - t0} ms, limiter ${t2 - t1} ms, serve ${Date.now() - t2} ms`,
-    agent_ms: t1 - t0,
-    limiter_ms: t2 - t1,
-    serve_ms: Date.now() - t2,
-    colo: (request as Request & { cf?: { colo?: string } }).cf?.colo,
-  });
-  return response;
+  return serveMcp(request, env, ctx, "/ops/mcp", () => buildServer(env, resolved.agent));
 }
 
 // What needs Dustin, per app (src/inbox.ts), for the admin shell's app strip.
