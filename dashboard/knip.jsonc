@@ -4,6 +4,7 @@
   // imports (vite.worker.config.ts bundles it). The React Router plugin lists @react-router/node and
   // isbot for the default server entry, which src/entry.server.tsx replaces.
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/worker.ts"],
+  // src/entry.ts is the main of dashboard/wrangler.jsonc (the Portal's own Worker, which wraps src/worker.ts); no import names it.
+  "entry": ["src/worker.ts", "src/entry.ts"],
   "ignoreDependencies": ["@react-router/node", "isbot"],
 }
