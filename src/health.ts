@@ -185,6 +185,15 @@ export async function handleHealth(env: Env): Promise<Response> {
     durableObjectCheck("rate_limiter", env.RATE_LIMITER),
     durableObjectCheck("tool_call_log", env.TOOL_CALL_LOG),
   );
+  // The Portal's pages Worker answers a ping, warn: without it the Portal's pages fail and the MCP door is untouched.
+  if (env.PORTAL_PAGES) {
+    const pages = env.PORTAL_PAGES;
+    checks.push({
+      name: "portal_worker",
+      level: "warn",
+      run: async () => (await pages.ping()) === "ok",
+    });
+  }
   // The send_email binding, warn: without it the digest and the push's email fallback are not sent.
   checks.push(emailCheck("email", env.EMAIL));
   // What is in the log, warn: a call started and never finished, a spike in calls, or rows not

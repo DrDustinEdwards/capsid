@@ -11,6 +11,11 @@ import { renderDemoPage, renderPortalPage } from "../build/worker/portal.js";
 type Read = (path: string) => Promise<Response>;
 
 export class PortalPages extends WorkerEntrypoint {
+  // What Capsid's /health calls: the Worker is there and answers.
+  ping(): string {
+    return "ok";
+  }
+
   render(request: Request, read: Read, nonce: string): Promise<Response> {
     return renderPortalPage(request, read, nonce) as Promise<Response>;
   }

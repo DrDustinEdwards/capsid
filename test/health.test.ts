@@ -72,4 +72,20 @@ test("a stale, unparseable or unreadable backup and a failing binding warn, neve
   );
   assert.equal(unread.code, 200);
   assert.ok(unread.body.backup?.warning, "a KV failure is a backup warning, not a throw");
+
+  // The Portal's pages Worker (dashboard/src/entry.ts): a ping that answers passes, one that throws warns.
+  const up = await read(healthEnv({ DB: store(), PORTAL_PAGES: { ping: async () => "ok" } }));
+  assert.equal(up.byName.portal_worker, "pass");
+  const down = await read(
+    healthEnv({
+      DB: store(),
+      PORTAL_PAGES: {
+        ping: async () => {
+          throw new Error("no such Worker");
+        },
+      },
+    }),
+  );
+  assert.equal(down.code, 200, "the Portal's pages being down never fails the MCP door's health");
+  assert.equal(down.byName.portal_worker, "warn");
 });
