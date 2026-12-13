@@ -167,7 +167,9 @@
   // All are SQLite-backed, so their classes are created by the migrations below.
   "durable_objects": {
     "bindings": [
-      { "name": "RATE_LIMITER", "class_name": "RateLimiter" },
+      // The limiter lives in its own Worker (scripts/limiter-worker.ts), so waking it after idle does not load this Worker's
+      // bundle. The RateLimiter class this Worker still exports (src/index.ts) holds only counters nothing reads now.
+      { "name": "RATE_LIMITER", "class_name": "RateLimiter", "script_name": "capsid-limiter" },
       { "name": "TOOL_CALL_LOG", "class_name": "ToolCallLog" },
       { "name": "CRON_LOCK", "class_name": "CronLock" },
       { "name": "CRON_TICKER", "class_name": "CronTicker" }
