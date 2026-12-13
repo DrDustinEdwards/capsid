@@ -16,7 +16,7 @@ const ABOUT = {
   websiteUrl: "https://capsid.dustinedwards.info",
   icons: [
     {
-      src: "https://capsid.dustinedwards.info/assets/icon.svg",
+      src: "https://capsid.dustinedwards.info/icon.svg",
       mimeType: "image/svg+xml",
       sizes: ["any"],
     },
