@@ -463,7 +463,6 @@ export function fakeFindingMemory(seed: FindingRow[] = []): FakeFindingMemory {
         seen_count: 1,
         last_seen_at: now.toISOString(),
         evidence: appendEvidence(row.fingerprint, row.evidence, f, now),
-        updated_at: now.toISOString(),
       });
       writes.push(`open:${row.fingerprint}`);
       return true;
