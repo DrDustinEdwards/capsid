@@ -161,12 +161,15 @@ export function d1FindingMemory(env: Env): FindingMemory {
       return won !== null;
     },
 
+    // A reopened row is a new incident: its age and sighting count start over, so "red since" and
+    // "seen N times" describe this red, not every earlier one of the same fingerprint (the evidence
+    // keeps the earlier sightings).
     async open(row, f, now) {
       const iso = now.toISOString();
       const won = await db
         .prepare(
           `UPDATE watcher_findings SET state = 'open', title = ?3, namespace = ?4, cleared_at = NULL, reopen_after = NULL,
-                  seen_count = seen_count + 1, last_seen_at = ?5, evidence = ?6, updated_at = ?5
+                  first_seen_at = ?5, seen_count = 1, last_seen_at = ?5, evidence = ?6, updated_at = ?5
            WHERE fingerprint = ?1 AND state = ?2 RETURNING fingerprint`,
         )
         .bind(

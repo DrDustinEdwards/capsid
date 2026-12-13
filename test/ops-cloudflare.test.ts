@@ -22,7 +22,8 @@ import type { FindingRow } from "../src/watcher-findings.ts";
 import { gatherFindings } from "../src/watcher-gather.ts";
 import { siteDownFindings, siteErrorFindings, siteCpuFindings } from "../src/watcher-detect.ts";
 import { type Finding } from "../src/watcher-detect.ts";
-import { captureErrors, fakeEnv, fakeFindingMemory, fakeKv, withFetch } from "./fakes.ts";
+import { captureErrors, fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { fakeFindingMemory } from "./finding-memory.ts";
 
 const NOW = new Date("2026-09-28T12:10:00.000Z");
 const ACCOUNT = "0123456789abcdef0123456789abcdef";

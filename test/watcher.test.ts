@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fakeFindingMemory } from "./fakes.ts";
+import { fakeFindingMemory } from "./finding-memory.ts";
 import {
   MAX_EVIDENCE,
   appendEvidence,
@@ -393,6 +393,21 @@ test("clearing runs BEFORE recording, so a finding that flickers starts its quie
   const mem = fakeFindingMemory([findingRow("a")]);
   await pass([fakeFinding("b")], mem, NOW);
   assert.deepEqual(mem.writes, ["clear:a", "insert:b"]);
+});
+
+test("A CLEARED FINDING SEEN AGAIN PAST THE QUIET PERIOD IS A NEW INCIDENT: its age and count start over", async () => {
+  const mem = fakeFindingMemory([
+    findingRow("ci-red-abc", {
+      state: "cleared",
+      reopen_after: hoursAgo(1),
+      first_seen_at: hoursAgo(200),
+      seen_count: 40,
+    }),
+  ]);
+  await pass([fakeFinding("ci-red-abc")], mem, NOW);
+  assert.equal(mem.rows.get("ci-red-abc")?.state, "open");
+  assert.equal(mem.rows.get("ci-red-abc")?.first_seen_at, NOW.toISOString());
+  assert.equal(mem.rows.get("ci-red-abc")?.seen_count, 1);
 });
 
 test("a sighting's verdict, for every state a row can be in", () => {

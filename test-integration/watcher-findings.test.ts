@@ -137,7 +137,8 @@ describe("the finding's row across passes", () => {
       state: "open",
       cleared_at: null,
       reopen_after: null,
-      seen_count: 3,
+      first_seen_at: at(9).toISOString(),
+      seen_count: 1,
     });
 
     // The daily prune drops cleared and dismissed rows unseen for 90 days, never open ones.
