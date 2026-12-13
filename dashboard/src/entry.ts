@@ -3,6 +3,7 @@
 // request and the read callbacks by reference. It answers no request of its own. The pages are the
 // build in build/worker/portal.js (worker.ts), kept free of the Workers runtime so dev/serve.ts
 // can load it in Node; wrangler bundles this file with it.
+// @ts-expect-error: the Workers runtime module has no types in this package, and wrangler bundles it.
 import { WorkerEntrypoint } from "cloudflare:workers";
 // @ts-expect-error: the build exists only after `npm run build:worker`.
 import { renderDemoPage, renderPortalPage } from "../build/worker/portal.js";
