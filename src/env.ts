@@ -36,6 +36,8 @@ export interface Env extends Omit<
   // Unset, capsid_inspect_repo action bing reads nothing and says why.
   BING_WEBMASTER_API_KEY?: string;
   ASSETS?: Fetcher;
+  // The Portal's pages, their own Worker (dashboard/src/entry.ts); `ping` is what /health calls.
+  PORTAL_PAGES?: { ping(): Promise<string> };
   GITHUB_APP_CLIENT_ID: string;
   GITHUB_APP_PRIVATE_KEY: string;
   BUILD_SHA?: string;
