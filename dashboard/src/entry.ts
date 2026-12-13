@@ -1,4 +1,4 @@
-// The Portal's own Worker (capsid-portal-pages, wrangler.jsonc): Capsid's Worker calls these two
+// The Portal's own Worker (capsid-portal-pages, portal-worker.jsonc): Capsid's Worker calls these two
 // methods through its PORTAL_PAGES service binding (../src/portal-pages-remote.ts), passing the
 // request and the read callbacks by reference. It answers no request of its own. The pages are the
 // build in build/worker/portal.js (worker.ts), kept free of the Workers runtime so dev/serve.ts

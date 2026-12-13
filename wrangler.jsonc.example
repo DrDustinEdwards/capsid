@@ -72,7 +72,7 @@
   //                  doc index, site pulse, the signed-in crawl, push and the digest.
   "triggers": { "crons": ["0 9 * * *", "*/5 * * * *"] },
   // CAPSID PORTAL (dashboard/, built by `npm run build:dashboard` before every deploy): server-rendered pages and their files.
-  // The pages run in their own Worker, capsid-portal-pages (dashboard/wrangler.jsonc), reached through the
+  // The pages run in their own Worker, capsid-portal-pages (dashboard/portal-worker.jsonc), reached through the
   // PORTAL_PAGES service binding below, so this Worker does not load the 0.8 MB React Router build at start-up
   // (the MCP door's first request after idle was 650-900 ms; the conformance suite's window is 500 ms). The alias
   // names src/portal-pages-remote.ts, the one module that calls the binding, as src/portal-pages.d.ts declares.

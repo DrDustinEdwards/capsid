@@ -2,7 +2,7 @@
 // Worker renders every Portal page through its PORTAL_PAGES service binding (wrangler.jsonc.example),
 // so the MCP door does not load this React Router build. No routes, no bindings and no secrets: the
 // pages read their data through the callbacks the caller passes, never from here.
-// Deploy: `wrangler deploy -c dashboard/wrangler.jsonc`, run by ci.yml's pre-deploy before the Capsid
+// Deploy: `wrangler deploy -c dashboard/portal-worker.jsonc`, run by ci.yml's pre-deploy before the Capsid
 // Worker's own deploy, because the service binding needs this Worker to exist.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",

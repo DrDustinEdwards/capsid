@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 
-// The Portal's pages, rendered by their own Worker (capsid-portal-pages, dashboard/wrangler.jsonc)
+// The Portal's pages, rendered by their own Worker (capsid-portal-pages, dashboard/portal-worker.jsonc)
 // through the PORTAL_PAGES service binding, so this Worker does not load the React Router build
 // (0.8 MB) at start-up: the MCP door's first request after idle pays for what it runs, not for the
 // Portal. wrangler.jsonc.example's alias names this file as "capsid-portal-pages"

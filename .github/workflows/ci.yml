@@ -137,7 +137,7 @@ jobs:
         node scripts/ci-config.mjs &&
         npx devkit-migrations migrations --apply capsid &&
         npm run build:dashboard &&
-        npx wrangler deploy -c dashboard/wrangler.jsonc
+        npx wrangler deploy -c dashboard/portal-worker.jsonc
       sha-var: BUILD_SHA
       d1-database: capsid
       gradual-percent: 10
