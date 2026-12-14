@@ -33,7 +33,7 @@
     "check:destructive": "devkit-destructive"
   },
   "dependencies": {
-    "@cloudflare/workers-oauth-provider": "1.4.0",
+    "@cloudflare/workers-oauth-provider": "1.4.2",
     "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v1.0.0",
     "@dustinedwards/d1-dump": "github:DrDustinEdwards/d1-dump#v1.0.0",
     "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v1.0.1",
