@@ -23,6 +23,11 @@ const OFFACCOUNT_SIZE_LOW = 0.25;
 const OFFACCOUNT_SIZE_HIGH = 2;
 const OFFACCOUNT_SIZE_SETTLED = 1.25;
 const OFFACCOUNT_SIZE_MIN_HISTORY = 3;
+// A young site gains about the same bytes every night as its traffic and tables fill (indgamers,
+// 12-14: 0.3 MB to 2.1 MB in a week, +0.25 MB a night), which a median of copies from before it
+// grew keeps calling double. Growth whose newest step is within 1.5x of the median of the earlier
+// steps is that, not a runaway, which is one step far above the rest.
+const OFFACCOUNT_SIZE_STEADY = 1.5;
 
 // The restore drill runs monthly (the 3rd); a month plus slack without a pass means nobody has
 // proved the copies restore.
@@ -148,7 +153,12 @@ export function offaccountFindings(
       // 12% a night or more still trips the check.
       const floor = Math.min(before[0] as number, before[1] as number);
       const settled = floor > 0 && line.bytes <= floor * OFFACCOUNT_SIZE_SETTLED;
-      if (ratio < OFFACCOUNT_SIZE_LOW || (ratio > OFFACCOUNT_SIZE_HIGH && !settled)) {
+      const steps = before.slice(0, -1).map((b, i) => b - (before[i + 1] as number));
+      const steady =
+        steps.length >= 2 &&
+        line.bytes > (before[0] as number) &&
+        line.bytes - (before[0] as number) <= (median(steps) as number) * OFFACCOUNT_SIZE_STEADY;
+      if (ratio < OFFACCOUNT_SIZE_LOW || (ratio > OFFACCOUNT_SIZE_HIGH && !settled && !steady)) {
         out.push(
           finding(
             namespace,

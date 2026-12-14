@@ -118,6 +118,11 @@ test("a copy under a quarter or over double the median of the copies before it i
     prints(report({ lorem: line(5, 300, climbing), ipsum: line(5, 150, climbing) })),
     ["offaccount-size-lorem"],
   );
+  // A young site that gains the same bytes every night is growing, not running away (indgamers, 12-14).
+  const young = [1805, 1584, 1315, 1024, 809, 542, 340];
+  assert.deepEqual(prints(report({ lorem: line(5, 2094, young), ipsum: line(5, 2900, young) })), [
+    "offaccount-size-ipsum",
+  ]);
   // Two earlier copies are not a median worth judging by.
   assert.deepEqual(prints(report({ lorem: line(5, 1, [100, 100]), ipsum: line(5) })), []);
 });
