@@ -1,4 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>DrDustinEdwards/devkit"]
+  "extends": ["local>DrDustinEdwards/devkit"],
+  "packageRules": [
+    {
+      "description": "agents pins its optional MCP server peer to exactly 2.4.0, so a newer server or client cannot install beside it. Remove when agents' peer follows.",
+      "matchPackageNames": ["@modelcontextprotocol/server", "@modelcontextprotocol/client"],
+      "enabled": false
+    }
+  ]
 }
