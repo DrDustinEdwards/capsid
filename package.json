@@ -36,7 +36,7 @@
     "@cloudflare/workers-oauth-provider": "1.4.2",
     "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v1.0.0",
     "@dustinedwards/d1-dump": "github:DrDustinEdwards/d1-dump#v1.0.0",
-    "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v1.1.1",
+    "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v1.1.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@observablehq/plot": "0.6.19",
     "agents": "0.36.0",
