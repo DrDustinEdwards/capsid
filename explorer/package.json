@@ -14,7 +14,7 @@
     "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v1.0.0",
     "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v1.1.2",
     "capsomer": "github:DrDustinEdwards/capsomer#v1.3.0",
-    "enarratio": "0.17.4",
+    "enarratio": "0.18.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

@@ -125,7 +125,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
       contents: read
-    uses: DrDustinEdwards/devkit/.github/workflows/worker-deploy.yml@fb6df52d0fbbfc9ecba386a77be74c7264b6e447 # v1.0.1
+    uses: DrDustinEdwards/devkit/.github/workflows/worker-deploy.yml@75e4093e48a162c68324fd8491445e610d6fbd73 # v1.0.2
     with:
       worker-name: capsid-mcp
       health-url: https://mcp.dustinedwards.info/health
