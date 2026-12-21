@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseReposList, requireSinglePrimary, resolveRepo } from "../src/github/client.ts";
+import {
+  ghFetch,
+  parseReposList,
+  requireSinglePrimary,
+  resolveRepo,
+} from "../src/github/client.ts";
 import { readRepoFile } from "../src/github/contents.ts";
 import { managePr } from "../src/github/refs.ts";
 import { ciStatus } from "../src/github/actions.ts";
@@ -552,6 +557,37 @@ test("A FAILED BRANCH DELETE DOES NOT FAIL THE MERGE, because the merge already 
         result.head_branch_note ?? "",
         /delete failed \(403\); the merge itself succeeded/,
       );
+    },
+  );
+});
+
+test("a GET that GitHub answers with a 5xx is read again once; a write is never repeated", async () => {
+  // One 500 on a workflow-runs read failed a whole repo's CI read (WATCHER_READ_FAILED, 2026-12-21).
+  const env = repoEnv(
+    { ns: ONE_REPO },
+    {
+      APP_KV: fakeKv().kv,
+      GITHUB_APP_CLIENT_ID: "Iv1.test",
+      GITHUB_APP_PRIVATE_KEY: await testPem(),
+    },
+  );
+  let reads = 0;
+  let writes = 0;
+  await withFetch(
+    {
+      "GET /repos/o/r/installation": { body: { id: 111 } },
+      "POST /app/installations/111/access_tokens": { body: { token: "t" } },
+      "GET /repos/o/r/contents/doc.md": () =>
+        ++reads === 1 ? { status: 500 } : { body: fileBody("a") },
+      "PUT /repos/o/r/contents/doc.md": () => (++writes, { status: 502 }),
+    },
+    async () => {
+      const read = await ghFetch(env, "o", "r", "/repos/o/r/contents/doc.md");
+      assert.equal(read.status, 200);
+      assert.equal(reads, 2);
+      const put = await ghFetch(env, "o", "r", "/repos/o/r/contents/doc.md", { method: "PUT" });
+      assert.equal(put.status, 502);
+      assert.equal(writes, 1);
     },
   );
 });

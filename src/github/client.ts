@@ -218,6 +218,10 @@ export async function ghFetch(
     await env.APP_KV.delete(tokenKey(owner, repo));
     resp = await call(await getInstallationToken(env, owner, repo));
   }
+  // GitHub answers a read with a stray 500-504 now and then; one repeat clears it. A write is never repeated.
+  if (resp.status >= 500 && resp.status <= 504 && (init?.method ?? "GET").toUpperCase() === "GET") {
+    resp = await call(await getInstallationToken(env, owner, repo));
+  }
   return resp;
 }
 
