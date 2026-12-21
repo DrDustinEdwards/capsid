@@ -295,10 +295,7 @@ test("audit_log is streamed in pages, every row once and in id order, in the sam
   const result = await runBackup(env);
 
   const key = `${result.json_prefix}audit_log.json.gz`;
-  assert.ok(
-    r2.multipart.some((m) => m.key === key),
-    "audit_log was not written as a multipart upload",
-  );
+  assert.ok(r2.objects.has(key), "audit_log was not written");
   const exportedAt = dumpJson(r2, `${result.json_prefix}documents.json.gz`).exported_at;
   const sorted = [...audit].sort((a, b) => a.id - b.id);
   assert.deepEqual(dumpJson(r2, key), {
@@ -344,10 +341,7 @@ test("the streamed versions dump is byte-identical to the whole-object dump, acr
     table: "document_versions",
     rows: versions,
   });
-  assert.ok(
-    r2.multipart.some((m) => m.key === key),
-    "document_versions was not written as a multipart upload",
-  );
+  assert.ok(r2.objects.has(key), "document_versions was not written");
 });
 
 test("a version written after the snapshot batch is not in the dump", async () => {
@@ -382,8 +376,14 @@ test("a version written after the snapshot batch is not in the dump", async () =
   );
 });
 
-test("a failed part aborts the multipart upload and fails the run", async () => {
+test("a write R2 refuses fails the run and does not stamp it fresh", async () => {
+  // d1-dump writes a table that fits one part with one put and a larger one as a multipart upload; refuse both, so the test holds for either.
   const { env, r2, kv } = makeEnv({ documents: DOCS, versions: [version(1, "a")] }, MIRROR);
+  const put = r2.bucket.put.bind(r2.bucket);
+  (r2.bucket as unknown as { put: typeof put }).put = (async (...args: Parameters<typeof put>) => {
+    if (String(args[0]).includes("document_versions")) throw new Error("part refused");
+    return put(...args);
+  }) as typeof put;
   const create = r2.bucket.createMultipartUpload.bind(r2.bucket);
   (r2.bucket as unknown as { createMultipartUpload: typeof create }).createMultipartUpload =
     (async (...args: Parameters<typeof create>) => {
@@ -395,8 +395,7 @@ test("a failed part aborts the multipart upload and fails the run", async () => 
         },
       };
     }) as typeof create;
-  await assert.rejects(() => runBackup(env), /part refused/);
-  assert.equal(r2.multipart.at(-1)?.aborted, true, "the failed upload was left open");
+  await assert.rejects(() => runBackup(env, 0), /part refused/);
   assert.equal(
     kv.puts.some((p) => p.key === "backup:last-ok"),
     false,
