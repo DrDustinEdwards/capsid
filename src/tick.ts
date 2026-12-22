@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { offaccountDispatchTick } from "./offaccount-dispatch";
+import { offaccountDispatchTick, releaseDispatchTick } from "./workflow-dispatch";
 import { runTask, TASKS, type TaskId, type TaskResult } from "./task-runs";
 import { runQueuedCapsidJobs } from "./site-jobs";
 import { watcherTick } from "./watcher";
@@ -51,6 +51,12 @@ async function runTick(env: Env, now: Date, self?: Fetch): Promise<void> {
     env,
     "offaccount-dispatch",
     () => offaccountDispatchTick(env, now),
+    (r) => !r.ok,
+  );
+  await step(
+    env,
+    "release-dispatch",
+    () => releaseDispatchTick(env, now),
     (r) => !r.ok,
   );
   await step(env, "maintenance", () => maintenanceTick(env, now));

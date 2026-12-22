@@ -17,6 +17,7 @@ export type TaskId =
   | "push"
   | "digest"
   | "offaccount-dispatch"
+  | "release-dispatch"
   | "doc-index"
   | "supersede"
   | "site-pulse"
@@ -45,6 +46,7 @@ export const TASKS: ReadonlyArray<{
   // Off until Email Routing is on, so a quiet spell means nothing and only a refusal is flagged.
   { id: "digest", label: "Daily email digest", period_ms: null },
   { id: "offaccount-dispatch", label: "Amazon copy start", period_ms: null },
+  { id: "release-dispatch", label: "Daily release start", period_ms: null },
   { id: "doc-index", label: "Search index", period_ms: null },
   { id: "supersede", label: "Supersede pass", period_ms: null },
   { id: "site-pulse", label: "Site pulse", period_ms: null },
