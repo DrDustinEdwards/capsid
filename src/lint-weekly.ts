@@ -1,12 +1,15 @@
 import { dayKey } from "@dustinedwards/site-runtime/time";
 import type { Env } from "./env";
 import { computeTruthReport } from "./lint-report";
-import { documentUpsert, auditStatement, snapshotLive } from "./store-guards";
+import { handoffsToArchive } from "./handoffs";
+import { documentUpsert, auditStatement, requireBodyUnchanged, snapshotLive } from "./store-guards";
+import { pathMutation } from "./tools/docs";
 import { integrityOf, renderTruthReport, reportPath, REPORTS_PREFIX } from "./truth-report";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
 
 // THE WEEKLY TRUTH REPORT. Every Monday after this hour (UTC), each namespace's lint report is built
-// the way `capsid_lint_namespace` mode `report` builds it. A report is stored only when the integrity
+// the way `capsid_lint_namespace` mode `report` builds it, after the namespace's finished handoffs move
+// under archive/ as mode `finalize` moves them. A report is stored only when the integrity
 // number moved since the previous stored one, so a quiet week adds no documents. A fall of DROP_POINTS or
 // more makes the run refused, which the board and the phone alerts already carry.
 
@@ -36,8 +39,23 @@ export async function lintWeeklyTick(env: Env, now: Date): Promise<LintWeeklyRes
   const drops: string[] = [];
   const errors: string[] = [];
   let stored = 0;
+  let archived = 0;
   for (const { namespace } of spaces ?? []) {
     try {
+      const done = await handoffsToArchive(db, namespace, now);
+      if (done.length) {
+        await db.batch([
+          ...done.flatMap(({ path: from, body }) => [
+            requireBodyUnchanged(db, namespace, from, body),
+            ...pathMutation(db, namespace, from, `archive/${from}`),
+          ]),
+          auditStatement(db, ACTOR, "lint", namespace, null, {
+            consolidated: done.length,
+            consumed: done.map((h) => h.path),
+          }),
+        ]);
+        archived += done.length;
+      }
       const prior = await db
         .prepare(
           `SELECT body FROM documents WHERE namespace = ?1 AND path LIKE ?2 AND path < ?3
@@ -88,6 +106,7 @@ export async function lintWeeklyTick(env: Env, now: Date): Promise<LintWeeklyRes
   // finished run is the only one that sets the day.
   if (errors.length === 0) await env.APP_KV.put(LINT_WEEKLY_LAST_KEY, today);
   const parts = [`${spaces?.length ?? 0} namespace(s) read, ${stored} report(s) stored`];
+  if (archived) parts.push(`${archived} finished handoff(s) archived`);
   if (drops.length) parts.push(`integrity fell: ${drops.join(", ")}`);
   if (errors.length) parts.push(`unread: ${errors.join("; ")}`);
   return { ran: true, note: parts.join("; "), failed: drops.length > 0 || errors.length > 0 };

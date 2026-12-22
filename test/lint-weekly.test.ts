@@ -107,3 +107,41 @@ test("a link to another namespace's path never reaches the stored report", async
   assert.match(body, /alpha-missing/);
   assert.doesNotMatch(body, /secret-plan|deleted-plan/);
 });
+
+test("a finished handoff is archived before the report; an open, live or fresh one stays", async () => {
+  const { raw, env } = fresh();
+  const add = raw.prepare(
+    "INSERT INTO documents (namespace, path, title, type, status, body, updated_at) VALUES ('alpha', ?1, ?1, ?2, ?3, ?4, ?5)",
+  );
+  const old = "2026-12-05 10:00:00";
+  add.run("handoff/full.md", "episodic", "published", "FULL. All merged.", old);
+  add.run("handoff/ticked.md", "episodic", "published", "Partial.\n- [x] merge", old);
+  add.run("handoff/closed.md", "episodic", "closed", "Partial.\n- [ ] dropped", old);
+  add.run("handoff/open.md", "episodic", "published", "FULL.\n- [ ] merge", old);
+  add.run("handoff/live.md", "episodic", "published", "LIVE since 2026-12-01.", old);
+  add.run("handoff/note.md", "reference", "published", "FULL. A running note.", old);
+  add.run("handoff/fresh.md", "episodic", "published", "FULL.", "2026-12-07 07:00:00");
+  // A name already used in the archive is left where it is, and the run goes on.
+  add.run("handoff/again.md", "episodic", "published", "FULL. Second.", old);
+  add.run("archive/handoff/again.md", "episodic", "published", "FULL. First.", old);
+
+  const run = await lintWeeklyTick(env, MONDAY);
+  assert.equal(run.ran && run.failed, false);
+  assert.match(run.note, /3 finished handoff\(s\) archived/);
+  const paths = raw
+    .prepare("SELECT path FROM documents WHERE path LIKE '%handoff/%' ORDER BY path")
+    .all()
+    .map((r) => r.path);
+  assert.deepEqual(paths, [
+    "archive/handoff/again.md",
+    "archive/handoff/closed.md",
+    "archive/handoff/full.md",
+    "archive/handoff/ticked.md",
+    "handoff/again.md",
+    "handoff/fresh.md",
+    "handoff/live.md",
+    "handoff/note.md",
+    "handoff/open.md",
+  ]);
+  assert.match(reports(raw)[0]!.body, /unconsolidated: 4/);
+});
