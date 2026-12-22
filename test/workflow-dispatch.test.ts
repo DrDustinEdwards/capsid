@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { offaccountDispatchTick } from "../src/offaccount-dispatch.ts";
+import { offaccountDispatchTick, releaseDispatchTick } from "../src/workflow-dispatch.ts";
 import { fakeEnv, fakeKv, withFetch, type Route } from "./fakes.ts";
 import { testPem } from "./test-pem.ts";
 
@@ -112,4 +112,30 @@ test("an installation that leaves capsid-backups out is one refused run an hour,
     assert.deepEqual(next, { ran: false });
     assert.equal(calls.filter((c) => c.path.endsWith("/access_tokens")).length, 1);
   });
+});
+
+test("starts devkit's release batch on main once a day after its 14:23 slot, and not when a run since that slot exists", async () => {
+  const runs = "GET /repos/DrDustinEdwards/devkit/actions/workflows/release-batch.yml/runs";
+  const post = "POST /repos/DrDustinEdwards/devkit/actions/workflows/release-batch.yml/dispatches";
+  const starts = (calls: Array<{ body?: unknown }>) =>
+    calls.filter((c) => (c.body as { ref?: string } | undefined)?.ref === "main").length;
+  for (const [total, started] of [
+    [0, 1],
+    [1, 0],
+  ]) {
+    const { env } = setup();
+    await withFetch(
+      { [runs]: { body: { total_count: total } }, [post]: dispatch(204) },
+      async (calls) => {
+        await releaseDispatchTick(env, new Date("2026-12-22T14:20:00.000Z"));
+        assert.equal(starts(calls), 0, "not before 14:25");
+        await releaseDispatchTick(env, new Date("2026-12-22T14:30:00.000Z"));
+        assert.equal(starts(calls), started);
+        await releaseDispatchTick(env, new Date("2026-12-22T14:40:00.000Z"));
+        assert.equal(starts(calls), started, "once a day");
+        const asked = calls.find((c) => c.method === "GET" && c.path.endsWith("/runs"));
+        assert.equal(new URLSearchParams(asked?.search).get("created"), ">=2026-12-22T14:23:00Z");
+      },
+    );
+  }
 });
