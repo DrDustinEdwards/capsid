@@ -3,7 +3,7 @@
 
 // Same string as wrangler.jsonc.example's compatibility_date (test/cloudflare-platform.test.ts asserts it).
 // nodejs_compat is default-on from 2026-08-04; the example's explicit flag is redundant but kept.
-export const COMPATIBILITY_DATE = "2026-09-06";
+export const COMPATIBILITY_DATE = "2026-12-22";
 
 // Per-invocation CPU ceiling, same as the example's limits.cpu_ms (test/cloudflare-platform.test.ts asserts it).
 // The one hard stop budget alerts cannot provide; the derivation is in wrangler.jsonc.example.
