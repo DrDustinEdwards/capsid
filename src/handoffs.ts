@@ -1,7 +1,7 @@
 // Handoffs: the documents under handoff/ that threads leave for the next thread. Open means status
-// is not closed and the handoff was written in the last 14 days; one left untouched longer counts
-// as archived, so about 70 a week do not flood the start packet. Closing one early is setting its
-// status to closed or moving it under archive/; writing to an old one opens it again.
+// is not closed and the handoff was written in the last 14 days, so old ones do not flood the start
+// packet; writing to an old one opens it again. The weekly lint (lint-weekly.ts) moves closed and
+// finished ones under archive/.
 // capsid_start_session returns a namespace's open handoffs; the coordinator board
 // (capsid_admin_whats_next) lists them across namespaces with their checklists and what waits on
 // Dustin, so open work is counted without reading the prose.
@@ -77,6 +77,25 @@ function finished(body: string | null, list: Checklist | null, waiting: string |
 export function isFinished(body: string | null): boolean {
   const list = checklistOf(body);
   return finished(body, list, waitingOf(body, list));
+}
+
+/** A namespace's closed or finished handoffs, untouched for a day so no thread is still writing them.
+ * One whose archive/ path is taken is left for the lint report to count. */
+export async function handoffsToArchive(
+  db: D1Database,
+  namespace: string,
+  now: Date,
+): Promise<Array<{ path: string; body: string | null }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT path, status, body FROM documents d
+       WHERE namespace = ?1 AND path LIKE 'handoff/%' AND type = 'episodic'
+         AND updated_at < datetime(?2, '-1 day')
+         AND NOT EXISTS (SELECT 1 FROM documents a WHERE a.namespace = ?1 AND a.path = 'archive/' || d.path)`,
+    )
+    .bind(namespace, now.toISOString())
+    .all<{ path: string; status: string; body: string | null }>();
+  return (results ?? []).filter((h) => h.status === "closed" || isFinished(h.body));
 }
 
 export interface BoardHandoff {
