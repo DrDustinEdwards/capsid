@@ -12,9 +12,8 @@ if (!directory)
 const config = {
   name: "capsid",
   // The root wrangler.jsonc.example's date, so `wrangler dev` (the browser spec) serves what deploys.
-  compatibility_date: "2026-09-06",
+  compatibility_date: "2026-12-22",
   // request.signal fires on a client disconnect (site-runtime reads it); on by default only from 2026-11-17.
-  compatibility_flags: ["enable_request_signal"],
   main: join(dirname(fileURLToPath(import.meta.url)), "worker.mjs"),
   assets: {
     directory: resolve(directory),
