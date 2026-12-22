@@ -12,7 +12,7 @@
     }
   ],
   "baseline": {
-    "measured_at": "2341207",
+    "measured_at": "d25772f",
     "knip (Worker)": {},
     "knip (dashboard)": {},
     "jscpd": {
@@ -32,12 +32,12 @@
     },
     "tests": {
       "files": 187,
-      "cases": 964
+      "cases": 965
     },
     "comments": {
-      "lines": 3906,
-      "code": 74456,
-      "percentage": 4.98
+      "lines": 3914,
+      "code": 74501,
+      "percentage": 4.99
     }
   }
 }
