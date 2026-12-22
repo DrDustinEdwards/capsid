@@ -174,6 +174,8 @@ export function mockHandler(): (
 
   function library(url: URL): [number, unknown] {
     const ns = url.searchParams.get("ns");
+    if (url.searchParams.get("path") === "registrations.md")
+      return [200, fixture("registrations")];
     if (ns) {
       const doc = fixture<{ doc: { namespace: string; path: string } }>("library-document");
       return doc.doc.namespace === ns && doc.doc.path === url.searchParams.get("path")

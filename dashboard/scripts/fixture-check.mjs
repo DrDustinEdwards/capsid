@@ -16,6 +16,7 @@ const TYPES = {
   "fixtures/namespaces": "PortalNamespaces",
   "fixtures/not-found": "PortalNotFound",
   "fixtures/push": "PortalPush",
+  "fixtures/registrations": "PortalLibrary",
   "fixtures/resources": "ResourcesDoc",
   "fixtures/shared-code": "SharedCodeView",
   "fixtures/site-search": "PortalSiteSearch",

@@ -21,6 +21,7 @@ const NAV_ICONS: Record<string, { d: string; box?: number }> = {
     box: 16,
   },
   memory: { d: iconBook },
+  registrations: { d: "M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 1.8v3M10.5 1.8v3", box: 16 },
   health: { d: "M1.5 8.5h3l1.8-4.5 3.4 8 1.8-3.5h3", box: 16 },
   prs: {
     d: "M4 2a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM4 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM12 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM4 6v4M6 4h2a4 4 0 0 1 4 4",

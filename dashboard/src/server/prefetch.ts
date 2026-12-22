@@ -5,7 +5,7 @@ import { FEED_KEY, LIVE, apiPath } from "../lib/api";
 import type { FigureSet, OpsFeed } from "../types";
 import { figuresKey } from "../lib/trends";
 import type { ViewId } from "../app/ctx";
-import { PUSH_KEY, parseDocParam } from "../lib/keys";
+import { PUSH_KEY, REGISTRATIONS, parseDocParam } from "../lib/keys";
 
 // A new QueryClient per request, dehydrated into the HTML so the first render carries every read.
 // Keys must match the views' useAnswer calls, or the view will not find the prefetched read.
@@ -125,6 +125,12 @@ function specsFor(
       if (!doc && !q && (!tab || tab === "handoffs")) out.push(figures("memory"));
       break;
     }
+    case "registrations":
+      out.push({
+        key: ["library", REGISTRATIONS.ns, REGISTRATIONS.path, ""],
+        path: apiPath("/library", REGISTRATIONS),
+      });
+      break;
     case "settings":
       out.push({ key: PUSH_KEY, path: "/push" });
       break;

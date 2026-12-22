@@ -5,6 +5,7 @@ export const VIEWS = [
   { id: "board", label: "Board", key: "b" },
   { id: "health", label: "Health", key: "h" },
   { id: "memory", label: "Memory", key: "m" },
+  { id: "registrations", label: "Registrations", key: "g" },
   { id: "prs", label: "Pull requests", key: "p" },
   { id: "projects", label: "Projects", key: "o" },
   { id: "sites", label: "Sites", key: "s" },

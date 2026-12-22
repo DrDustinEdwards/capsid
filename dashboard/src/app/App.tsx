@@ -58,7 +58,7 @@ const ShortcutSheet = lazy(() =>
 const TABS: ViewId[] = ["board", "health", "prs"];
 
 const GROUPS: Array<{ label?: string; views: ViewId[] }> = [
-  { label: "Now", views: ["board", "health"] },
+  { label: "Now", views: ["board", "health", "registrations"] },
   { label: "Work", views: ["memory", "prs", "projects"] },
   { label: "Network", views: ["sites", "packages"] },
   { label: "Access", views: ["agents"] },
