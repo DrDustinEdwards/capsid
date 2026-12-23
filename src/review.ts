@@ -58,6 +58,7 @@ const CACHE_TTL_S = 14 * 24 * 3600;
 // size, all of them, and a pull request past MAX_PARTS of them is one nobody can review: it is refused as an error.
 const MAX_DIFF_CHARS = 300_000;
 const MAX_PARTS = 12;
+const CUT = "\n[the rest of this file's diff is too long to show]\n";
 const MAX_CONTEXT_CHARS = 20_000;
 // The model's deadline. The workflow waits up to ten minutes; a run that runs out is recorded
 // as an error and asked again next push.
@@ -198,9 +199,7 @@ export function diffParts(files: readonly PrFileRow[], max = MAX_DIFF_CHARS): st
     if (parts[parts.length - 1] && parts[parts.length - 1].length + section.length > max)
       parts.push("");
     parts[parts.length - 1] +=
-      section.length > max
-        ? `${section.slice(0, max)}\n[this file's diff is cut here at ${max} characters]\n`
-        : section;
+      section.length > max ? section.slice(0, max - CUT.length) + CUT : section;
   }
   return parts;
 }

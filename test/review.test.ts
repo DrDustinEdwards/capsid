@@ -162,7 +162,8 @@ test("a long diff is read whole, in parts of whole files", () => {
   assert.match(parts.join(""), /package-lock\.json \(modified; a lockfile, not shown\)/);
   // One file longer than a part says that it is cut, and the next file still has its own.
   const [long, next] = diffParts([{ filename: "big.ts", patch: "y".repeat(500) }, files[0]], 200);
-  assert.match(long, /cut here at 200/);
+  assert.match(long, /too long to show/);
+  assert.equal(long.length, 200);
   assert.ok(next.includes("src/a.ts"));
 });
 
