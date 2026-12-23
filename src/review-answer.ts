@@ -49,12 +49,23 @@ export const REPORT_SCHEMA = {
   additionalProperties: false,
 };
 
+export type Report = { verdict: Verdict; summary: string; findings: Finding[] };
+
+/** The reports on the parts of one diff as one: the worst verdict any part got, with that part's summary and findings first. */
+export function joinReports(reports: readonly Report[]): Report {
+  const worst = [...reports].sort(
+    (a, b) => VERDICTS.indexOf(b.verdict) - VERDICTS.indexOf(a.verdict),
+  );
+  return {
+    verdict: worst[0].verdict,
+    summary: worst[0].summary,
+    findings: worst.flatMap((r) => r.findings).slice(0, MAX_FINDINGS),
+  };
+}
+
 // The model's answer, held to the shape the check shows: a known verdict, at most five findings of
 // a known kind on a file the pull request changed. Anything else is null.
-export function parseVerdict(
-  args: unknown,
-  changed: ReadonlySet<string>,
-): { verdict: Verdict; summary: string; findings: Finding[] } | null {
+export function parseVerdict(args: unknown, changed: ReadonlySet<string>): Report | null {
   if (!args || typeof args !== "object") return null;
   const raw = args as { verdict?: unknown; summary?: unknown; findings?: unknown };
   const verdict =

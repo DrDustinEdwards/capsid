@@ -12,6 +12,7 @@ import type { Env } from "./env";
 import {
   MAX_FINDINGS,
   REPORT_SCHEMA,
+  joinReports,
   parseVerdict,
   type Finding,
   type Verdict,
@@ -53,8 +54,11 @@ export const REVIEW_OWNER_ID = "204601333";
 const RENOVATE = /^renovate(\[bot\])?$/i;
 // One verdict per head commit, so a re-run of the same push asks the model nothing.
 const CACHE_TTL_S = 14 * 24 * 3600;
-// The diff the model reads, at most. About 75,000 tokens, under a cent of input.
+// The diff one model call reads, at most: about 75,000 tokens, under a cent of input. A longer diff is read in parts of this
+// size, all of them, and a pull request past MAX_PARTS of them is one nobody can review: it is refused as an error.
 const MAX_DIFF_CHARS = 300_000;
+const MAX_PARTS = 12;
+const CUT = "\n[the rest of this file's diff is too long to show]\n";
 const MAX_CONTEXT_CHARS = 20_000;
 // The model's deadline. The workflow waits up to ten minutes; a run that runs out is recorded
 // as an error and asked again next push.
@@ -185,23 +189,19 @@ async function readRules(env: Env, who: ReviewCaller, base: string): Promise<str
   return resp.ok ? (await resp.text()).slice(0, MAX_CONTEXT_CHARS) : "";
 }
 
-// The diff as the model reads it: each file's patch under its name, lockfiles left out, cut at the
-// cap with a line that says so.
-function diffText(files: readonly PrFileRow[]): string {
-  let out = "";
+/** The diff as the model reads it, in parts of whole files: each file's patch under its name, lockfiles left out. */
+export function diffParts(files: readonly PrFileRow[], max = MAX_DIFF_CHARS): string[] {
+  const parts = [""];
   for (const f of files) {
-    if (LOCKFILE.test(f.filename)) {
-      out += `--- ${f.filename} (${f.status ?? "modified"}; a lockfile, not shown)\n`;
-      continue;
-    }
-    const section = `--- ${f.filename} (${f.status ?? "modified"}${f.previous_filename ? `, was ${f.previous_filename}` : ""})\n${f.patch ?? "(no text diff: binary or too large)"}\n`;
-    if (out.length + section.length > MAX_DIFF_CHARS) {
-      out += `[the diff is cut here at ${MAX_DIFF_CHARS} characters; ${files.length} files changed in all]\n`;
-      break;
-    }
-    out += section;
+    const section = LOCKFILE.test(f.filename)
+      ? `--- ${f.filename} (${f.status ?? "modified"}; a lockfile, not shown)\n`
+      : `--- ${f.filename} (${f.status ?? "modified"}${f.previous_filename ? `, was ${f.previous_filename}` : ""})\n${f.patch ?? "(no text diff: binary or too large)"}\n`;
+    if (parts[parts.length - 1] && parts[parts.length - 1].length + section.length > max)
+      parts.push("");
+    parts[parts.length - 1] +=
+      section.length > max ? section.slice(0, max - CUT.length) + CUT : section;
   }
-  return out;
+  return parts;
 }
 
 const SYSTEM = [
@@ -218,14 +218,19 @@ const SYSTEM = [
   UNTRUSTED_DATA_RULE,
 ].join("\n");
 
-function prompt(pull: Pull, rules: string, diff: string): string {
+function prompt(pull: Pull, rules: string, parts: string[], i: number): string {
   return [
     `The pull request's title and description:\n${untrusted("pull-request", `${pull.title}\n\n${pull.body}`.slice(0, MAX_CONTEXT_CHARS))}`,
     rules
       ? `The repository's rules (CLAUDE.md at the base):\n${untrusted("rules", rules)}`
       : "The repository has no CLAUDE.md.",
-    `The diff:\n${untrusted("diff", diff)}`,
-  ].join("\n\n");
+    parts.length > 1
+      ? `The diff is long, so it is reviewed in ${parts.length} parts, each by its own reviewer. This is part ${i + 1}. Judge this part. What the description names and this part does not show is in another part: do not report it as missing.`
+      : "",
+    `The diff:\n${untrusted("diff", parts[i])}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 async function record(
@@ -295,30 +300,40 @@ async function reviewPull(
         };
       } else {
         const rules = await readRules(env, who, pull.base);
-        const answer = await structured(
-          env,
-          "capsid",
-          {
-            model: REVIEW_MODEL,
-            max_tokens: MAX_OUTPUT_TOKENS,
-            system: SYSTEM,
-            messages: [{ role: "user", content: prompt(pull, rules, diffText(files)) }],
-            output_config: { effort: "low" },
-          },
-          REPORT_SCHEMA,
-          { feature: "pr-review", timeoutMs: MODEL_TIMEOUT_MS },
+        const parts = diffParts(files);
+        if (parts.length > MAX_PARTS)
+          throw new Error(`the diff is ${parts.length} parts long and ${MAX_PARTS} are read`);
+        const changed = new Set(files.map((f) => f.filename));
+        const answers = await Promise.all(
+          parts.map((_, i) =>
+            structured(
+              env,
+              "capsid",
+              {
+                model: REVIEW_MODEL,
+                max_tokens: MAX_OUTPUT_TOKENS,
+                system: SYSTEM,
+                messages: [{ role: "user", content: prompt(pull, rules, parts, i) }],
+                output_config: { effort: "low" },
+              },
+              REPORT_SCHEMA,
+              { feature: "pr-review", timeoutMs: MODEL_TIMEOUT_MS },
+            ),
+          ),
         );
-        const parsed = answer.ok
-          ? parseVerdict(answer.value, new Set(files.map((f) => f.filename)))
-          : null;
-        result = parsed
-          ? { status: "reviewed", ...parsed, model: REVIEW_MODEL, head_sha: pull.head }
-          : {
-              status: "error",
-              error: answer.ok ? "the model's answer was not a verdict" : answer.error,
-              head_sha: pull.head,
-            };
-        extra = { why: scope.reasons, usage: answer.usage };
+        const reports = answers.map((a) => {
+          if (!a.ok) throw new Error(a.error);
+          const report = parseVerdict(a.value, changed);
+          if (!report) throw new Error("the model's answer was not a verdict");
+          return report;
+        });
+        result = {
+          status: "reviewed",
+          ...joinReports(reports),
+          model: REVIEW_MODEL,
+          head_sha: pull.head,
+        };
+        extra = { why: scope.reasons, usage: answers.map((a) => a.usage) };
       }
     } catch (err) {
       result = {
