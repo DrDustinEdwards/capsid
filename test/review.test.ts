@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  diffParts,
   keepReview,
   reviewCaller,
   reviewKey,
@@ -8,7 +9,7 @@ import {
   skippable,
   REVIEW_OWNER_ID,
 } from "../src/review.ts";
-import { parseVerdict } from "../src/review-answer.ts";
+import { joinReports, parseVerdict } from "../src/review-answer.ts";
 
 test("reviewCaller admits devkit's pr.yml on a pull request in Dustin's repository and nothing else", () => {
   const claims = {
@@ -148,4 +149,35 @@ test("keepReview keeps an approval and a skip, and never an error or a BLOCK, so
     false,
     "a cached BLOCK would hold the pull request after a fix",
   );
+});
+
+test("a long diff is read whole, in parts of whole files", () => {
+  const files = ["a", "b", "c", "d"].map((n) => ({ filename: `src/${n}.ts`, patch: n.repeat(60) }));
+  assert.equal(diffParts(files).length, 1);
+  const parts = diffParts([...files, { filename: "package-lock.json", patch: "x" }], 200);
+  assert.ok(parts.length > 1);
+  for (const f of files)
+    assert.equal(parts.filter((p) => p.includes(f.filename) && p.includes(f.patch)).length, 1);
+  assert.ok(parts.every((p) => p.length <= 200));
+  assert.match(parts.join(""), /package-lock\.json \(modified; a lockfile, not shown\)/);
+  // One file longer than a part says that it is cut, and the next file still has its own.
+  const [long, next] = diffParts([{ filename: "big.ts", patch: "y".repeat(500) }, files[0]], 200);
+  assert.match(long, /cut here at 200/);
+  assert.ok(next.includes("src/a.ts"));
+});
+
+test("the parts' reports join into the worst verdict, its findings first", () => {
+  const report = (verdict: "APPROVE" | "CHANGES" | "BLOCK", file?: string) => ({
+    verdict,
+    summary: verdict,
+    findings: file ? [{ kind: "bug" as const, file, line: null, note: "n" }] : [],
+  });
+  const joined = joinReports([report("APPROVE"), report("CHANGES", "a"), report("BLOCK", "b")]);
+  assert.equal(joined.verdict, "BLOCK");
+  assert.equal(joined.summary, "BLOCK");
+  assert.deepEqual(
+    joined.findings.map((f) => f.file),
+    ["b", "a"],
+  );
+  assert.equal(joinReports([report("APPROVE"), report("APPROVE")]).verdict, "APPROVE");
 });
