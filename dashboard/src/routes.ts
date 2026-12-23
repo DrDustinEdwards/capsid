@@ -1,7 +1,16 @@
 import { type RouteConfig, index, layout, prefix, route } from "@react-router/dev/routes";
 
 // Ids carry the tree's name, since React Router needs one id per route.
-const VIEWS = ["health", "prs", "projects", "agents", "packages", "memory", "settings"] as const;
+const VIEWS = [
+  "health",
+  "prs",
+  "projects",
+  "agents",
+  "packages",
+  "memory",
+  "registrations",
+  "settings",
+] as const;
 
 function pages(tree: "portal" | "demos") {
   return layout("routes/shell.tsx", { id: `${tree}-shell` }, [

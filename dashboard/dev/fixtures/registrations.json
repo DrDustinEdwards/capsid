@@ -1,0 +1,17 @@
+{
+  "kind": "document",
+  "generated": "2026-10-08T12:00:00.000Z",
+  "doc": {
+    "namespace": "capsid",
+    "path": "registrations.md",
+    "title": "Registrations and deadlines",
+    "body": "## Due\n\n| Due | What to do | Where | Link |\n| --- | --- | --- | --- |\n| 2027-05-17 | File the sample annual report | Sample agency | [Forms](https://example.com/forms) |\n| 2026-10-20 | File the sample sales return | Sample agency | |\n\n## Registrations\n\n| Where | Number |\n| --- | --- |\n| Sample registry | 0000000000 |\n",
+    "type": "reference",
+    "status": "published",
+    "tags": null,
+    "created_at": "2026-10-01 00:00:00",
+    "updated_at": "2026-10-07 00:00:00"
+  },
+  "outgoing": [],
+  "incoming": []
+}

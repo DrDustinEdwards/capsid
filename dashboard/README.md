@@ -69,8 +69,8 @@ From the repository root, `npm run size:dashboard` (devkit's `devkit-route-weigh
 
 ## Keyboard
 
-`Ctrl K` or `/` opens the command menu. `g` then `b h m p o s k a e` goes to a page
-(Board, Health, Memory, Pull requests, Projects, Sites, Packages, Agents, Settings),
+`Ctrl K` or `/` opens the command menu. `g` then `b h m g p o s k a e` goes to a page
+(Board, Health, Memory, Registrations, Pull requests, Projects, Sites, Packages, Agents, Settings),
 `j` and `k` move through rows, `Enter` opens one, `Esc` closes, `r` refreshes,
 `t` switches theme, `f` focuses the page's filter, `?` shows the sheet, where
 single-key shortcuts can be turned off.
