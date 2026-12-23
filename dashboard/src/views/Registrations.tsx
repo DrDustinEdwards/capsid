@@ -8,12 +8,11 @@ import "./Memory.css";
 import { useApp } from "../app/ctx";
 import { get } from "../lib/api";
 import { REGISTRATIONS } from "../lib/keys";
-import { daysUntil, parseRegistrations, type RegistrationRow } from "../lib/registrations";
+import { daysUntil, dueTone, parseRegistrations, type RegistrationRow } from "../lib/registrations";
 import { Link } from "../lib/router";
 import { memoryDocHref } from "./memory-links";
 import type { PortalLibrary } from "../types";
 
-const SOON_DAYS = 30;
 const MD_LINK = /^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/;
 
 const dayName = (date: string) =>
@@ -33,10 +32,11 @@ function When({ date, due, now }: { date: string; due: boolean; now: number }) {
         ? "today"
         : `in ${days.toLocaleString("en-US")} days`;
   const text = `${dayName(date)}, ${left}`;
-  if (!due || days > SOON_DAYS) return <div className="cap-text">{text}</div>;
+  const tone = due ? dueTone(date, now) : null;
+  if (!tone) return <div className="cap-text">{text}</div>;
   return (
     <div>
-      <Status tone={days < 0 ? "crit" : "warn"}>{text}</Status>
+      <Status tone={tone}>{text}</Status>
     </div>
   );
 }
