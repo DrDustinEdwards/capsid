@@ -213,9 +213,9 @@ test("sends to the named bot's own webhook, and REFUSES, sending nothing, when t
 
 test("REFUSES past the per-thread, hourly and daily caps, and a bot past its own, writing nothing", async () => {
   for (const spent of [
-    { "grokbot:thread:t1": 10 },
+    { "grokbot:thread:t1": 30 },
     { "grokbot:hour": 30 },
-    { "grokbot:day": 40 },
+    { "grokbot:day": 120 },
   ] as Array<Record<string, number>>) {
     const { result, sent } = await run(
       { ...SECRETS, RATE_LIMITER: fakeRateLimiter({ spent }) },
