@@ -16,9 +16,10 @@ const WEBHOOKS = {
 } as const;
 const TIMEOUT_MS = 10_000;
 const HOURLY = [{ limit: 30, windowSeconds: 3600 }];
-const PER_THREAD_DAY = [{ limit: 10, windowSeconds: 86_400 }];
+const PER_THREAD_DAY = [{ limit: 30, windowSeconds: 86_400 }];
 // A caller can name a fresh thread_id each send, so the day also has a total.
-const DAILY = [{ limit: 40, windowSeconds: 86_400 }];
+// 120 since 2026-12-24: design review rounds with pictures ran past 40 in a morning (Dustin).
+const DAILY = [{ limit: 120, windowSeconds: 86_400 }];
 // A Project routine's fire refuses a text body (403 "this project is paused", anthropics/claude-code#102874), so a
 // bot leaves its message here and wakes the routine with an empty body; that thread takes it with inbox.
 const BOT_HOURLY = [{ limit: 10, windowSeconds: 3600 }];

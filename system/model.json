@@ -1932,7 +1932,7 @@
           "kind": "writes",
           "to": "capsid-grokbots",
           "toward": "capsid-grokbots",
-          "text": "Delivered: the Worker posts it to a bot's webhook, Front by default, which hands it to the bot that should answer, or Sites directly. It sends at most 30 an hour, 40 a day and 10 a day per thread."
+          "text": "Delivered: the Worker posts it to a bot's webhook, Front by default, which hands it to the bot that should answer, or Sites directly. It sends at most 30 an hour, 120 a day and 30 a day per thread."
         },
         {
           "from": "capsid-grokbots",
