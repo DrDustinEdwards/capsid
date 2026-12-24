@@ -14,6 +14,7 @@ export const OFFACCOUNT_SOURCES = {
   indgamers: { bucket: "indgamers-backups", database: "indgamers" },
   carrel: { bucket: "carrel-backups", database: "carrel" },
   bsw: { bucket: "bsw-backups", database: "bsw" },
+  home: { bucket: "home-backups", database: "home" },
 } as const satisfies Record<string, { bucket: string; database: string }>;
 
 export type OffaccountSite = keyof typeof OFFACCOUNT_SOURCES;
