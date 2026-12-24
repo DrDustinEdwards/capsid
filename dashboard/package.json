@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.9",
-    "capsomer": "github:DrDustinEdwards/capsomer#v2.0.0",
+    "capsomer": "github:DrDustinEdwards/capsomer#v2.1.0",
     "enarratio": "0.18.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
