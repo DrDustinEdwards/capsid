@@ -2,7 +2,7 @@ import type { Env } from "./env";
 import type { FetchLike } from "./http";
 import type { HealthReport } from "./health";
 import { healthOf, parseHealth } from "@dustinedwards/site-runtime/health-read";
-import { readCapped } from "@dustinedwards/site-runtime/body";
+import { readCapped, readCappedBytes } from "@dustinedwards/site-runtime/body";
 import { healthUrl, type OpsSite } from "./ops-sites";
 import type {
   CiObservation,
@@ -31,6 +31,8 @@ const PROBE_TIMEOUT_MS = 5000;
 // A health answer is a small JSON object. The read stops here, so a site that streams a
 // huge body cannot hold the watcher pass's memory.
 export const MAX_HEALTH_BYTES = 65_536;
+// A home page is read and thrown away up to this much.
+const MAX_ROOT_BYTES = 1_048_576;
 
 // The shapes live in src/ops-types/, the contract the dashboard app reads.
 // ok: the health route answered 2xx and its body admits no problem. degraded: it did not,
@@ -150,7 +152,9 @@ async function reach(fetchImpl: FetchLike, url: string, withBody: boolean): Prom
       return { status: null, latency_ms: null, body: null, error: offSite };
     }
     if (!withBody) {
-      await res.body?.cancel();
+      // Read to the end, not canceled: a canceled body is logged by the probed Worker as the
+      // error "Network connection lost." A body that fails part way changes nothing here.
+      await readCappedBytes(res, MAX_ROOT_BYTES).catch(() => null);
       return { status: res.status, latency_ms, body: null, error: null };
     }
     // Past the cap the body is not read as health (null), so no sha is taken from part of it.

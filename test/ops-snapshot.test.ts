@@ -338,3 +338,29 @@ test("a snapshot that cannot be written fails the pass, so the stamp is not writ
   await assert.rejects(() => watcherTick(tickEnv(kv), NOW, async () => gathered()));
   assert.equal(kv.store.get(WATCHER_LAST_KEY), undefined);
 });
+
+test("the home page's body is read to the end, never canceled", async () => {
+  let pulled = false;
+  let canceled = false;
+  const impl = async (url: string) => {
+    if (url !== ROOT) return new Response(JSON.stringify({ status: "ok" }));
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(c) {
+          pulled = true;
+          c.enqueue(new TextEncoder().encode("<p>home</p>"));
+          c.close();
+        },
+        cancel() {
+          canceled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(body);
+  };
+  const p = await probeSite(site({}), impl, NOW, null);
+  assert.equal(p.state, "ok");
+  assert.ok(pulled, "the home page's body was never read");
+  assert.equal(canceled, false, "the home page's body was canceled");
+});
