@@ -27,6 +27,7 @@ export const DEPLOY_ROSTER: readonly DeployRepo[] = [
     "indgamers",
     "txasm",
     "bsw",
+    "home",
     "capsomer",
     "enarratio",
   ].map((namespace) => ({
