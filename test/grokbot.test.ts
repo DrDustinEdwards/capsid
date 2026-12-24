@@ -225,6 +225,19 @@ test("REFUSES past the per-thread, hourly and daily caps, and a bot past its own
     assert.equal(result.isError, true);
     assert.equal(sent.length, 0);
   }
+  // One under every cap still sends, so the limits are these numbers and not lower ones.
+  const under = await run(
+    {
+      ...SECRETS,
+      RATE_LIMITER: fakeRateLimiter({
+        spent: { "grokbot:thread:t1": 29, "grokbot:hour": 29, "grokbot:day": 119 },
+      }),
+    },
+    { thread_id: "t1" },
+    () => new Response(null, { status: 200 }),
+  );
+  assert.equal(under.result.isError, undefined, under.text);
+  assert.equal(under.sent.length, 1);
   for (const spent of [{ "grokbot:started:hour": 10 }, { "grokbot:started:day": 30 }] as Array<
     Record<string, number>
   >) {
