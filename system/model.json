@@ -1256,7 +1256,15 @@
       "name": "txasm-books",
       "kind": "bucket",
       "technology": "R2",
-      "description": "Generated abstract books, and the nightly D1 dumps under backups/."
+      "description": "Generated abstract books."
+    },
+    {
+      "id": "txasm-backups",
+      "system": "txasm",
+      "name": "txasm-backups",
+      "kind": "bucket",
+      "technology": "R2",
+      "description": "The nightly D1 dumps and the copy of the uploads bucket."
     },
     {
       "id": "txasm-cron",
@@ -1587,13 +1595,14 @@
     { "from": "txasm-worker", "to": "txasm-books", "kind": "writes" },
     { "from": "txasm-worker", "to": "txasm-browser", "kind": "reads" },
     { "from": "txasm-cron", "to": "txasm-db", "kind": "reads" },
+    { "from": "txasm-cron", "to": "txasm-backups", "kind": "writes" },
     { "from": "julie-worker", "to": "julie-db", "kind": "reads" },
     { "from": "julie-worker", "to": "julie-media", "kind": "writes" },
     { "from": "julie-cron", "to": "julie-db", "kind": "reads" },
     { "from": "julie-cron", "to": "julie-backups", "kind": "writes" },
     { "from": "capsid-backups-mirror", "to": "capsid-media", "kind": "reads" },
     { "from": "capsid-backups-mirror", "to": "germomics-backups", "kind": "reads" },
-    { "from": "capsid-backups-mirror", "to": "txasm-books", "kind": "reads" },
+    { "from": "capsid-backups-mirror", "to": "txasm-backups", "kind": "reads" },
     { "from": "capsid-backups-mirror", "to": "foxing-backups", "kind": "reads" },
     { "from": "capsid-backups-mirror", "to": "foxhound-backups", "kind": "reads" },
     { "from": "capsid-backups-mirror", "to": "website-backups", "kind": "reads" },
