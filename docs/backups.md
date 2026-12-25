@@ -49,7 +49,7 @@ The dump is D1 plus one KV pin (`backup:last-ok`, in `_kv.json`).
 
 ## Bucket locks
 
-Each bucket that holds d1-dump runs has one R2 lock rule, `backups-json-13d`: prefix `backups/json/`, 13 days. A delete or overwrite there (a buggy prune, a leaked R2 token) is refused for a dump's first 13 days; older dumps are protected by the Amazon copy. Nothing else in a bucket is locked: the rule never covers `backups/markdown/` or media. Locks guard against object-level access, not against a token that can edit the bucket's configuration. Buckets: `dustinedwards-backups`, `carrel-backups`, `capsid-media`, `germomics-backups`, `txasm-books`, `foxing-backups`, `foxhound-backups`, `julieedwards-backups`.
+Each bucket that holds d1-dump runs has one R2 lock rule, `backups-json-13d`: prefix `backups/json/`, 13 days. A delete or overwrite there (a buggy prune, a leaked R2 token) is refused for a dump's first 13 days; older dumps are protected by the Amazon copy. Nothing else in a bucket is locked: the rule never covers `backups/markdown/` or media. Locks guard against object-level access, not against a token that can edit the bucket's configuration. Buckets: `dustinedwards-backups`, `carrel-backups`, `capsid-media`, `germomics-backups`, `txasm-backups`, `foxing-backups`, `foxhound-backups`, `julieedwards-backups`.
 
 ```
 npx wrangler r2 bucket lock list <bucket>

@@ -1,12 +1,11 @@
 // /backup/credential mints a read credential only for a bucket named here: the bucket comes from this
 // pinned table, never from the request or an editable row such as ops_sites.
-// Each site dumps into its own bucket under d1-dump's prefix (BACKUP_DUMP_PREFIX in
-// src/signed-requests.ts); txasm dumps into its books bucket.
+// Each site dumps into its own bucket under d1-dump's prefix (BACKUP_DUMP_PREFIX in src/signed-requests.ts).
 // The watcher compares `database` with every D1 database a Worker binds, so one with no Amazon copy is a finding.
 export const OFFACCOUNT_SOURCES = {
   capsid: { bucket: "capsid-media", database: "capsid" },
   germomics: { bucket: "germomics-backups", database: "germomics" },
-  txasm: { bucket: "txasm-books", database: "txasm" },
+  txasm: { bucket: "txasm-backups", database: "txasm" },
   foxing: { bucket: "foxing-backups", database: "foxing" },
   foxhound: { bucket: "foxhound-backups", database: "foxhound" },
   dustinedwards: { bucket: "dustinedwards-backups", database: "dustinedwards" },
