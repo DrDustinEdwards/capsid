@@ -40,8 +40,8 @@ const NAMES: Record<string, string> = {
 const MESSAGE_ID = bounded(64).regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 // Which agent is calling, by the name its client registered with. A label among the admin's own logins, not a
-// permission. No name is Claude, the caller before there were others; an unrecognised one is nobody's mailbox.
-export function party(client: string | undefined): string {
+// permission. No name is Claude, the caller before there were others; an unrecognized one is nobody's mailbox.
+function party(client: string | undefined): string {
   if (!client) return "claude";
   const name = client.toLowerCase();
   if (name.includes("claude")) return "claude";
