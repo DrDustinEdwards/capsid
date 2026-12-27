@@ -71,6 +71,9 @@
       "@modelcontextprotocol/client": "$@modelcontextprotocol/client",
       "@modelcontextprotocol/sdk": "1.32.3"
     },
+    "linkedom": {
+      "htmlparser2": "$htmlparser2"
+    },
     "sharp": "0.35.6",
     "undici": "8.14.1"
   },
