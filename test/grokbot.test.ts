@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { defaultScopes } from "../src/agents-schema.ts";
-import { buildAdminServer, buildServer } from "../src/server.ts";
+import { buildServer } from "../src/server.ts";
 import { fakeD1, fakeEnv, fakeRateLimiter } from "./fakes.ts";
 
 const URL_SECRET = "https://bot.example.com/hooks/sample-routine";
@@ -24,7 +24,7 @@ async function run(
   const d1 = fakeD1();
   const logged: string[] = [];
   env = { TOOL_CALL_LOG: logTo(logged), ...env };
-  const server = buildAdminServer(
+  const server = buildServer(
     fakeEnv({ DB: d1.db, ...env }),
     adminAgentForEmail("admin@example.com"),
   );
@@ -137,7 +137,7 @@ test("sends with the bearer key, takes any bot's answer by message_id once, hand
       replies.push((await answer(body.message_id)).isError ? "refused" : "stored");
       await bot.close();
       const admin = await connect(
-        buildAdminServer(fakeEnv({ DB: d1.db }), adminAgentForEmail("admin@example.com")),
+        buildServer(fakeEnv({ DB: d1.db }), adminAgentForEmail("admin@example.com")),
       );
       const read = (await admin.call("capsid_message_grokbot", {
         action: "read_reply",
@@ -281,4 +281,64 @@ test("a webhook that times out keeps the reply slot and tells the caller to poll
   assert.match(text, /Do not send it again: poll read_reply with message_id /);
   assert.doesNotMatch(text, /Not delivered/);
   assert.equal(audit.length, 1);
+});
+
+test("another model signed in as the admin shares the mailbox: each takes only its own, and a send to a bot names it", async () => {
+  const d1 = fakeD1();
+  const env = fakeEnv({ DB: d1.db, ...SECRETS });
+  const agent = adminAgentForEmail("admin@example.com");
+  const claude = await connect(buildServer(env, agent, "c1", "Claude"));
+  const codex = await connect(buildServer(env, agent, "c2", "Codex"));
+  const sentTo: Array<{ from: string }> = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    sentTo.push(JSON.parse(init.body as string));
+    return new Response(null, { status: 200 });
+  }) as typeof fetch;
+  const send = (who: typeof claude, message: string, to: string) =>
+    who.call("capsid_message_grokbot", { message, thread: "Sample thread", to });
+  const inbox = async (who: typeof claude) =>
+    (await who.call("capsid_message_grokbot", { action: "inbox" })).content[0].text;
+  try {
+    await send(codex, "check 3302", "claude");
+    await send(claude, "check 9917", "chatgpt");
+    const bot = await connect(buildServer(env, grokbotAgent()));
+    await bot.call("capsid_reply_grokbot", { message: "check 5150" });
+    await bot.close();
+    assert.equal(sentTo.length, 0, "a model's inbox has no webhook");
+    const codexGot = await inbox(codex);
+    assert.match(codexGot, /check 9917/);
+    assert.doesNotMatch(codexGot, /check 3302|check 5150/);
+    const claudeGot = await inbox(claude);
+    assert.match(claudeGot, /ChatGPT: Sample thread[^]*check 3302/);
+    assert.match(claudeGot, /"from": "grok"[^]*check 5150|check 5150/);
+    assert.doesNotMatch(claudeGot, /check 9917/);
+    await send(codex, "check 7004", "front");
+    assert.equal(sentTo[0].from, "ChatGPT: Sample thread");
+  } finally {
+    globalThis.fetch = original;
+    await claude.close();
+    await codex.close();
+  }
+});
+
+test("REFUSES the mailbox to an agent key and to a sign-in that did not allow changes", async () => {
+  const d1 = fakeD1();
+  const readOnly = adminAgentForEmail("admin@example.com");
+  readOnly.scopes = { ...readOnly.scopes, grants: ["read"] };
+  for (const agent of [grokbotAgent(), readOnly]) {
+    const caller = await connect(buildServer(fakeEnv({ DB: d1.db }), agent));
+    const call = caller.call("capsid_message_grokbot", {
+      message: "check 1200",
+      thread: "Sample thread",
+      to: "claude",
+    });
+    const result = await call.catch((err: Error) => ({
+      isError: true,
+      content: [{ text: err.message }],
+    }));
+    await caller.close();
+    assert.equal(result.isError, true);
+  }
+  assert.equal(d1.rows("grokbot_replies").length, 0);
 });

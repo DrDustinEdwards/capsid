@@ -1934,7 +1934,7 @@
           "kind": "serves",
           "to": "capsid-agents",
           "toward": "capsid-worker",
-          "text": "Sent: a Claude session calls Message the Grok Bots, an admin tool, with its message and its thread."
+          "text": "Sent: a Claude session calls Message the other agents, an admin-only tool, with its message and its thread."
         },
         {
           "from": "capsid-worker",
