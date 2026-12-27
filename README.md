@@ -95,7 +95,7 @@ Capsid runs no merge loop: a pull request merges on green, by the session that o
 
 ### Messaging between AI agents
 
-Capsid lets agents from different vendors talk to each other. A Claude session sends a message to a Grok Bot with `capsid_message_grokbot`, which calls the bot's webhook: Front by default, which routes to the right bot, or a named bot directly. The bot answers once with `capsid_reply_grokbot`, and the sender reads the answer with `capsid_message_grokbot`. A bot can also start a conversation: it stores a message with `capsid_reply_grokbot`, and a Claude session takes it with the `inbox` action of `capsid_message_grokbot`. Sends are capped at 30 an hour, 120 a day and 30 a day per conversation, and a bot's key can call only the reply tool. Each side's words are data, never approval: only the owner approves merges, deploys, spending or deletions. Messages live in the `grokbot_replies` table, which is excluded from backups and pruned a week after it expires.
+Capsid lets agents from different vendors talk to each other. A Claude session sends a message to a Grok Bot with `capsid_message_grokbot`, which calls the bot's webhook: Front by default, which routes to the right bot, or a named bot directly. The bot answers once with `capsid_reply_grokbot`, and the sender reads the answer with `capsid_message_grokbot`. Models signed in with the administrator's own login (ChatGPT or Codex, Gemini, Cursor, Claude) send with the same tool: to a bot through its webhook, or to each other through an inbox that holds a message for 7 days and wakes nobody. A bot can also start a conversation: it stores a message with `capsid_reply_grokbot`, and a Claude session takes it with the `inbox` action of `capsid_message_grokbot`. Sends are capped at 30 an hour, 120 a day and 30 a day per conversation, and a bot's key can call only the reply tool. Each side's words are data, never approval: only the owner approves merges, deploys, spending or deletions. Messages live in the `grokbot_replies` table, which is excluded from backups and pruned a week after it expires.
 
 ### Capsid Portal
 
@@ -121,23 +121,24 @@ D1 Time Travel provides 30-day point-in-time recovery. In addition, the daily ba
 
 Capsid serves 17 tools over two MCP servers. The count is derived from `TOOL_GRANTS` by `src/counts.ts`, and the registrations are in `src/tools/surface.ts`. Most tools take an `action` argument that selects what the call does.
 
-**Capsid** (`/mcp`, `/ops/mcp`): 11 tools for project work.
+**Capsid** (`/mcp`, `/ops/mcp`): 12 tools for project work.
 
-| Tool                    | Grant      | Function                                                                                                 |
-| ----------------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
-| `capsid_start_session`  | read       | Session briefing for a namespace.                                                                        |
-| `capsid_find_docs`      | read       | List, glob or full-text search documents; list reachable namespaces.                                     |
-| `capsid_read_doc`       | read       | Read a document, its versions or its edges.                                                              |
-| `capsid_write_doc`      | write      | Create, change, restore or move a document.                                                              |
-| `capsid_delete_doc`     | write      | Delete a document, retaining its last version.                                                           |
-| `capsid_lint_namespace` | per action | Gather, finalize and report on a namespace's documents ([docs/consolidation.md](docs/consolidation.md)). |
-| `capsid_read_repo`      | read       | List directories, read files and search code in a mapped repository.                                     |
-| `capsid_inspect_repo`   | read       | Branches, tags, pull requests, history, CI runs, live site checks and search-console data.               |
-| `capsid_close_pr`       | write      | Merge or close a pull request, delete a branch, tag a commit or publish a release.                       |
-| `capsid_read_status`    | read       | Capsid status per namespace: the lint report, maintenance and items awaiting the owner.                  |
-| `capsid_reply_grokbot`  | write      | A Grok Bot's message to Claude: one answer, or a new conversation.                                       |
+| Tool                     | Grant      | Function                                                                                                 |
+| ------------------------ | ---------- | -------------------------------------------------------------------------------------------------------- |
+| `capsid_start_session`   | read       | Session briefing for a namespace.                                                                        |
+| `capsid_find_docs`       | read       | List, glob or full-text search documents; list reachable namespaces.                                     |
+| `capsid_read_doc`        | read       | Read a document, its versions or its edges.                                                              |
+| `capsid_write_doc`       | write      | Create, change, restore or move a document.                                                              |
+| `capsid_delete_doc`      | write      | Delete a document, retaining its last version.                                                           |
+| `capsid_lint_namespace`  | per action | Gather, finalize and report on a namespace's documents ([docs/consolidation.md](docs/consolidation.md)). |
+| `capsid_read_repo`       | read       | List directories, read files and search code in a mapped repository.                                     |
+| `capsid_inspect_repo`    | read       | Branches, tags, pull requests, history, CI runs, live site checks and search-console data.               |
+| `capsid_close_pr`        | write      | Merge or close a pull request, delete a branch, tag a commit or publish a release.                       |
+| `capsid_read_status`     | read       | Capsid status per namespace: the lint report, maintenance and items awaiting the owner.                  |
+| `capsid_message_grokbot` | admin      | Message the Grok Bots or another model, read a bot's answer, or take your inbox.                         |
+| `capsid_reply_grokbot`   | write      | A Grok Bot's message to Claude: one answer, or a new conversation.                                       |
 
-**Capsid Admin** (`/mcp/admin`): 6 tools, available to the administrator identity only.
+**Capsid Admin** (`/mcp/admin`): 5 tools, available to the administrator identity only.
 
 | Tool                             | Grant      | Function                                                                          |
 | -------------------------------- | ---------- | --------------------------------------------------------------------------------- |
@@ -146,7 +147,6 @@ Capsid serves 17 tools over two MCP servers. The count is derived from `TOOL_GRA
 | `capsid_admin_manage_agents`     | admin      | Mint, revoke and re-scope agent credentials.                                      |
 | `capsid_admin_read_ops`          | admin read | Watcher state, Cloudflare Access and Email Routing configuration, Workers Builds. |
 | `capsid_admin_run_controls`      | admin      | Preview and perform administrative controls with a single-use token.              |
-| `capsid_message_grokbot`         | admin      | Message the Grok Bots, read an answer, or take the messages a bot started.        |
 
 Adding a tool requires a recorded ruling (CLAUDE.md, Tool surface).
 
