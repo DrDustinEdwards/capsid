@@ -13,11 +13,10 @@ permissions:
 
 jobs:
   drift:
-    uses: DrDustinEdwards/devkit/.github/workflows/access-drift.yml@b064e901b338aaf71ac16dcda380b73e47a12120 # v1.0.5
+    uses: DrDustinEdwards/devkit/.github/workflows/access-drift.yml@d4e5cd35a5978e7a86d5d26d77a8c4111a4b08d1 # v1.1.0
     with:
       app: Capsid
       admins-url: https://portal.dustinedwards.info/admin/access-drift
-      site-runtime-ref: v0.191.0
     secrets:
       ACCESS_READ_TOKEN: ${{ secrets.ACCESS_READ_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
