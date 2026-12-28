@@ -32,7 +32,7 @@
     "lightningcss": "1.33.0",
     "mdast-util-gfm": "3.1.0",
     "mdast-util-to-markdown": "2.2.6",
-    "rolldown": "1.5.1"
+    "rolldown": "1.6.0"
   },
   "overrides": {
     "capsomer": {
