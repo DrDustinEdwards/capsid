@@ -103,7 +103,7 @@ export function redirectedOffSite(res: Response, origin: string): string | null 
 }
 
 /** One GET of a site's page; one that cannot be judged says why in `problem`. */
-export async function readPage(
+export async function fetchPage(
   fetchImpl: FetchLike,
   origin: string,
   path: string,
@@ -293,7 +293,7 @@ export async function liveChecks(
       if (f) findings.push(f);
       continue;
     }
-    const page = await readPage(deps.fetchImpl, site.origin, rule.path);
+    const page = await fetchPage(deps.fetchImpl, site.origin, rule.path);
     if (page.problem !== null && page.gated && rule.kind === "nobeacon") {
       summary.pages_read += 1;
       continue;

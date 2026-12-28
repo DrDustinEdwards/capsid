@@ -6,7 +6,7 @@ import {
   MAX_PAGE_BYTES,
   liveChecks,
   parseLiveConfig,
-  readPage,
+  fetchPage,
   type LiveRule,
 } from "../src/live-checks.ts";
 import {
@@ -403,7 +403,7 @@ test("PLANT: a page that cannot be judged says why: an error, a 404, a login red
     ["huge", fetchOf(() => html("x".repeat(MAX_PAGE_BYTES + 1))), /larger than/, false],
   ];
   for (const [name, impl, why, gated] of cases) {
-    const got = await readPage(impl, SITE.origin, "/");
+    const got = await fetchPage(impl, SITE.origin, "/");
     assert.match(got.problem ?? "", why, name);
     assert.equal(got.html, null, name);
     assert.equal(got.gated, gated, `${name} gated`);
