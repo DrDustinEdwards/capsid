@@ -3,7 +3,7 @@ import type { FetchLike } from "./http";
 import { siteForOrigin } from "@dustinedwards/site-runtime/sites";
 import type { Env } from "./env";
 import { healthReport } from "./health";
-import { readPage } from "./live-checks";
+import { fetchPage } from "./live-checks";
 import { probeSite } from "./ops-snapshot";
 import { readSiteRow, sitesFrom } from "./ops-sites";
 import { callSignal } from "./call-signal";
@@ -49,7 +49,7 @@ export async function siteCheck(
     home: false,
   });
 
-  const read = await readPage(fetchImpl, site.origin, page);
+  const read = await fetchPage(fetchImpl, site.origin, page);
   // Graded against the site's registry entry, as the watcher grades it (src/live-checks.ts).
   const headers = read.headers
     ? checkSecurityHeaders(read.headers, { site: siteForOrigin(site.origin) })

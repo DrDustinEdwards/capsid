@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { readSiteConfig } from "./ops-sites";
 import { readSnapshot } from "./ops-snapshot";
-import { readReports } from "./inbox-report";
+import { readInboxReports } from "./inbox-report";
 import { severityOf as worstOf } from "capsomer/behavior/attention-list";
 
 // What an app reports about itself (Carrel's drafts waiting) arrives through POST
@@ -55,7 +55,7 @@ export async function gatherInbox(
     }
   }
 
-  for (const [namespace, items] of await readReports(env.APP_KV, now)) {
+  for (const [namespace, items] of await readInboxReports(env.APP_KV, now)) {
     for (const item of items) add(namespace, item);
   }
 

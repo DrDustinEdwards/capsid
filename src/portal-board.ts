@@ -1,7 +1,7 @@
 import { jsonResponse } from "@dustinedwards/site-runtime/http";
 import { kvCached } from "@dustinedwards/site-runtime/kv-cache";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
-import { overlaps, readThreads } from "./board";
+import { overlaps, readThreadRows } from "./board";
 import type { Env } from "./env";
 import { openHandoffs } from "./handoffs";
 import type { PortalBoard, PortalPrs } from "./ops-types/board";
@@ -58,7 +58,7 @@ async function readBoard(env: Env, now: Date): Promise<PortalBoard> {
       notChecked.push(`the open handoffs: ${errorMessage(err)}`);
       return [];
     }),
-    readThreads(env.DB, THREAD_DAYS, THREADS_MAX).catch((err: unknown) => {
+    readThreadRows(env.DB, THREAD_DAYS, THREADS_MAX).catch((err: unknown) => {
       notChecked.push(`the thread list: ${errorMessage(err)}`);
       return [];
     }),

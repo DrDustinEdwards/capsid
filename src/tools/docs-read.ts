@@ -25,7 +25,7 @@ import { documentEdges, readDocument, searchDocuments } from "../doc-reads";
 import { hybridSearch } from "../doc-index";
 import { DOC_STATUS_LIST, DOC_TYPE_LIST } from "../doc-meta";
 import { checklistOf, isFinished } from "../handoffs";
-import { readThreads } from "../board";
+import { readThreadRows } from "../board";
 import { pullRequestsHere } from "../board-slice";
 import { externalFence } from "../provenance";
 
@@ -165,7 +165,7 @@ export function startSession(ctx: ToolCtx) {
           .all(),
       ]);
       // Other threads that started here in the last day, so a thread sees a sibling mid-change.
-      const workingHere = (await readThreads(db, 1, 60))
+      const workingHere = (await readThreadRows(db, 1, 60))
         .filter((t) => t.namespace === namespace && t.thread !== thread)
         .map((t) => ({
           thread: externalFence("thread-name", namespace, t.thread, 120),
