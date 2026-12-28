@@ -83,7 +83,11 @@ export interface ThreadRow {
 
 // Threads name themselves on capsid_start_session (`thread`), which leaves one conventions-read
 // audit row per thread per hour. The names are as the threads wrote them, unfenced.
-export async function readThreadRows(db: D1Database, days: number, max: number): Promise<ThreadRow[]> {
+export async function readThreadRows(
+  db: D1Database,
+  days: number,
+  max: number,
+): Promise<ThreadRow[]> {
   const { results } = await db
     .prepare(
       `SELECT json_extract(params, '$.thread') AS thread,

@@ -152,7 +152,10 @@ export function reportItems(raw: string | null, now: Date): InboxItem[] {
     : [];
 }
 
-export async function readInboxReports(kv: KVNamespace, now: Date): Promise<Map<string, InboxItem[]>> {
+export async function readInboxReports(
+  kv: KVNamespace,
+  now: Date,
+): Promise<Map<string, InboxItem[]>> {
   const out = new Map<string, InboxItem[]>();
   try {
     const listed = await kv.list({ prefix: REPORT_PREFIX });
