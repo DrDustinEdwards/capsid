@@ -12,7 +12,15 @@ import {
 import { opsAgentFrom } from "../src/ops-live.ts";
 import { OPS_SNAPSHOT_KEY } from "../src/ops-snapshot.ts";
 import { watcherTick, WATCHER_LAST_KEY, type Gathered } from "../src/watcher.ts";
-import { captureErrors, FEED, fakeD1, fakeEnv, fakeKv, fakeRateLimiter } from "./fakes.ts";
+import {
+  captureErrors,
+  FEED,
+  fakeCronLock,
+  fakeD1,
+  fakeEnv,
+  fakeKv,
+  fakeRateLimiter,
+} from "./fakes.ts";
 
 const SECRET = "ops-feed-test-cookie-secret";
 const NOW = new Date("2026-09-28T12:00:00.000Z");
@@ -200,6 +208,23 @@ test("PLANT: the refresh runs a watcher pass even when the cadence says one is n
   assert.equal(audit.actor, "access:admin@example.com");
   assert.equal(JSON.parse(String(audit.params)).ran, true);
   assert.equal(JSON.parse(String(audit.params)).source_address, "198.51.100.4");
+});
+
+test("a pass asked for while another holds the lease does not run", async () => {
+  const kv = fakeKv();
+  const held = fakeEnv({
+    APP_KV: kv.kv,
+    DB: fakeD1().db,
+    CRON_LOCK: fakeCronLock(new Set(["watcher"])),
+  });
+  const report = await watcherTick(held, NOW, gathered, { force: true });
+  assert.deepEqual(report, {
+    ran: false,
+    note: "another watcher pass is running now.",
+    recorded: [],
+    cleared: [],
+  });
+  assert.equal(kv.store.has(WATCHER_LAST_KEY), false);
 });
 
 test("PLANT: a second refresh inside two minutes is refused with 429 and a Retry-After", async () => {

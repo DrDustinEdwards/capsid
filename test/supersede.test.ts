@@ -153,3 +153,19 @@ test("PLANT: an edge to a policy document never marks it superseded", async () =
   assert.deepEqual(report.skipped_canon, ["capsid/policy/live-checks.md"]);
   assert.equal(status(raw, "policy/live-checks.md"), "published");
 });
+
+test("a target closed after the pass read it is not marked, and gets no audit row", async () => {
+  const raw = migratedDb();
+  for (const p of ["new.md", "old.md"]) put(raw, p);
+  link(raw, "new.md", "supersedes", "old.md");
+  const db = d1(raw);
+  const batch = db.batch.bind(db);
+  db.batch = ((statements: Parameters<typeof batch>[0]) => {
+    raw.prepare("UPDATE documents SET status = 'closed' WHERE path = 'old.md'").run();
+    return batch(statements);
+  }) as typeof db.batch;
+
+  assert.deepEqual((await supersedePass(fakeEnv({ DB: db }))).marked, []);
+  assert.equal(status(raw, "old.md"), "closed");
+  assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM audit_log").get()?.n, 0);
+});

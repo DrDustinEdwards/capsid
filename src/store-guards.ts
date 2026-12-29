@@ -183,10 +183,13 @@ export function auditStatement(
   path: string | null,
   params: unknown,
   client?: string,
+  // A condition over ?3 (namespace) and ?4 (path), for a row that must be written only if its
+  // change will be: the statement goes before the change in the same batch.
+  onlyIf?: string,
 ): D1PreparedStatement {
   return db
     .prepare(
-      "INSERT INTO audit_log (actor, action, namespace, path, params, client) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+      `INSERT INTO audit_log (actor, action, namespace, path, params, client) ${onlyIf ? `SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE ${onlyIf}` : "VALUES (?1, ?2, ?3, ?4, ?5, ?6)"}`,
     )
     .bind(actor, action, namespace, path, JSON.stringify(params), clientOf(actor, client));
 }

@@ -1,22 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runQueuedCapsidJobs, runSiteJob } from "../src/site-jobs.ts";
-import { captureErrors, fakeD1, fakeEnv, fakeKv, fakeR2 } from "./fakes.ts";
+import { captureErrors, fakeCronLock, fakeD1, fakeEnv, fakeKv, fakeR2 } from "./fakes.ts";
 
 const DOCS = [{ namespace: "capsid", path: "core.md", body: "core" }];
 const ASK = "capsid:run-now:backup";
-
-// A CronLock namespace whose held leases are the names in `held`.
-function fakeCronLock(held = new Set<string>()) {
-  return {
-    held,
-    idFromName: (name: string) => name,
-    get: (name: string) => ({
-      acquire: async () => (held.has(name) ? null : (held.add(name), name)),
-      release: async () => void held.delete(name),
-    }),
-  };
-}
 
 function makeEnv(seedKv: Record<string, string> = {}) {
   const r2 = fakeR2();
