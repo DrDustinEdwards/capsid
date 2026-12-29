@@ -4,6 +4,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { buildAdminServer } from "../src/server.ts";
 
 import { defaultScopes, serializeScopes } from "../src/agents-schema.ts";
+import { widens } from "../src/agents-admin.ts";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
 import { fakeD1, fakeEnv, type FakeD1 } from "./fakes.ts";
 import { sha256Hex } from "@dustinedwards/site-runtime/encoding";
@@ -205,6 +206,37 @@ test("update_scopes replaces the scopes and records both sides in the audit row"
   assert.match(update?.sql ?? "", /scopes IS \?3/);
   assert.equal(update?.params[2], serializeScopes(defaultScopes(["capsid"])));
   assert.match(audit.sql, /scopes IS \?7/);
+  // Wider than before, so the key waits for the Portal's Activate like a new one.
+  assert.match(update?.sql ?? "", /pending = 1/);
+  assert.equal((body.agent as { pending: boolean }).pending, true);
+  assert.match(String(body.note), /Activate/);
+});
+
+test("update_scopes that only narrows an agent leaves it active", async () => {
+  const { d1, call, close } = await connect(adminAgentForEmail("admin@example.com"), [
+    await liveRow(),
+  ]);
+  const result = await call({ action: "update_scopes", name: "capsid-driver", grants: [] });
+  await close();
+  const body = parse(result);
+  assert.equal(body.ok, true, refusalOf(result));
+  const update = statements(d1).find((r) => /UPDATE agents SET scopes/i.test(r.sql));
+  assert.doesNotMatch(update?.sql ?? "", /pending/);
+  assert.equal((body.agent as { pending: boolean }).pending, false);
+  assert.equal(body.note, undefined);
+});
+
+test("widens is true only when the new scopes reach something the old ones did not", () => {
+  const base = defaultScopes(["capsid"]);
+  const flags = { ...base.flags, can_merge: true };
+  assert.equal(widens(base, { ...base, namespaces: ["capsid"], grants: [] }), false);
+  assert.equal(widens({ ...base, repos: "*" }, { ...base, repos: ["a/b"] }), false);
+  assert.equal(widens(base, { ...base, namespaces: ["capsid", "foxing"] }), true);
+  assert.equal(widens(base, { ...base, namespaces: "*" }), true);
+  assert.equal(widens({ ...base, tools: ["capsid_read_doc"] }, { ...base, tools: "*" }), true);
+  assert.equal(widens(base, { ...base, grants: [...base.grants, "write"] }), true);
+  assert.equal(widens(base, { ...base, flags }), true);
+  assert.equal(widens({ ...base, flags }, base), false);
 });
 
 test("mint refuses a kind the table does not have, and a name that is already taken", async () => {
