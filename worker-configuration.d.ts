@@ -11,6 +11,7 @@ interface __BaseEnv_Env {
 	GITHUB_APP_CLIENT_ID: "Iv23lik2O8SPPksxbc6O";
 	ALERT_FROM: "capsid@dustinedwards.info";
 	EMAIL_ROUTING: "on";
+	CLAUDE_WAKE_URL: "https://api.anthropic.com/v1/claude_code/routines/trig_01QfkFtXHqBn74PrQ6jkDiZj/fire";
 	RATE_LIMITER: DurableObjectNamespace<import("./src/index").RateLimiter>;
 	TOOL_CALL_LOG: DurableObjectNamespace<import("./src/index").ToolCallLog>;
 	CRON_LOCK: DurableObjectNamespace<import("./src/index").CronLock>;
@@ -28,7 +29,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "GITHUB_APP_CLIENT_ID" | "ALERT_FROM" | "EMAIL_ROUTING">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "GITHUB_APP_CLIENT_ID" | "ALERT_FROM" | "EMAIL_ROUTING" | "CLAUDE_WAKE_URL">> {}
 }
 declare module "*.txt" {
 	const value: string;

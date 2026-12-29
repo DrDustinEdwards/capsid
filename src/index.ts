@@ -117,8 +117,11 @@ function withCacheDefault(response: Response, pathname: string): Response {
 // Built once per registration allowlist (the env's), so a changed DCR_REDIRECT_URIS gets a new provider.
 const providers = new Map<string, OAuthProvider<Env>>();
 
+// Google's Antigravity (App, CLI, IDE) registers itself with this callback (antigravity.google/docs/mcp).
+const ANTIGRAVITY_CALLBACK = "https://antigravity.google/oauth-callback";
+
 function dcrAllowlist(env: Env): string {
-  return [...DCR_CALLBACKS, env.DCR_REDIRECT_URIS ?? ""].join(",");
+  return [...DCR_CALLBACKS, ANTIGRAVITY_CALLBACK, env.DCR_REDIRECT_URIS ?? ""].join(",");
 }
 
 function providerFor(env: Env): OAuthProvider<Env> {

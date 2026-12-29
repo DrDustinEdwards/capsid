@@ -4,7 +4,7 @@ import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 // injects, the optional assets binding, and the build stamps.
 export interface Env extends Omit<
   GeneratedEnv,
-  "GITHUB_APP_CLIENT_ID" | "EMAIL" | "ALERT_FROM" | "EMAIL_ROUTING"
+  "GITHUB_APP_CLIENT_ID" | "EMAIL" | "ALERT_FROM" | "EMAIL_ROUTING" | "CLAUDE_WAKE_URL"
 > {
   OAUTH_PROVIDER: OAuthHelpers;
   MAINTENANCE?: string;
@@ -66,6 +66,10 @@ export interface Env extends Omit<
   GROKBOT_WEBHOOK_KEY?: string;
   GROKBOT_SITES_WEBHOOK_URL?: string;
   GROKBOT_SITES_WEBHOOK_KEY?: string;
+  // The routine a model's message to Claude starts: its fire URL (a var) and token (a secret). Without both, the
+  // message only waits in the inbox.
+  CLAUDE_WAKE_URL?: string;
+  CLAUDE_WAKE_TOKEN?: string;
 }
 
 export type RepoEnv = Omit<

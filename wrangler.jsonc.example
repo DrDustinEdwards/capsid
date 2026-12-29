@@ -112,7 +112,10 @@
     // the address stays out of this public repo:
     //   wrangler secret put ALERT_EMAIL
     "ALERT_FROM": "capsid@dustinedwards.info",
-    "EMAIL_ROUTING": "on"
+    "EMAIL_ROUTING": "on",
+    // The routine a model's message to Claude starts (src/tools/grokbot.ts). Inert until the
+    // secret CLAUDE_WAKE_TOKEN is set.
+    "CLAUDE_WAKE_URL": "https://api.anthropic.com/v1/claude_code/routines/trig_01QfkFtXHqBn74PrQ6jkDiZj/fire"
   },
   // No destination_address: ALERT_EMAIL is the one owner of the address, and it must be
   // a verified Email Routing destination or Cloudflare refuses the send.

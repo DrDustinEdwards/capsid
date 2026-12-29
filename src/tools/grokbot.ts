@@ -2,6 +2,7 @@ import { z } from "zod";
 import { limit } from "@dustinedwards/site-runtime/rate-limit";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { outsideResult } from "@dustinedwards/site-runtime/mcp-server";
+import { d1FireStore, fireOnce, routineConfig } from "@dustinedwards/site-runtime/routine";
 import { rateLimiter } from "../http";
 import { bounded } from "../limits";
 import { auditStatement } from "../store-guards";
@@ -25,6 +26,11 @@ const DAILY = [{ limit: 120, windowSeconds: 86_400 }];
 // bot leaves its message here and wakes the routine with an empty body; that thread takes it with inbox.
 const BOT_HOURLY = [{ limit: 10, windowSeconds: 3600 }];
 const BOT_DAILY = [{ limit: 30, windowSeconds: 86_400 }];
+// A model's message to Claude starts a thread that reads it (Dustin, 2026-12-28). Claude's own sends never do, and the
+// bots fire their own routine, so two agents answering each other can start no more threads than this.
+const WAKES = new Set(["chatgpt", "gemini", "cursor"]);
+const WAKE_HOURLY = [{ limit: 4, windowSeconds: 3600 }];
+const WAKE_DAILY = [{ limit: 12, windowSeconds: 86_400 }];
 const PREVIEW_CHARS = 200;
 const REPLY_MS = 24 * 3600_000;
 // A model reads its inbox only when a session of it runs, so a message to one waits longer than a bot's reply slot.
@@ -59,6 +65,30 @@ async function spend(ctx: ToolCtx, key: string, rules: typeof HOURLY): Promise<s
   return verdict.status === "limited"
     ? `limited: ${verdict.limit} per ${rules[0].windowSeconds / 3600} h; retry in ${verdict.retryAfterSeconds} s`
     : `the rate limit could not be read, so nothing was sent: ${verdict.detail}`;
+}
+
+// The message is already stored, so a wake that does not happen only says why. The body is {} for the reason above.
+// Each fire starts a thread, so fireOnce records it under the message_id and never repeats it.
+async function wakeClaude(
+  ctx: ToolCtx,
+  message_id: string,
+): Promise<{ woken: boolean; note: string }> {
+  const waits = (why: string) => ({
+    woken: false,
+    note: `Claude was not woken (${why}); it reads this when a session of it takes the inbox.`,
+  });
+  const config = routineConfig(ctx.env.CLAUDE_WAKE_URL, ctx.env.CLAUDE_WAKE_TOKEN);
+  if ("missing" in config) return waits("the wake is not set up");
+  const refusal =
+    (await spend(ctx, "grokbot:wake:hour", WAKE_HOURLY)) ??
+    (await spend(ctx, "grokbot:wake:day", WAKE_DAILY));
+  if (refusal) return waits(refusal);
+  const fired = await fireOnce(d1FireStore(ctx.db), message_id, config, "", {
+    fetcher: (url, init) => fetch(url, { ...init, body: "{}" }),
+  });
+  return fired.ok
+    ? { woken: true, note: "A Claude thread was started to read it." }
+    : waits(fired.error);
 }
 
 // A failed audit write must not hide a write that happened, or the caller would repeat it.
@@ -107,13 +137,14 @@ export function sendToGrokbot(ctx: ToolCtx): Action {
 
       const message_id = crypto.randomUUID();
       const now = Date.now();
-      const record = (status: number | null) =>
+      const record = (status: number | null, woken?: boolean) =>
         audit(ctx, "grokbot-message", {
           to,
           thread,
           thread_id: conversation,
           message_id,
           status,
+          woken,
           preview: message.slice(0, PREVIEW_CHARS),
         });
       if (!url || !key) {
@@ -132,12 +163,14 @@ export function sendToGrokbot(ctx: ToolCtx): Action {
             to,
           )
           .run();
-        await record(null);
+        const wake =
+          to === "claude" && WAKES.has(sender) ? await wakeClaude(ctx, message_id) : null;
+        await record(null, wake?.woken);
         return ok({
           stored: true,
           thread_id: conversation,
           message_id,
-          note: `Waiting in ${NAMES[to]}'s inbox for 7 days. Nothing wakes it: it reads this when a session of it takes the inbox.`,
+          note: `Waiting in ${NAMES[to]}'s inbox for 7 days. ${wake?.note ?? "Nothing wakes it: it reads this when a session of it takes the inbox."}`,
         });
       }
       await ctx.db
@@ -198,7 +231,7 @@ export function readGrokbotReply(ctx: ToolCtx): Action {
   return action({ message_id: MESSAGE_ID }, async ({ message_id }) => {
     const row = await ctx.db
       .prepare(
-        "SELECT thread_id, expires_at, reply, replied_at FROM grokbot_replies WHERE message_id = ?1",
+        "SELECT thread_id, expires_at, reply, replied_at, sender, recipient, taken_at FROM grokbot_replies WHERE message_id = ?1",
       )
       .bind(message_id)
       .first<{
@@ -206,8 +239,20 @@ export function readGrokbotReply(ctx: ToolCtx): Action {
         expires_at: number;
         reply: string | null;
         replied_at: number | null;
+        sender: string | null;
+        recipient: string | null;
+        taken_at: number | null;
       }>();
     if (!row) return fail(`No message ${message_id} was sent, or it was pruned.`);
+    // A mailbox row holds the sender's own words where a bot's answer would be, so its sender is told only whether
+    // the other side has taken it.
+    const caller = party(ctx.client);
+    if (row.sender === caller && (row.recipient ?? "claude") !== caller)
+      return ok({
+        state: row.taken_at ? "taken" : "waiting",
+        thread_id: row.thread_id,
+        note: "An answer, if one is sent, comes to your inbox.",
+      });
     // The bot reads the web, so its text is marked as outside data like a repo file.
     if (row.reply !== null)
       return outsideResult("grokbot", {
@@ -275,29 +320,27 @@ export function replyToClaude(ctx: ToolCtx): Action {
           (await spend(ctx, `grokbot:thread:${conversation}`, PER_THREAD_DAY));
         if (refusal) return fail(`Not stored. ${refusal}`);
         const started = crypto.randomUUID();
+        // A Grok Bot comes by agent key, which names no client.
+        const sender = ctx.client ? party(ctx.client) : "grok";
         await ctx.db
           .prepare(
             "INSERT INTO grokbot_replies (message_id, thread_id, created_at, expires_at, reply, replied_at, started_by_bot, sender) VALUES (?1, ?2, ?3, ?4, ?5, ?3, 1, ?6)",
           )
-          // A Grok Bot comes by agent key, which names no client.
-          .bind(
-            started,
-            conversation,
-            now,
-            now + REPLY_MS,
-            message,
-            ctx.client ? party(ctx.client) : "grok",
-          )
+          .bind(started, conversation, now, now + REPLY_MS, message, sender)
           .run();
+        const wake = WAKES.has(sender) ? await wakeClaude(ctx, started) : null;
         await audit(ctx, "grokbot-start", {
           message_id: started,
           thread_id: conversation,
+          woken: wake?.woken,
           preview: message.slice(0, PREVIEW_CHARS),
         });
         return ok({
           stored: true,
           thread_id: conversation,
-          next: "Wake the Claude routine by POSTing its fire URL with the body {} (no text); the thread it starts collects this message.",
+          next:
+            wake?.note ??
+            "Wake the Claude routine by POSTing its fire URL with the body {} (no text); the thread it starts collects this message.",
         });
       }
       // The guard is in the UPDATE, so two answers racing for one slot cannot both land.
