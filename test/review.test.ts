@@ -5,6 +5,7 @@ import {
   keepReview,
   reviewCaller,
   reviewKey,
+  unreadFiles,
   reviewScope,
   skippable,
   REVIEW_OWNER_ID,
@@ -123,9 +124,11 @@ test("money, migrations, CI, scripts and deploy configuration are never skipped"
     assert.equal(skippable(path), true, path);
 });
 
-test("a verdict is kept per head commit, so a later push is reviewed again", () => {
+test("a verdict is kept per head and base commit, so a later push or a moved base is reviewed again", () => {
   const who = { owner: "Example", repo: "Sample", pr: 7 };
-  assert.notEqual(reviewKey(who, "a".repeat(40)), reviewKey(who, "b".repeat(40)));
+  const [a, b] = ["a".repeat(40), "b".repeat(40)];
+  assert.notEqual(reviewKey(who, { head: a, base: a }), reviewKey(who, { head: b, base: a }));
+  assert.notEqual(reviewKey(who, { head: a, base: a }), reviewKey(who, { head: a, base: b }));
 });
 
 test("keepReview keeps an approval and a skip, and never an error or a BLOCK, so a re-run asks again", () => {
@@ -165,6 +168,22 @@ test("a long diff is read whole, in parts of whole files", () => {
   assert.match(long, /too long to show/);
   assert.equal(long.length, 200);
   assert.ok(next.includes("src/a.ts"));
+  // What was not read whole is named: the cut file and one with changes and no text, never a lockfile,
+  // a removed file or a bare rename.
+  assert.deepEqual(
+    unreadFiles(
+      [
+        { filename: "big.ts", patch: "y".repeat(500) },
+        files[0],
+        { filename: "blob.bin", additions: 3 },
+        { filename: "moved.ts", status: "renamed" },
+        { filename: "gone.ts", status: "removed", deletions: 9 },
+        { filename: "package-lock.json", patch: "z".repeat(500) },
+      ],
+      200,
+    ),
+    ["big.ts", "blob.bin"],
+  );
 });
 
 test("the parts' reports join into the worst verdict, its findings first", () => {

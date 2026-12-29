@@ -189,19 +189,37 @@ async function readRules(env: Env, who: ReviewCaller, base: string): Promise<str
   return resp.ok ? (await resp.text()).slice(0, MAX_CONTEXT_CHARS) : "";
 }
 
+const sectionOf = (f: PrFileRow): string =>
+  LOCKFILE.test(f.filename)
+    ? `--- ${f.filename} (${f.status ?? "modified"}; a lockfile, not shown)\n`
+    : `--- ${f.filename} (${f.status ?? "modified"}${f.previous_filename ? `, was ${f.previous_filename}` : ""})\n${f.patch ?? "(no text diff: binary or too large)"}\n`;
+
 /** The diff as the model reads it, in parts of whole files: each file's patch under its name, lockfiles left out. */
 export function diffParts(files: readonly PrFileRow[], max = MAX_DIFF_CHARS): string[] {
   const parts = [""];
   for (const f of files) {
-    const section = LOCKFILE.test(f.filename)
-      ? `--- ${f.filename} (${f.status ?? "modified"}; a lockfile, not shown)\n`
-      : `--- ${f.filename} (${f.status ?? "modified"}${f.previous_filename ? `, was ${f.previous_filename}` : ""})\n${f.patch ?? "(no text diff: binary or too large)"}\n`;
+    const section = sectionOf(f);
     if (parts[parts.length - 1] && parts[parts.length - 1].length + section.length > max)
       parts.push("");
     parts[parts.length - 1] +=
       section.length > max ? section.slice(0, max - CUT.length) + CUT : section;
   }
   return parts;
+}
+
+/** The changed files the model did not read whole: a diff cut at the limit, or one GitHub gave no text for.
+ *  A removed file, a lockfile and a rename with no change have nothing to read. The verdict names them, so an APPROVE does not cover them. */
+export function unreadFiles(files: readonly PrFileRow[], max = MAX_DIFF_CHARS): string[] {
+  return files
+    .filter(
+      (f) =>
+        !LOCKFILE.test(f.filename) &&
+        f.status !== "removed" &&
+        (f.patch === undefined
+          ? (f.additions ?? 0) + (f.deletions ?? 0) > 0
+          : sectionOf(f).length > max),
+    )
+    .map((f) => f.filename);
 }
 
 const SYSTEM = [
@@ -248,8 +266,9 @@ async function record(
   }).run();
 }
 
-export const reviewKey = (who: ReviewCaller, head: string): string =>
-  `review:${who.owner}/${who.repo}:${who.pr}:${head}`.toLowerCase();
+/** Keyed on the base too: the same head against a base that moved is a different diff, under rules that may have changed. */
+export const reviewKey = (who: ReviewCaller, pull: Pick<Pull, "head" | "base">): string =>
+  `review:${who.owner}/${who.repo}:${who.pr}:${pull.head}:${pull.base}`.toLowerCase();
 
 /** An error and a BLOCK are not kept, so a re-run of the same commit asks again. */
 export function keepReview(r: ReviewResult): boolean {
@@ -268,7 +287,7 @@ export async function handleReviewRun(request: Request, env: Env): Promise<Respo
   }
   const result = await kvCached(
     env.APP_KV,
-    reviewKey(who, pull.head),
+    reviewKey(who, pull),
     { ttl: CACHE_TTL_S, keep: keepReview },
     () => reviewPull(env, who, pull, full),
   );
@@ -327,9 +346,14 @@ async function reviewPull(
           if (!report) throw new Error("the model's answer was not a verdict");
           return report;
         });
+        const joined = joinReports(reports);
+        const unread = unreadFiles(files);
         result = {
           status: "reviewed",
-          ...joinReports(reports),
+          ...joined,
+          summary: unread.length
+            ? `${joined.summary} Not reviewed whole (the diff is too long or not text): ${unread.join(", ")}.`
+            : joined.summary,
           model: REVIEW_MODEL,
           head_sha: pull.head,
         };
