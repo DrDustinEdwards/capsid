@@ -186,6 +186,16 @@ test("the site is set first, then Carrel, with the same value, and the answer sa
   assert.equal(audits[0].namespace, "sample");
 });
 
+test("a site whose Worker is not the one the preview named gets no key", async () => {
+  const { db } = siteDb();
+  const cf = cloudflare(OK, OK);
+  await assert.rejects(
+    setSiteKey(fakeEnv({ DB: db, ...ENV }), "access:admin@example.com", "sample", cf.impl, "other"),
+    /Worker is sample-site now, not the other the preview named\. Nothing was set/,
+  );
+  assert.deepEqual(cf.calls, []);
+});
+
 test("when the site does not take the key, Carrel is not attempted and the answer says nothing changed", async () => {
   const { db } = siteDb();
   const cf = cloudflare(DENIED, OK);

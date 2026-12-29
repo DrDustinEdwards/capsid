@@ -30,7 +30,7 @@ export async function performSiteAction(
       const bad = namespaceNameRefusal(namespace);
       if (bad || !namespace)
         return { ok: false, refusal: bad ?? "site_key_rotate needs a namespace." };
-      const result = await setSiteKey(env, actor, namespace);
+      const result = await setSiteKey(env, actor, namespace, fetch, params.script ?? "");
       // The site refused, so nothing changed.
       if (!result.site.set)
         return {
