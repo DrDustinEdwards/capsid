@@ -8,6 +8,7 @@ import {
   type ActionParams,
   type ActionResult,
   type Plan,
+  operatorFromChatRefusal,
   portalOnlyRefusal,
   type Surface,
   UNKNOWN_ACTION,
@@ -169,6 +170,8 @@ export async function previewControl(
   if (portalOnly) return { ok: false, status: 403, refusal: portalOnly };
   const parsed = paramsFrom(control.name, rawParams);
   if (!parsed.ok) return { ok: false, status: 400, refusal: parsed.refusal };
+  const operator = operatorFromChatRefusal(control.name, parsed.params, surface);
+  if (operator) return { ok: false, status: 403, refusal: operator };
   const plan = await control.plan(env, email, parsed.params, surface);
   if (!plan.ok) return { ok: false, status: 400, refusal: plan.refusal };
   const { token, expiresAt } = await mintConfirm({
@@ -239,6 +242,8 @@ export async function performControl(
         "the confirmation token verifies but its params are not the shape this Worker signs: preview again.",
     };
 
+  const operator = operatorFromChatRefusal(control.name, params, surface);
+  if (operator) return { ok: false, status: 403, refusal: operator };
   const result = await control.perform(env, email, source, now, params, surface);
   if (!result.ok) return { ok: false, status: 400, refusal: result.refusal };
   return { ok: true, action: control.name, result };
