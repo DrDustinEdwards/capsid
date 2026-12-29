@@ -26,6 +26,21 @@ export const portalOnlyRefusal = (action: PortalAction, surface: Surface): strin
     ? `'${action}' runs only from a click in the Portal (https://portal.dustinedwards.info: a site's Setup tab for its key, an agent's drawer to activate it), so text a session read can never set a key or activate one. Nothing was done.`
     : null;
 
+// A site's operator configuration names the host that is sent that site's operator token. Chat may clear one and
+// change everything else about a site, but only a click sets one: a new row, or a row whose origin chat moved
+// after clearing it, would otherwise send the token wherever text a session read pointed it.
+export const operatorFromChatRefusal = (
+  action: PortalAction,
+  params: Record<string, string | undefined>,
+  surface: Surface,
+): string | null =>
+  surface === "chat" &&
+  (action === "site_add" || action === "site_edit") &&
+  params.operator !== undefined &&
+  params.operator !== "none"
+    ? `'${action}' sets an operator configuration only from the Portal (https://portal.dustinedwards.info, the site's Setup tab): it names the host that is sent the site's operator token. From here, leave operator out to keep the stored one, or pass operator: none to clear it. Nothing was done.`
+    : null;
+
 export const clickAuditAction = (action: PortalAction, surface: Surface): string =>
   `${surface === "portal" ? "portal-" : "control-"}${action}`;
 

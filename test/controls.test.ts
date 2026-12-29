@@ -233,6 +233,19 @@ test("a close without a reason, or a Portal-only control from chat, is refused a
       assert.equal(chat.isError, true, `${control} was previewed from chat`);
       assert.match(chat.content[0].text, /runs only from a click in the Portal/);
     }
+    // Nor can it say where a site's operator token is sent: a new row or an edit takes operator only from the Portal.
+    const operator = JSON.stringify({ path: "/api/operator", auth_var: "SAMPLE_OPERATOR_TOKEN" });
+    for (const [control, params] of [
+      ["site_add", { namespace: "sample-two", origin: "https://elsewhere.example", operator }],
+      [
+        "site_edit",
+        { namespace: "sample", origin: "https://sample.example", revision: "1", operator },
+      ],
+    ] as const) {
+      const chat = await call({ action: "preview", control, params });
+      assert.equal(chat.isError, true, `${control} set an operator from chat`);
+      assert.match(chat.content[0].text, /operator configuration only from the Portal/);
+    }
     assert.deepEqual([d1.recorded, kv.puts], [[], []]);
   } finally {
     await close();
