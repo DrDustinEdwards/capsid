@@ -333,22 +333,30 @@ test("another model signed in as the admin shares the mailbox: each takes only i
   }
 });
 
-test("a model's message to Claude starts its routine with an empty body, up to the cap; no other sender does", async () => {
-  const d1 = fakeD1();
+// Codex and Claude on one mailbox, with the wake routine set up and answering `answer`.
+async function withWake(
+  answer: () => Response,
+  body: (peers: {
+    env: ReturnType<typeof fakeEnv>;
+    codex: Awaited<ReturnType<typeof connect>>;
+    claude: Awaited<ReturnType<typeof connect>>;
+    fired: Array<{ auth: string | null; body: unknown }>;
+    send: (who: Awaited<ReturnType<typeof connect>>, to: string) => Promise<string>;
+  }) => Promise<void>,
+) {
   const env = fakeEnv({
-    DB: d1.db,
+    DB: fakeD1().db,
     CLAUDE_WAKE_URL: "https://api.anthropic.com/v1/claude_code/routines/trig_sample0001/fire",
     CLAUDE_WAKE_TOKEN: "sample-wake-token",
   });
   const agent = adminAgentForEmail("admin@example.com");
   const codex = await connect(buildServer(env, agent, "c1", "Codex"));
   const claude = await connect(buildServer(env, agent, "c2", "Claude"));
-  const bot = await connect(buildServer(env, grokbotAgent()));
   const fired: Array<{ auth: string | null; body: unknown }> = [];
   const original = globalThis.fetch;
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     fired.push({ auth: new Headers(init.headers).get("authorization"), body: init.body });
-    return Response.json({ type: "routine_fire", claude_code_session_id: "session_sample0001" });
+    return answer();
   }) as typeof fetch;
   const send = async (who: typeof claude, to: string) =>
     (
@@ -359,10 +367,24 @@ test("a model's message to Claude starts its routine with an empty body, up to t
       })
     ).content[0].text;
   try {
+    await body({ env, codex, claude, fired, send });
+  } finally {
+    globalThis.fetch = original;
+    await codex.close();
+    await claude.close();
+  }
+}
+
+test("a model's message to Claude starts its routine with an empty body, up to the cap; no other sender does", async () => {
+  const started = () =>
+    Response.json({ type: "routine_fire", claude_code_session_id: "session_sample0001" });
+  await withWake(started, async ({ env, codex, claude, fired, send }) => {
+    const bot = await connect(buildServer(env, grokbotAgent()));
     await send(claude, "chatgpt");
     await send(claude, "claude");
     await send(codex, "gemini");
     await bot.call("capsid_reply_grokbot", { message: "check 6121" });
+    await bot.close();
     assert.equal(fired.length, 0);
     assert.match(await send(codex, "claude"), /A Claude thread was started/);
     assert.deepEqual(fired, [{ auth: "Bearer sample-wake-token", body: "{}" }]);
@@ -372,44 +394,17 @@ test("a model's message to Claude starts its routine with an empty body, up to t
     await send(codex, "claude");
     assert.match(await send(codex, "claude"), /not woken \(limited: 4 per 1 h/);
     assert.equal(fired.length, 4);
-  } finally {
-    globalThis.fetch = original;
-    await codex.close();
-    await claude.close();
-    await bot.close();
-  }
+  });
 });
 
 test("a wake that fails leaves the message waiting and is not tried again", async () => {
-  const env = fakeEnv({
-    DB: fakeD1().db,
-    CLAUDE_WAKE_URL: "https://api.anthropic.com/v1/claude_code/routines/trig_sample0001/fire",
-    CLAUDE_WAKE_TOKEN: "sample-wake-token",
-  });
-  const agent = adminAgentForEmail("admin@example.com");
-  const codex = await connect(buildServer(env, agent, "c1", "Codex"));
-  const claude = await connect(buildServer(env, agent, "c2", "Claude"));
-  const original = globalThis.fetch;
-  let fires = 0;
-  globalThis.fetch = (async () => {
-    fires += 1;
-    return new Response(null, { status: 500 });
-  }) as typeof fetch;
-  try {
-    const sent = await codex.call("capsid_message_grokbot", {
-      message: "check 6130",
-      thread: "Sample thread",
-      to: "claude",
-    });
-    assert.match(sent.content[0].text, /not woken \(500/);
-    assert.equal(fires, 1);
+  const failed = () => new Response(null, { status: 500 });
+  await withWake(failed, async ({ codex, claude, fired, send }) => {
+    assert.match(await send(codex, "claude"), /not woken \(500/);
+    assert.equal(fired.length, 1);
     const inbox = await claude.call("capsid_message_grokbot", { action: "inbox" });
-    assert.match(inbox.content[0].text, /check 6130/);
-  } finally {
-    globalThis.fetch = original;
-    await codex.close();
-    await claude.close();
-  }
+    assert.match(inbox.content[0].text, /check 6120/);
+  });
 });
 
 test("REFUSES the mailbox to an agent key and to a sign-in that did not allow changes", async () => {
