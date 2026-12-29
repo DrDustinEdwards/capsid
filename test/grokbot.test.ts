@@ -322,6 +322,53 @@ test("another model signed in as the admin shares the mailbox: each takes only i
   }
 });
 
+test("a model's message to Claude starts its routine with an empty body, up to the cap; no other sender does", async () => {
+  const d1 = fakeD1();
+  const env = fakeEnv({
+    DB: d1.db,
+    CLAUDE_WAKE_URL: "https://api.anthropic.com/v1/claude_code/routines/trig_sample0001/fire",
+    CLAUDE_WAKE_TOKEN: "sample-wake-token",
+  });
+  const agent = adminAgentForEmail("admin@example.com");
+  const codex = await connect(buildServer(env, agent, "c1", "Codex"));
+  const claude = await connect(buildServer(env, agent, "c2", "Claude"));
+  const bot = await connect(buildServer(env, grokbotAgent()));
+  const fired: Array<{ auth: string | null; body: unknown }> = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    fired.push({ auth: new Headers(init.headers).get("authorization"), body: init.body });
+    return Response.json({ type: "routine_fire", claude_code_session_id: "session_sample0001" });
+  }) as typeof fetch;
+  const send = async (who: typeof claude, to: string) =>
+    (
+      await who.call("capsid_message_grokbot", {
+        message: "check 6120",
+        thread: "Sample thread",
+        to,
+      })
+    ).content[0].text;
+  try {
+    await send(claude, "chatgpt");
+    await send(claude, "claude");
+    await send(codex, "gemini");
+    await bot.call("capsid_reply_grokbot", { message: "check 6121" });
+    assert.equal(fired.length, 0);
+    assert.match(await send(codex, "claude"), /A Claude thread was started/);
+    assert.deepEqual(fired, [{ auth: "Bearer sample-wake-token", body: "{}" }]);
+    // The reply tool starts a conversation too, so it wakes the same way.
+    await codex.call("capsid_reply_grokbot", { message: "check 6122" });
+    await send(codex, "claude");
+    await send(codex, "claude");
+    assert.match(await send(codex, "claude"), /not woken \(limited: 4 per 1 h/);
+    assert.equal(fired.length, 4);
+  } finally {
+    globalThis.fetch = original;
+    await codex.close();
+    await claude.close();
+    await bot.close();
+  }
+});
+
 test("REFUSES the mailbox to an agent key and to a sign-in that did not allow changes", async () => {
   const d1 = fakeD1();
   const readOnly = adminAgentForEmail("admin@example.com");
