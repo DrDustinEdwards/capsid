@@ -270,5 +270,12 @@ test("a backup click is refused when where it would call changed after its previ
   );
   assert.equal(outcome.ok, false);
   assert.match(outcome.ok ? "" : outcome.refusal, /changed after the preview/);
+  // A click that carries no digest is refused the same way.
+  const bare = await runSiteBackups(env, {
+    actor: "access:admin@example.com",
+    via: "portal",
+    targets: undefined,
+  });
+  assert.match(bare.ok ? "" : bare.refusal, /changed after the preview/);
   assert.equal(calls, 0);
 });

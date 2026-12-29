@@ -206,7 +206,7 @@ async function runOne(
 /** Back up now: run_job { backup: true } on one site, or on every site that sets backup: true, at once. */
 export async function runSiteBackups(
   env: Env,
-  args: { namespace?: string; actor: string; via: string; targets?: string },
+  args: { namespace?: string; actor: string; via: string; targets: string | undefined },
   fetchImpl: FetchLike = fetch,
 ): Promise<{ ok: true; runs: BackupRun[] } | { ok: false; refusal: string }> {
   const all = await backupSites(env);
@@ -220,7 +220,8 @@ export async function runSiteBackups(
       ok: false,
       refusal: NO_BACKUP_SITES,
     };
-  if (args.targets !== undefined && (await backupTargetsDigest(targets)) !== args.targets)
+  // Every click carries its preview's digest; one without it is refused like one that differs.
+  if ((await backupTargetsDigest(targets)) !== args.targets)
     return {
       ok: false,
       refusal:
