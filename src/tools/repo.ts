@@ -286,7 +286,7 @@ export function repoActions(ctx: ToolCtx) {
             at,
             "delete_branch",
             namespace,
-            () => pruneMergedBranches(env, namespace, { confirm, keep }, repo),
+            (checked) => pruneMergedBranches(env, namespace, { confirm, keep }, checked),
             { repo },
           );
         }
@@ -300,7 +300,7 @@ export function repoActions(ctx: ToolCtx) {
           at,
           "delete_branch",
           namespace,
-          () => deleteBranch(env, namespace, branch, { force }, repo),
+          (checked) => deleteBranch(env, namespace, branch, { force }, checked),
           { force, repo },
         );
       },
@@ -337,8 +337,8 @@ export function repoActions(ctx: ToolCtx) {
           at,
           "manage_pr",
           namespace,
-          () =>
-            managePr(env, namespace, number, kind, merge_method ?? "squash", repo, sha).catch(
+          (checked) =>
+            managePr(env, namespace, number, kind, merge_method ?? "squash", checked, sha).catch(
               headMovedRefusal(number),
             ),
           { repo },
@@ -365,12 +365,12 @@ export function repoActions(ctx: ToolCtx) {
           at,
           "tag_release",
           namespace,
-          () =>
+          (checked) =>
             tagRelease(
               env,
               namespace,
               { tag, sha, ref, publishRelease, changelogPath: changelog ?? "CHANGELOG.md" },
-              repo,
+              checked,
             ),
           { repo },
         ),
