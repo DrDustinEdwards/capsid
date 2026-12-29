@@ -26,7 +26,7 @@ import {
   docPath,
 } from "../limits";
 import { assembleBody } from "../write-modes";
-import { policyWriteRefusal } from "../policy-docs";
+import { isPolicyPath, policyWriteRefusal } from "../policy-docs";
 import { concurrentEditWarning } from "../server";
 import { canonGuarded, canonRefusal } from "../canon";
 import { ruleDocWriteRefusal } from "../rule-docs";
@@ -92,6 +92,9 @@ function supersedingEdgeRefusal(
       });
       if (refusal)
         return `a ${edge.type} edge to ${target} marks it superseded, so it needs the write grant on ${edge.to_ns}: ${refusal} Nothing was written.`;
+    }
+    if (isPolicyPath(edge.to_ns, edge.to_path)) {
+      return `a ${edge.type} edge to ${target} would retire an autonomy policy document, which only a ruling does. Nothing was written. Use references.`;
     }
     if (canonGuarded(ctx.agent, edge.to_ns, edge.to_path)) {
       return `a ${edge.type} edge to ${target} would mark a canon document superseded, which is the seat's change to make. Nothing was written. Use references, or ask the seat.`;

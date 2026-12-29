@@ -93,6 +93,24 @@ test("PLANT: a supersedes or replaces edge needs the write grant on its target's
   }
 });
 
+test("PLANT: a supersedes edge to a policy document is refused, whatever the write grant", async () => {
+  const raw = fresh();
+  raw.prepare("INSERT INTO namespaces (namespace) VALUES ('capsid')").run();
+  const result = await call(raw, "write", "capsid_write_doc", {
+    action: "write",
+    namespace: "sample",
+    path: "new.md",
+    title: "New",
+    body: "new",
+    links: JSON.stringify([
+      { type: "supersedes", to_ns: "capsid", to_path: "policy/live-checks.md" },
+    ]),
+  });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /autonomy policy document/);
+  assert.deepEqual(edges(raw), []);
+});
+
 test("PLANT: replacing a document's edges records the edges it replaced in the audit row", async () => {
   const raw = fresh();
   const first = [

@@ -1,5 +1,6 @@
 import { isCanonPath } from "./canon";
 import type { Env } from "./env";
+import { isPolicyPath } from "./policy-docs";
 import { auditStatement, snapshotLive } from "./store-guards";
 
 // The daily supersede pass (capsid/research/design-hybrid-search.md 3.3). A document that a live
@@ -9,7 +10,7 @@ import { auditStatement, snapshotLive } from "./store-guards";
 export const SUPERSEDE_ACTOR = "system:supersede-pass";
 // Documents changed per pass, so a bad edge set changes a bounded number.
 export const SUPERSEDE_MAX = 50;
-// Rows read per pass. Canon targets are read and skipped, and are never marked, so they
+// Rows read per pass. Canon and policy targets are read and skipped, and are never marked, so they
 // would hold the window forever if it were only SUPERSEDE_MAX + 1 wide.
 const SUPERSEDE_READ = SUPERSEDE_MAX * 4;
 
@@ -27,7 +28,7 @@ interface Target {
 
 export interface SupersedeReport {
   marked: Array<{ document: string; by: string }>;
-  // Canon targets an edge names, left as they are.
+  // Canon and policy targets an edge names, left as they are.
   skipped_canon: string[];
   more: boolean;
 }
@@ -49,7 +50,7 @@ export async function supersedePass(env: Env): Promise<SupersedeReport> {
     .all<Target>();
   const skipped = new Set<string>();
   const targets = results.filter((t) => {
-    if (!isCanonPath(t.namespace, t.path)) return true;
+    if (!isCanonPath(t.namespace, t.path) && !isPolicyPath(t.namespace, t.path)) return true;
     skipped.add(`${t.namespace}/${t.path}`);
     return false;
   });
