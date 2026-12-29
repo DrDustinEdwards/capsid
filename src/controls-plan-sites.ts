@@ -38,6 +38,7 @@ export async function planSiteAction(
           `If ${target.siteScript} refuses it, nothing changes and Carrel is not touched. If Carrel alone refuses it, the two sides differ and Carrel's calls to the site are refused until you rotate again.`,
         ],
         audit: [`set_site_key by ${actor}`, click],
+        bind: { script: target.siteScript },
       };
     }
     case "site_add": {

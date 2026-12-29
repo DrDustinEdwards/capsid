@@ -113,10 +113,16 @@ export async function setSiteKey(
   actor: string,
   namespace: string,
   fetchImpl: FetchLike = fetch,
+  /** The Worker the preview named. A site row edited since would send the key to another one. */
+  previewed?: string,
 ) {
   const target = await siteKeyTarget(env, namespace);
   if (!target.ok) throw new Error(target.refusal);
   const { token, account, siteScript, carrelSecret } = target;
+  if (previewed !== undefined && previewed !== siteScript)
+    throw new Error(
+      `${namespace}'s Worker is ${siteScript} now, not the ${previewed} the preview named. Nothing was set. Preview again.`,
+    );
 
   const key = mintSiteKey();
   const site = await putSecret(fetchImpl, token, account, siteScript, SITE_SECRET, key);
