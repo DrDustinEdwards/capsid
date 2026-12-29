@@ -4,9 +4,10 @@ import rawModel from "../system/model.json" with { type: "json" };
 import { listInstalledRepos, type InstalledRepo } from "./github/client";
 import { ipKey, limit, limitedResponse } from "@dustinedwards/site-runtime/rate-limit";
 import { rateLimiter } from "./http";
-import { parseSystemModel, toPublic, type SystemModel } from "./system-model";
+import { parseSystemModel, publicRepos, toPublic, type SystemModel } from "./system-model";
 import { readStatsRows, summarize, type StatsRows } from "./public-stats";
 import { buildPublicCode, readCodeMap } from "./public-code";
+import type { PublicCode } from "./public-code-schema";
 import { HOUR_MS } from "./time";
 
 import { errorMessage } from "@dustinedwards/site-runtime/log";
@@ -129,6 +130,12 @@ async function storeCode(
       note: `code maps kept from the last build: ${errorMessage(e)}`,
       failed: true,
     };
+    // Kept, less any repo that is no longer public: a failed build must not keep a private repo's map published.
+    const kept = await env.APP_KV.get<PublicCode>(PUBLIC_CODE_KEY, "json").catch(() => null);
+    const open = new Set(publicRepos(model, privacy).map((r) => r.repo));
+    const maps = kept?.maps?.filter((m) => open.has(m.repo));
+    if (kept && maps && maps.length < kept.maps.length)
+      await env.APP_KV.put(PUBLIC_CODE_KEY, JSON.stringify({ ...kept, maps }));
   }
   await env.APP_KV.put(PUBLIC_CODE_LAST_KEY, now.toISOString());
   return result;

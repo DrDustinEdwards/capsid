@@ -201,6 +201,25 @@ const readersFor = (map: () => unknown): PublicBuildReaders => ({
   codeMap: async (_e, repo) => (repo === "DrDustinEdwards/d1-dump" ? map() : null),
 });
 
+test("a broken map does not keep a since-private repo's map in the last code document", async () => {
+  const last = {
+    version: 1,
+    as_of: "2026-12-01",
+    maps: [{ repo: "DrDustinEdwards/d1-dump" }, { repo: "DrDustinEdwards/foxing" }],
+  };
+  const kv = fakeKv({ seed: { [PUBLIC_CODE_KEY]: JSON.stringify(last) } });
+  await publicBuildTick(
+    fakeEnv({ APP_KV: kv.kv }),
+    NOW,
+    readersFor(() => ({ version: 2 })),
+  );
+  assert.deepEqual(
+    JSON.parse(kv.store.get(PUBLIC_CODE_KEY) ?? "").maps,
+    [{ repo: "DrDustinEdwards/d1-dump" }],
+    "foxing is private now and its map stayed published",
+  );
+});
+
 test("a broken map keeps the last code document and is reported, and the model is still built", async () => {
   const kv = fakeKv({ seed: { [PUBLIC_CODE_KEY]: "last code" } });
   const readers = readersFor(() => ({ version: 2 }));
