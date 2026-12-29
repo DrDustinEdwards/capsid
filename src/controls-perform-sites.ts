@@ -152,7 +152,12 @@ export async function performSiteAction(
       // Capsid's own dump is its backup job.
       if (namespace === CAPSID_NAMESPACE)
         return performSiteAction({ ...c, params: { ...params, name: "backup" } }, "run_job");
-      const outcome = await runSiteBackups(env, { namespace, actor, via: surface });
+      const outcome = await runSiteBackups(env, {
+        namespace,
+        actor,
+        via: surface,
+        targets: params.targets,
+      });
       if (!outcome.ok) return { ok: false, refusal: outcome.refusal };
       state.committed = outcome.runs.some((r) => r.ran);
       if (!state.committed)

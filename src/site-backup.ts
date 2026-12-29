@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { sha256Hex } from "@dustinedwards/site-runtime/encoding";
 import { jsonResponse } from "@dustinedwards/site-runtime/http";
 import { behindGate } from "./portal-auth";
 import type { FetchLike } from "./http";
@@ -49,6 +50,14 @@ export async function backupSites(
     .map((r) => ({ namespace: r.namespace, origin: r.origin, operator: r.operator }))
     .sort((a, b) => a.namespace.localeCompare(b.namespace));
 }
+
+/** Where a backup click would call, as one digest: its preview binds it, so the click calls what the preview named. */
+export const backupTargetsDigest = (sites: BackupSite[]): Promise<string> =>
+  sha256Hex(
+    sites
+      .map((s) => `${s.namespace} ${s.origin}${s.operator.path} ${s.operator.auth_var}`)
+      .join("\n"),
+  );
 
 async function amazonCopies(
   env: Env,
@@ -197,7 +206,7 @@ async function runOne(
 /** Back up now: run_job { backup: true } on one site, or on every site that sets backup: true, at once. */
 export async function runSiteBackups(
   env: Env,
-  args: { namespace?: string; actor: string; via: string },
+  args: { namespace?: string; actor: string; via: string; targets?: string },
   fetchImpl: FetchLike = fetch,
 ): Promise<{ ok: true; runs: BackupRun[] } | { ok: false; refusal: string }> {
   const all = await backupSites(env);
@@ -210,6 +219,12 @@ export async function runSiteBackups(
     return {
       ok: false,
       refusal: NO_BACKUP_SITES,
+    };
+  if (args.targets !== undefined && (await backupTargetsDigest(targets)) !== args.targets)
+    return {
+      ok: false,
+      refusal:
+        "the sites to back up, or where one is called, changed after the preview. Preview again and confirm what it shows now.",
     };
   const runs = await Promise.all(
     targets.map((site) =>

@@ -7,7 +7,8 @@ import {
   toolRefusal,
 } from "../src/site-operator.ts";
 import { failingChecks, repairPlan } from "../src/site-watch.ts";
-import { fakeEnv, fakeRateLimiter } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeRateLimiter } from "./fakes.ts";
+import { backupSites, backupTargetsDigest, runSiteBackups } from "../src/site-backup.ts";
 import { takeLimit } from "../src/site-repair.ts";
 import { convergenceChecks, secretPresence, statusFields } from "../src/site-convergence.ts";
 import type { Env } from "../src/env.ts";
@@ -239,4 +240,35 @@ test("secret presence: each expected name set or not, then the Worker's other na
       { name: "OPERATOR_TOKEN", set: true, expected: false },
     ],
   );
+});
+
+test("a backup click is refused when where it would call changed after its preview, and calls nothing", async () => {
+  const db = fakeD1({
+    sites: [
+      {
+        namespace: "sample",
+        name: "Sample",
+        origin: SITE.origin,
+        platform: "cloudflare",
+        operator: JSON.stringify({ ...OPERATOR, backup: true }),
+      },
+    ],
+  });
+  const env = fakeEnv({ DB: db.db, SAMPLE_OPERATOR_TOKEN: TOKEN });
+  const targets = await backupTargetsDigest(await backupSites(env));
+  db.sql
+    .prepare("UPDATE ops_sites SET operator = json_set(operator, '$.path', '/api/elsewhere')")
+    .run();
+  let calls = 0;
+  const outcome = await runSiteBackups(
+    env,
+    { actor: "access:admin@example.com", via: "portal", targets },
+    async () => {
+      calls++;
+      return new Response("{}");
+    },
+  );
+  assert.equal(outcome.ok, false);
+  assert.match(outcome.ok ? "" : outcome.refusal, /changed after the preview/);
+  assert.equal(calls, 0);
 });
