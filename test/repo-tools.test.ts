@@ -93,6 +93,27 @@ test("a repo named from another namespace is scope-checked against the namespace
   assert.deepEqual(asked, ["b"]);
 });
 
+test("a repo write is handed the repo its scope check named, not the selector to resolve again", async () => {
+  const env = twoNamespaces();
+  const { guardedWrite } = repoGuards({
+    env,
+    db: (env as { DB: unknown }).DB,
+    actor: "agent:a-driver",
+    scope: () => null,
+  } as never);
+  let reached = "";
+  await guardedWrite(
+    { tool: "capsid_close_pr", action: "close" },
+    "manage_pr",
+    "a",
+    async (repo) => {
+      reached = repo;
+      return {};
+    },
+  );
+  assert.equal(reached, "Owner/a-repo");
+});
+
 test("parseReposList defaults the label to primary, and rejects a non-array, an empty array, a bad owner/name and invalid JSON", () => {
   assert.deepEqual(parseReposList('[{"repo":"a/b"}]'), {
     list: [{ repo: "a/b", label: "primary" }],

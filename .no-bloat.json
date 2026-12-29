@@ -12,13 +12,13 @@
     }
   ],
   "baseline": {
-    "measured_at": "1b5faf6",
+    "measured_at": "a1a5fdb",
     "knip (Worker)": {},
     "knip (dashboard)": {},
     "jscpd": {
       "clones": 43,
       "lines": 331,
-      "percentage": 0.38,
+      "percentage": 0.37,
       "unread": 4
     },
     "shared copies": {
@@ -32,11 +32,11 @@
     },
     "tests": {
       "files": 188,
-      "cases": 982
+      "cases": 984
     },
     "comments": {
-      "lines": 3960,
-      "code": 75311,
+      "lines": 3963,
+      "code": 75347,
       "percentage": 5
     }
   }

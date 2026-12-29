@@ -89,6 +89,8 @@ export async function planAction(
           "Its head branch is deleted as capsid_close_pr action close deletes it: never the default branch or a fork's.",
         ],
         audit: [`pr-closed by ${actor}`, click],
+        // The repo this preview named, so a mapping changed before the click cannot send it elsewhere.
+        bind: { repo: full },
       };
     }
     case "revoke_agent": {

@@ -32,7 +32,9 @@ export function repoGuards(ctx: ToolCtx) {
     at: Served,
     action: string,
     namespace: string,
-    fn: () => Promise<Record<string, unknown>>,
+    // Given the repo the scope was asked about, as owner/name: the write selects it by that, so a
+    // mapping changed in between cannot send it elsewhere.
+    fn: (repo: string) => Promise<Record<string, unknown>>,
     // The registrar cannot have checked these: a forced branch delete needs can_merge and a plain
     // one does not.
     intent: { force?: boolean; repo?: string } = {},
@@ -47,7 +49,7 @@ export function repoGuards(ctx: ToolCtx) {
       flags: repoWriteFlags(at.tool, at.action, intent),
     });
     if (refusal) return fail(refusal);
-    const result = await fn();
+    const result = await fn(resolved.full);
     // The mutation already landed and GitHub cannot join a D1 transaction, so a failed audit INSERT
     // is a warning on a success: reporting failure would invite a retry into a second commit.
     try {

@@ -166,6 +166,22 @@ test("an activation carries out only the scopes its preview showed", async () =>
   assert.equal(pending(same), 0);
 });
 
+test("a pull request close reaches only the repo its preview named", async () => {
+  const w = world();
+  const { token } = await previewOk(w, "pr_close", {
+    namespace: "capsid",
+    number: "41",
+    reason: "stale",
+  });
+  w.d1.sql.exec(
+    `UPDATE namespaces SET repos = '[{"repo":"owner/elsewhere","label":"primary"}]' WHERE namespace = 'capsid'`,
+  );
+  const res = await doPerform(w, token);
+  assert.notEqual(res.status, 200);
+  assert.match(await res.text(), /is not mapped to namespace capsid/);
+  assert.deepEqual(auditRows(w.d1), []);
+});
+
 test("a mutator refusal at perform is a 400 with its refusal, and no click row", async () => {
   const w = world();
   const { token } = await previewOk(w, "revoke_agent", { name: "capsid-driver" });
