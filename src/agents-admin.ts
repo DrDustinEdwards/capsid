@@ -12,6 +12,7 @@ import {
   type AgentKind,
   type AgentRow,
   type AgentScopes,
+  type ScopeList,
 } from "./agents-schema";
 import { parseMappedRepos } from "./github/client";
 import { auditStatement, clientOf } from "./store-guards";
@@ -148,6 +149,20 @@ function applyScopes(base: AgentScopes, args: ScopeArgs): AgentScopes {
     }
   }
   return scopes;
+}
+
+const reaches = (before: ScopeList, after: ScopeList): boolean =>
+  before !== "*" && (after === "*" || after.some((name) => !before.includes(name)));
+
+/** Whether `after` lets an agent do anything `before` did not. A tool narrowed to one action reads as wider, which only costs a click. */
+export function widens(before: AgentScopes, after: AgentScopes): boolean {
+  return (
+    reaches(before.namespaces, after.namespaces) ||
+    reaches(before.repos, after.repos) ||
+    reaches(before.tools, after.tools) ||
+    after.grants.some((grant) => !before.grants.includes(grant)) ||
+    SCOPE_FLAGS.some((flag) => after.flags[flag] && !before.flags[flag])
+  );
 }
 
 // Default repos for a mint: every repo the named namespaces map (defaultScopes' "*" would give every agent every
@@ -368,14 +383,17 @@ export async function updateAgentScopes(
     );
   const before = parseScopes(row.scopes);
   const scopes = applyScopes(before, args);
+  // A wider agent waits for Dustin's click in the Portal like a new one: every project thread is the admin, so a
+  // widening a thread was talked into reaches nothing, and until the click the key resolves nothing at all.
+  const waits = row.pending === 1 || widens(before, scopes);
   // Both sides go in the audit row: only the row that changed them says what they were and who widened them.
   const won = await changeWithAudit(
     db,
     actor,
     "agent-rescoped",
     row,
-    { id: row.id, before, after: scopes },
-    "scopes = ?2",
+    { id: row.id, before, after: scopes, ...(waits ? { pending: true } : {}) },
+    waits ? "scopes = ?2, pending = 1" : "scopes = ?2",
     // The scopes this change was computed from: a second update landing first must not be written over.
     "revoked_at IS NULL AND scopes IS {read}",
     serializeScopes(scopes),
@@ -386,5 +404,15 @@ export async function updateAgentScopes(
       "update_scopes",
       `'${name}' was revoked or re-scoped between reading it and re-scoping it. Nothing was changed; read it again and retry.`,
     );
-  return { ok: true, action: "update_scopes", agent: { ...publicAgent(row), scopes }, scopes };
+  return {
+    ok: true,
+    action: "update_scopes",
+    agent: { ...publicAgent(row), scopes, pending: waits },
+    scopes,
+    ...(waits
+      ? {
+          note: "These scopes are wider, so the key resolves nothing until Dustin clicks Activate on the agent in the Portal (https://portal.dustinedwards.info, Agents).",
+        }
+      : {}),
+  };
 }

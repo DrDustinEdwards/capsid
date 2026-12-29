@@ -224,7 +224,7 @@ export const TOOLS: Record<string, ToolSpec> = {
   capsid_admin_manage_agents: {
     title: "Manage agents",
     description:
-      "Scoped credentials, one per caller: mint (returns its key once), list (archived: true for the archive), revoke, or update_scopes (replaces only the axes named). A tools entry tool.action narrows that tool to the actions named.",
+      "Scoped credentials, one per caller: mint (returns its key once), list (archived: true for the archive), revoke, or update_scopes (replaces only the axes named; a wider agent waits for Activate in the Portal again). A tools entry tool.action narrows that tool to the actions named.",
     single: manageAgents,
   },
   capsid_admin_read_ops: {

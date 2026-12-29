@@ -134,12 +134,14 @@ export async function planAction(
       if (!agent) return refused(`no live agent named '${p.name}' is waiting for activation.`);
       const scopes = parseScopes(agent.scopes);
       const flags = SCOPE_FLAGS.filter((f) => scopes.flags[f]);
-      const reach = scopes.namespaces === "*" ? "every namespace" : scopes.namespaces.join(", ");
+      const list = (names: "*" | string[], every: string) =>
+        names === "*" ? every : names.join(", ") || "none";
+      const reach = `${list(scopes.namespaces, "every namespace")} (repos: ${list(scopes.repos, "every repo")}; tools: ${list(scopes.tools, "every tool its grants allow")})`;
       return {
         ok: true,
         changes: [
           `agent ${agent.name} (${agent.kind}): waiting -> active. Its key resolves from the next request.`,
-          `Minted by ${agent.created_by} at ${agent.created_at}, for ${reach} with ${scopes.grants.join(", ") || "no grants"}${flags.length ? ` and the flags ${flags.join(", ")}` : ""}. If you did not ask for this key, revoke it instead.`,
+          `Minted by ${agent.created_by} at ${agent.created_at}, for ${reach} with ${scopes.grants.join(", ") || "no grants"}${flags.length ? ` and the flags ${flags.join(", ")}` : ""}. If you did not ask for this key, or for these scopes, revoke it instead.`,
         ],
         audit: [`agent-activated by ${actor}`, click],
         bind: { scopes: await scopesDigest(agent.scopes) },

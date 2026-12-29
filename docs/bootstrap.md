@@ -104,7 +104,7 @@ A new agent gets read on its named namespaces and no flags. Widen it to what the
 
 A driver opens pull requests with its own GitHub access. A pull request merges on green, by the session that opened it or by GitHub auto-merge; Capsid runs no merge loop.
 
-Widen with `update_scopes` (names the axes it changes, leaves the rest). Revoke with `capsid_admin_manage_agents(action: "revoke", name: ...)`: the row stays, so audit rows still resolve, and the key stops working at once.
+Widen with `update_scopes` (names the axes it changes, leaves the rest); a wider agent waits for Activate in the Portal again. Revoke with `capsid_admin_manage_agents(action: "revoke", name: ...)`: the row stays, so audit rows still resolve, and the key stops working at once.
 
 ### The first agents
 
