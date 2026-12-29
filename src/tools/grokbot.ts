@@ -225,7 +225,7 @@ export function readGrokbotReply(ctx: ToolCtx): Action {
   return action({ message_id: MESSAGE_ID }, async ({ message_id }) => {
     const row = await ctx.db
       .prepare(
-        "SELECT thread_id, expires_at, reply, replied_at FROM grokbot_replies WHERE message_id = ?1",
+        "SELECT thread_id, expires_at, reply, replied_at, sender, recipient, taken_at FROM grokbot_replies WHERE message_id = ?1",
       )
       .bind(message_id)
       .first<{
@@ -233,8 +233,20 @@ export function readGrokbotReply(ctx: ToolCtx): Action {
         expires_at: number;
         reply: string | null;
         replied_at: number | null;
+        sender: string | null;
+        recipient: string | null;
+        taken_at: number | null;
       }>();
     if (!row) return fail(`No message ${message_id} was sent, or it was pruned.`);
+    // A mailbox row holds the sender's own words where a bot's answer would be, so its sender is told only whether
+    // the other side has taken it.
+    const caller = party(ctx.client);
+    if (row.sender === caller && (row.recipient ?? "claude") !== caller)
+      return ok({
+        state: row.taken_at ? "taken" : "waiting",
+        thread_id: row.thread_id,
+        note: "An answer, if one is sent, comes to your inbox.",
+      });
     // The bot reads the web, so its text is marked as outside data like a repo file.
     if (row.reply !== null)
       return outsideResult("grokbot", {

@@ -300,7 +300,15 @@ test("another model signed in as the admin shares the mailbox: each takes only i
   const inbox = async (who: typeof claude) =>
     (await who.call("capsid_message_grokbot", { action: "inbox" })).content[0].text;
   try {
-    await send(codex, "check 3302", "claude");
+    const toClaude = JSON.parse((await send(codex, "check 3302", "claude")).content[0].text);
+    const readBack = async () =>
+      (
+        await codex.call("capsid_message_grokbot", {
+          action: "read_reply",
+          message_id: toClaude.message_id,
+        })
+      ).content[0].text;
+    assert.match(await readBack(), /"waiting"/);
     await send(claude, "check 9917", "chatgpt");
     const bot = await connect(buildServer(env, grokbotAgent()));
     await bot.call("capsid_reply_grokbot", { message: "check 5150" });
@@ -313,6 +321,9 @@ test("another model signed in as the admin shares the mailbox: each takes only i
     assert.match(claudeGot, /ChatGPT: Sample thread[^]*check 3302/);
     assert.match(claudeGot, /"from": "grok"[^]*check 5150|check 5150/);
     assert.doesNotMatch(claudeGot, /check 9917/);
+    const after = await readBack();
+    assert.match(after, /"taken"/);
+    assert.doesNotMatch(after, /check 3302|replied/);
     await send(codex, "check 7004", "front");
     assert.equal(sentTo[0].from, "ChatGPT: Sample thread");
   } finally {
