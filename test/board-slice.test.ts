@@ -39,6 +39,10 @@ test("a thread's start packet carries its own namespace's open pull requests and
   assert.deepEqual(out.overlaps, [{ repo: "o/capsid", pr: 1, other: 2, files: ["src/a.ts"] }]);
   assert.deepEqual(out.not_checked, ["o/capsid#1 files: 404"]);
   assert.match(out.open[0]!.title, /Fix it/);
+
+  // A repo the caller's scope does not reach is left out, with its overlaps and notes.
+  const scoped = await pullRequestsHere(env, "capsid", () => false);
+  assert.deepEqual([scoped.open, scoped.overlaps, scoped.not_checked], [[], [], []]);
 });
 
 test("with no cache bound, or a read that is slow, the packet says so and lists nothing", async () => {
@@ -46,7 +50,7 @@ test("with no cache bound, or a read that is slow, the packet says so and lists 
   assert.equal(none.open.length, 0);
   assert.match(none.not_checked[0]!, /not read/);
   const slow = fakeEnv({ APP_KV: { get: () => new Promise(() => {}), put: async () => {} } });
-  const out = await pullRequestsHere(slow, "capsid", new Date(), 20);
+  const out = await pullRequestsHere(slow, "capsid", undefined, new Date(), 20);
   assert.equal(out.open.length, 0);
   assert.match(out.not_checked[0]!, /slow/);
 });
