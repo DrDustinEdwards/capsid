@@ -322,8 +322,25 @@ export async function withFetch(
 }
 
 // An Env with only the given bindings plus site-runtime's two Durable Objects (src/index.ts).
+// The CronLock namespace: a lease is held while its name is in `held`.
+export function fakeCronLock(held = new Set<string>()) {
+  return {
+    held,
+    idFromName: (name: string) => name,
+    get: (name: string) => ({
+      acquire: async () => (held.has(name) ? null : (held.add(name), name)),
+      release: async () => void held.delete(name),
+    }),
+  };
+}
+
 export function fakeEnv(parts: Record<string, unknown>): never {
-  return { RATE_LIMITER: fakeRateLimiter(), TOOL_CALL_LOG: fakeToolCallLog(), ...parts } as never;
+  return {
+    RATE_LIMITER: fakeRateLimiter(),
+    TOOL_CALL_LOG: fakeToolCallLog(),
+    CRON_LOCK: fakeCronLock(),
+    ...parts,
+  } as never;
 }
 
 // Each namespace mapped to its repos, with a GitHub token cached.

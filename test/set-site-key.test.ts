@@ -208,6 +208,19 @@ test("when the site does not take the key, Carrel is not attempted and the answe
   assert.match(r.note, /^Nothing changed/);
 });
 
+test("when Cloudflare does not answer for the site, the answer says the key may have been set", async () => {
+  const r = await setSiteKey(
+    fakeEnv({ DB: siteDb().db, ...ENV }),
+    "access:admin@example.com",
+    "sample",
+    async () => {
+      throw new Error("timed out");
+    },
+  );
+  assert.equal(r.site.set, false);
+  assert.match(r.note, /^THE SITE WORKER MAY HOLD A NEW KEY/);
+});
+
 test("when Carrel alone fails, the answer says the two sides differ and to call again", async () => {
   const { db } = siteDb();
   const cf = cloudflare(OK, DENIED);

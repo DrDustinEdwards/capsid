@@ -17,6 +17,8 @@ import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import type { Finding } from "./watcher-detect";
 import { type WatcherCheck, WATCHER_CHECKS, owningCheck } from "./watcher-checks";
 import { MINUTE_MS } from "./time";
+import { CRON_SKIPPED } from "@dustinedwards/site-runtime/cron";
+import { withLease } from "@dustinedwards/site-runtime/cron-lock";
 
 // The watcher looks at the surface every half hour and records what is wrong in watcher_findings,
 // which the board shows. It holds no blast-radius flag and cannot fix anything.
@@ -150,6 +152,9 @@ export function checkStates(gathered: Pick<Gathered, "findings" | "ran">): OpsSn
   });
 }
 
+// Past the tick's five minutes, so a pass cut off there still holds its lease until the next one is due.
+const WATCHER_LEASE_MS = 6 * MINUTE_MS;
+
 // The step the five-minute tick calls. Gates on its own cadence first, unless `force` (the Portal's
 // Refresh, src/ops-feed.ts), which skips that check and nothing else.
 export async function watcherTick(
@@ -163,7 +168,21 @@ export async function watcherTick(
     ? { due: true, reason: "an on-demand pass." }
     : passDue(last, WATCHER_CADENCE_MINUTES, now);
   if (!due.due) return { ran: false, note: due.reason, recorded: [], cleared: [] };
+  // One pass at a time: the tick's and a Refresh click's would each record and alert the same finding.
+  const ran = await withLease(env.CRON_LOCK, "watcher", WATCHER_LEASE_MS, () =>
+    runWatcherPass(env, now, gather, due.reason),
+  );
+  return ran === CRON_SKIPPED
+    ? { ran: false, note: "another watcher pass is running now.", recorded: [], cleared: [] }
+    : ran;
+}
 
+async function runWatcherPass(
+  env: Env,
+  now: Date,
+  gather: () => Promise<Gathered>,
+  reason: string,
+): Promise<WatcherReport> {
   const started = Date.now();
   const gathered = await gather();
   const { recorded, cleared, held } = await runPass(gathered, d1FindingMemory(env), now);
@@ -212,7 +231,7 @@ export async function watcherTick(
   await env.APP_KV.put(WATCHER_LAST_KEY, now.toISOString());
   return {
     ran: true,
-    note: `${due.reason} recorded ${recorded.length}, cleared ${cleared.length}, held ${held.length}.`,
+    note: `${reason} recorded ${recorded.length}, cleared ${cleared.length}, held ${held.length}.`,
     recorded,
     cleared,
   };

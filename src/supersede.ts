@@ -33,6 +33,8 @@ export interface SupersedeReport {
   more: boolean;
 }
 
+const STILL_LIVE = "COALESCE(status, 'published') NOT IN ('superseded', 'closed')";
+
 export async function supersedePass(env: Env): Promise<SupersedeReport> {
   const { results } = await env.DB.prepare(
     `SELECT d.namespace, d.path, d.status, l.from_ns, l.from_path, l.type
@@ -61,20 +63,25 @@ export async function supersedePass(env: Env): Promise<SupersedeReport> {
     if (seen.has(document)) continue;
     seen.add(document);
     const by = `${t.from_ns}/${t.from_path}`;
-    await env.DB.batch([
+    // Only a document still live is marked: one closed or superseded since the read gets no row.
+    const [, , changed] = await env.DB.batch([
+      auditStatement(
+        env.DB,
+        SUPERSEDE_ACTOR,
+        "write",
+        t.namespace,
+        t.path,
+        { status: "superseded", prior_status: t.status, superseded_by: by, link: t.type },
+        undefined,
+        `EXISTS (SELECT 1 FROM documents WHERE namespace = ?3 AND path = ?4 AND ${STILL_LIVE})`,
+      ),
       snapshotLive(env.DB, t.namespace, t.path),
       env.DB.prepare(
         `UPDATE documents SET status = 'superseded', updated_at = datetime('now')
-         WHERE namespace = ?1 AND path = ?2 AND COALESCE(status, 'published') NOT IN ('superseded', 'closed')`,
+         WHERE namespace = ?1 AND path = ?2 AND ${STILL_LIVE} RETURNING id`,
       ).bind(t.namespace, t.path),
-      auditStatement(env.DB, SUPERSEDE_ACTOR, "write", t.namespace, t.path, {
-        status: "superseded",
-        prior_status: t.status,
-        superseded_by: by,
-        link: t.type,
-      }),
     ]);
-    marked.push({ document, by });
+    if ((changed?.results?.length ?? 0) > 0) marked.push({ document, by });
   }
   return {
     marked,

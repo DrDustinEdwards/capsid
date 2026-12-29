@@ -33,7 +33,7 @@ async function putSecret(
   script: string,
   name: string,
   value: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: string; unanswered?: true }> {
   let res: Response;
   try {
     res = await fetchImpl(`${CF_API}/accounts/${account}/workers/scripts/${script}/secrets`, {
@@ -47,8 +47,10 @@ async function putSecret(
       signal: callSignal(CF_TIMEOUT_MS),
     });
   } catch (err) {
+    // A call that timed out may still have been carried out.
     return {
       ok: false,
+      unanswered: true,
       error: `no answer from Cloudflare: ${errorMessage(err).slice(0, 120)}`,
     };
   }
@@ -164,6 +166,8 @@ export async function setSiteKey(
       ? "A new key was minted and set on both Workers. Its value is not shown anywhere. Each Worker serves it from its next request."
       : site.ok
         ? "THE TWO SIDES DIFFER: the site Worker holds the new key and Carrel does not, so Carrel's calls to the site are refused until they match. Call again: it mints a fresh key and sets both."
-        : "Nothing changed: the site Worker did not take the key, and Carrel was not touched.",
+        : site.unanswered
+          ? "THE SITE WORKER MAY HOLD A NEW KEY: Cloudflare did not answer, so the key may have been set there, and Carrel was not touched. Call again: it mints a fresh key and sets both."
+          : "Nothing changed: the site Worker did not take the key, and Carrel was not touched.",
   };
 }
