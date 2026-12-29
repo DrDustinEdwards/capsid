@@ -160,11 +160,12 @@ export async function gatherFindings(
     const cf = await attempt("cloudflare", () => readCloudflare(env, sites, fetchImpl, now));
     if (cf) {
       observed.cloudflare = cf.bySite;
-      if (cf.ran) ran.add("cloudflare");
       // Returned 5xx, read apart so a failed edge read leaves the thrown count standing.
       const serverErrors = cf.ran
         ? await attempt("cloudflare 5xx", () => readServerErrors(env, sites, fetchImpl, now))
         : null;
+      // Not run without the 5xx counts: a finding they alone raised must not clear on a pass that lacks them.
+      if (serverErrors) ran.add("cloudflare");
       out.push(
         ...siteErrorFindings(sites, cf.bySite, serverErrors),
         ...siteCpuFindings(sites, cf.bySite),

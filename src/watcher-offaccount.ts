@@ -69,6 +69,33 @@ export interface WorkflowRun {
   url?: string;
 }
 
+// A copy run that finished after the report was written (or started before it) is not in it yet, so
+// its ages are a cycle behind. The 36 hour window leaves only about an hour and a half over a late
+// report: the age is judged once the next report lands, and one that never lands is its own finding.
+const copyAfterReport = (report: OffaccountReport, copyRun: WorkflowRun | null) =>
+  copyRun?.conclusion === "success" &&
+  Date.parse(copyRun.updated_at ?? copyRun.created_at ?? "") > Date.parse(report.received_at);
+
+const copyHours = (line: OffaccountSiteReport | undefined, now: Date) => {
+  const at = line?.newest ? parseDumpStamp(line.newest) : null;
+  return at ? (now.getTime() - at.getTime()) / HOUR_MS : null;
+};
+
+/** An age that would be a finding is waiting on the next report. A pass that holds one has not judged the
+ *  copies, so it must not clear a finding already open: a run can be green and copy nothing. */
+export function offaccountAgeHeld(
+  sites: readonly string[],
+  report: OffaccountReport | null,
+  copyRun: WorkflowRun | null,
+  now: Date,
+): boolean {
+  return (
+    !!report &&
+    copyAfterReport(report, copyRun) &&
+    sites.some((site) => (copyHours(report.sites[site], now) ?? 0) >= OFFACCOUNT_LATE_HOURS)
+  );
+}
+
 export function offaccountFindings(
   namespace: string,
   sites: readonly string[],
@@ -107,17 +134,12 @@ export function offaccountFindings(
   const run = copyRun
     ? `last copy run: ${copyRun.created_at ?? "unknown"} concluded ${copyRun.conclusion ?? "none"}${copyRun.url ? ` (${copyRun.url})` : ""}`
     : "no completed offaccount run was returned for the backups repo";
-  // A copy run that finished after the report was written (or started before it) is not in it yet, so
-  // its ages are a cycle behind. The 36 hour window leaves only about an hour and a half over a late
-  // report: the age is judged once the next report lands, and one that never lands is its own finding.
-  const copyAfterReport =
-    copyRun?.conclusion === "success" &&
-    Date.parse(copyRun.updated_at ?? copyRun.created_at ?? "") > Date.parse(report.received_at);
+  const held = copyAfterReport(report, copyRun);
   for (const site of sites) {
     const line = report.sites[site];
     const newest = line?.newest ?? null;
-    const at = newest ? parseDumpStamp(newest) : null;
-    if (!line || !at) {
+    const hours = copyHours(line, now);
+    if (!line || hours === null) {
       out.push(
         finding(
           namespace,
@@ -128,16 +150,15 @@ export function offaccountFindings(
       );
       continue;
     }
-    const hours = (now.getTime() - at.getTime()) / HOUR_MS;
     // A complete copy newer than the report means the report is the stale one: nothing to say.
-    if (!copyAfterReport && hours >= OFFACCOUNT_STALE_HOURS) {
+    if (!held && hours >= OFFACCOUNT_STALE_HOURS) {
       out.push(
         finding(namespace, `offaccount-stale-${site}`, `the Amazon copy of ${site} is stale`, [
           `newest complete copy: ${newest} (${hours.toFixed(1)} hours old, the window is ${OFFACCOUNT_STALE_HOURS})`,
           run,
         ]),
       );
-    } else if (!copyAfterReport && hours >= OFFACCOUNT_LATE_HOURS) {
+    } else if (!held && hours >= OFFACCOUNT_LATE_HOURS) {
       out.push(
         finding(namespace, `offaccount-late-${site}`, `the Amazon copy of ${site} is late`, [
           `newest complete copy: ${newest} (${hours.toFixed(1)} hours old; a warning from ${OFFACCOUNT_LATE_HOURS}, an alert from ${OFFACCOUNT_STALE_HOURS})`,

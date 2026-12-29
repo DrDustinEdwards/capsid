@@ -620,6 +620,9 @@ test("a site down on two probes in a row, and a Worker over the error rate, reac
       ["capsid", LAST_HOUR, 200, 2],
     ]),
   };
+  // Without the 5xx counts the check has not run, so a finding they alone raised cannot clear.
+  assert.equal((await gather(CREDS, answers, prev)).gathered.ran.has("cloudflare"), false);
+  answers[`POST https://api.cloudflare.com/client/v4/analytics/sql`] = { body: { data: [] } };
   const { gathered } = await gather(CREDS, answers, prev);
   const fps = gathered.findings.map((f) => f.fingerprint);
   assert.ok(

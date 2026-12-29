@@ -7,6 +7,7 @@ import {
   OFFACCOUNT_STALE_HOURS,
   offaccountCoverageFindings,
   offaccountDrillFindings,
+  offaccountAgeHeld,
   offaccountFindings,
   parseDumpStamp,
   type OffaccountReport,
@@ -89,6 +90,12 @@ test("a copy run that finished after the report holds the age verdict until the 
   const judged = (copyRun: ReturnType<typeof run>) =>
     offaccountFindings("capsid", sites, stale, copyRun, NOW).map((f) => f.fingerprint);
   assert.deepEqual(judged(run(3, "success")), []);
+  // Held, not judged clear: the pass must not clear a finding that is already open.
+  const held = (r: typeof stale, copyRun: ReturnType<typeof run>) =>
+    offaccountAgeHeld(sites, r, copyRun, NOW);
+  assert.equal(held(stale, run(3, "success")), true);
+  assert.equal(held(stale, run(3, "failure")), false);
+  assert.equal(held(report({ lorem: line(2) }, 6), run(3, "success")), false);
   assert.deepEqual(judged(run(3, "failure")), ["offaccount-stale-lorem"]);
   assert.deepEqual(judged(run(8, "success")), ["offaccount-stale-lorem"]);
   // Started before the report (received 6 hours ago) and finished after it: the report
