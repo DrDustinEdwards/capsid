@@ -10,7 +10,7 @@
 
 ## Which property
 
-The caller names a namespace, never a property. Capsid lists the properties the service account can read and picks the one covering the namespace's origin in `ops_sites`: a Domain property (`sc-domain:example.com`) for the host or a parent domain first, else the URL-prefix property for the origin. A namespace with no site row has no property.
+The caller names a namespace, never a property. Capsid lists the properties the service account can read and picks the one covering the namespace's origin in `ops_sites`: a Domain property (`sc-domain:example.com`) for the host or a parent domain first, else the URL-prefix property for the origin. A namespace with no site row has no property. A Domain property holds every host under its domain, so performance rows and sitemaps read through one are limited to the site's own host (with or without `www.`).
 
 ## Setup
 

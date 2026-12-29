@@ -6,7 +6,12 @@ import type { OpsSiteConfig } from "../src/ops-types/sites";
 import { previewControl, performControl } from "../src/controls";
 import { watchSites } from "../src/site-watch";
 import { handlePortalConvergence } from "../src/site-convergence";
-import { readSiteBackups, runSiteBackups } from "../src/site-backup";
+import {
+  backupSites,
+  backupTargetsDigest,
+  readSiteBackups,
+  runSiteBackups,
+} from "../src/site-backup";
 import { portalSessionCookie } from "../src/portal-auth";
 import type { PortalConvergence } from "../src/ops-types/views";
 
@@ -340,7 +345,9 @@ describe("the backups (check, and back up now)", () => {
             },
           });
     };
-    expect(await runSiteBackups(e, { actor: EMAIL, via: "chat" }, impl)).toEqual({
+    expect(
+      await runSiteBackups(e, { actor: EMAIL, via: "chat", targets: undefined }, impl),
+    ).toEqual({
       ok: false,
       refusal: expect.stringMatching(/no site sets backup: true/),
     });
@@ -351,13 +358,15 @@ describe("the backups (check, and back up now)", () => {
       .bind(JSON.stringify({ ...JSON.parse(row!.operator), backup: true }))
       .run();
     try {
-      const ran = await runSiteBackups(e, { actor: EMAIL, via: "chat" }, impl);
+      // What a click carries from its preview: the digest of the sites the preview listed.
+      const targets = await backupTargetsDigest(await backupSites(e));
+      const ran = await runSiteBackups(e, { actor: EMAIL, via: "chat", targets }, impl);
       expect(
         ran.ok && ran.runs.map((r) => (r.ran ? [r.namespace, r.line] : [r.namespace, r.refusal])),
       ).toEqual([["dustinedwards", "run_job { backup: true } ran: media-backup ok in 40 ms"]]);
       const again = await runSiteBackups(
         e,
-        { namespace: "dustinedwards", actor: EMAIL, via: "chat" },
+        { namespace: "dustinedwards", actor: EMAIL, via: "chat", targets },
         impl,
       );
       expect(again.ok && again.runs[0].ran).toBe(false);
@@ -385,6 +394,29 @@ describe("the backups (check, and back up now)", () => {
         ]),
       ).toEqual([["dustinedwards", 7, 7]]);
       expect(JSON.stringify(read)).not.toContain(TOKEN);
+
+      // The control end to end: its preview binds where it would call, and a click after that moved is refused.
+      const previewed = await previewControl(
+        e,
+        EMAIL,
+        "site_backup",
+        { namespace: "dustinedwards" },
+        NOW,
+        "portal",
+      );
+      expect(previewed.ok).toBe(true);
+      await env.DB.prepare(
+        "UPDATE ops_sites SET operator = json_set(operator, '$.path', '/api/elsewhere') WHERE namespace = 'dustinedwards'",
+      ).run();
+      const clicked = await performControl(
+        e,
+        EMAIL,
+        previewed.ok ? previewed.preview.token : "",
+        null,
+        NOW,
+        "portal",
+      );
+      expect(clicked.ok ? "" : clicked.refusal).toMatch(/changed after the preview/);
     } finally {
       await env.DB.prepare("UPDATE ops_sites SET operator = ?1 WHERE namespace = 'dustinedwards'")
         .bind(row!.operator)

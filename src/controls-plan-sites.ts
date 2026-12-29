@@ -12,7 +12,13 @@ import {
 } from "./ops-sites";
 import { toolRefusal, tokenSet } from "./site-operator";
 import { takeLimit } from "./site-repair";
-import { BACKUP_LIMIT, backupRefusal, backupSites, NO_BACKUP_SITES } from "./site-backup";
+import {
+  BACKUP_LIMIT,
+  backupRefusal,
+  backupSites,
+  backupTargetsDigest,
+  NO_BACKUP_SITES,
+} from "./site-backup";
 import { CAPSID_NAMESPACE, jobRefusal } from "./site-jobs";
 
 const SITE_FIELDS = ["name", "origin", "health_path", "platform", "script"] as const;
@@ -248,6 +254,7 @@ export async function planSiteAction(
           "Each site runs its own backup jobs now (its D1 dump and its files passes), through the path its nightly cron runs, recorded in its cron_runs. A dump adds a run under the site's own checks; a files pass copies under files/ in its backups bucket and goes on where it stopped. The result is shown when every site answers, up to five minutes. Each call is an audit_log and a task_runs row (site-backup). The tokens are never shown or recorded.",
         ],
         audit: [`site-backup by ${actor}`, click],
+        bind: { targets: await backupTargetsDigest(sites) },
       };
     }
     case "run_job": {

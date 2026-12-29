@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { decodeJwt } from "jose";
 import {
   dateWindow,
+  ownPages,
   pickProperty,
   resetSearchConsoleToken,
   searchConsole,
@@ -144,7 +145,26 @@ test("performance signs in with a read-only assertion, picks the namespace's pro
     dimensions: ["query", "page"],
     rowLimit: 10,
     dataState: "final",
+    // The Domain property also holds other hosts' pages: only the site's own are read.
+    dimensionFilterGroups: [
+      {
+        groupType: "and",
+        filters: [
+          {
+            dimension: "page",
+            operator: "includingRegex",
+            expression: "^https?://(www\\.)?sample\\.example\\.com(:\\d+)?/",
+          },
+        ],
+      },
+    ],
   });
+  const own = new RegExp(ownPages(ORIGIN));
+  assert.ok(
+    own.test("https://sample.example.com/a") && own.test("https://www.sample.example.com/"),
+  );
+  assert.ok(!own.test("https://portal.sample.example.com/a"));
+  assert.ok(!own.test("https://www.sample.example.com.evil.test/a"));
 
   assert.equal(r.property, "sc-domain:sample.example.com");
   assert.ok("rows" in r);

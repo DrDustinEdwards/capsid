@@ -130,6 +130,12 @@ export function pickProperty(
   return usable.find((u) => u === prefix) ?? null;
 }
 
+// RE2 for a page on the site's own host, with or without www.
+export function ownPages(origin: string): string {
+  const host = new URL(origin).hostname.toLowerCase().replace(/^www\./, "");
+  return `^https?://(www\\.)?${host.replace(/[.\\-]/g, "\\$&")}(:\\d+)?/`;
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function addDays(d: Date, days: number): Date {
@@ -199,20 +205,23 @@ export async function searchConsole(
     const res = (await google(fetchImpl, token, `${WEBMASTERS}/sites/${encoded}/sitemaps`)) as {
       sitemap?: Array<Record<string, unknown>>;
     } | null;
-    const sitemaps = (res?.sitemap ?? []).map((s) => ({
-      path: s.path ?? null,
-      last_submitted: s.lastSubmitted ?? null,
-      last_downloaded: s.lastDownloaded ?? null,
-      pending: s.isPending ?? null,
-      errors: Number(s.errors ?? 0),
-      warnings: Number(s.warnings ?? 0),
-      contents: Array.isArray(s.contents)
-        ? s.contents.map((c: Record<string, unknown>) => ({
-            type: c.type ?? null,
-            submitted: Number(c.submitted ?? 0),
-          }))
-        : [],
-    }));
+    const own = new RegExp(ownPages(site.origin));
+    const sitemaps = (res?.sitemap ?? [])
+      .filter((s) => !property.startsWith("sc-domain:") || own.test(String(s.path ?? "")))
+      .map((s) => ({
+        path: s.path ?? null,
+        last_submitted: s.lastSubmitted ?? null,
+        last_downloaded: s.lastDownloaded ?? null,
+        pending: s.isPending ?? null,
+        errors: Number(s.errors ?? 0),
+        warnings: Number(s.warnings ?? 0),
+        contents: Array.isArray(s.contents)
+          ? s.contents.map((c: Record<string, unknown>) => ({
+              type: c.type ?? null,
+              submitted: Number(c.submitted ?? 0),
+            }))
+          : [],
+      }));
     return { ...base, report: "sitemaps" as const, sitemaps };
   }
 
@@ -259,6 +268,10 @@ export async function searchConsole(
       : []),
     ...(args.page_contains
       ? [{ dimension: "page", operator: "contains", expression: args.page_contains }]
+      : []),
+    // A Domain property holds every host under the domain, other sites' among them: only this site's pages count.
+    ...(property.startsWith("sc-domain:")
+      ? [{ dimension: "page", operator: "includingRegex", expression: ownPages(site.origin) }]
       : []),
   ];
   const request = {
