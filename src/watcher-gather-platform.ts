@@ -25,6 +25,7 @@ import {
   BACKUPS_REPO_LABEL,
   type OffaccountReport,
   type WorkflowRun,
+  offaccountAgeHeld,
   offaccountFindings,
   offaccountDrillFindings,
   offaccountCoverageFindings,
@@ -118,7 +119,7 @@ export async function gatherPlatform({ env, now, out, ran, observed }: Pass) {
   );
   const lastCopy = copyRuns?.find((r) => r.status === "completed") ?? null;
   if (report) {
-    ran.add("offaccount");
+    if (!offaccountAgeHeld(OFFACCOUNT_SITES, report.value, lastCopy, now)) ran.add("offaccount");
     out.push(...offaccountFindings("capsid", OFFACCOUNT_SITES, report.value, lastCopy, now));
   }
   // The restore drill's own runs, so a monthly drill is not pushed out by the nightly ones.
