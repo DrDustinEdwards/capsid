@@ -86,16 +86,28 @@ async function changeWithAudit(
   set: string,
   guard: string,
   extra?: string,
+  // The value the guard's `{read}` stands for, when it compares a column with what was read.
+  read?: string,
 ): Promise<boolean> {
   const audit = db
     .prepare(
       `INSERT INTO audit_log (actor, action, namespace, path, params, client)
-       SELECT ?1, ?2, 'agents', ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM agents WHERE id = ?6 AND ${guard})`,
+       SELECT ?1, ?2, 'agents', ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM agents WHERE id = ?6 AND ${guard.replace("{read}", "?7")})`,
     )
-    .bind(actor, action, row.name, JSON.stringify(params), clientOf(actor, undefined), row.id);
+    .bind(
+      actor,
+      action,
+      row.name,
+      JSON.stringify(params),
+      clientOf(actor, undefined),
+      row.id,
+      ...(read === undefined ? [] : [read]),
+    );
   const update = db
-    .prepare(`UPDATE agents SET ${set} WHERE id = ?1 AND ${guard} RETURNING id`)
-    .bind(...(extra === undefined ? [row.id] : [row.id, extra]));
+    .prepare(
+      `UPDATE agents SET ${set} WHERE id = ?1 AND ${guard.replace("{read}", extra === undefined ? "?2" : "?3")} RETURNING id`,
+    )
+    .bind(row.id, ...(extra === undefined ? [] : [extra]), ...(read === undefined ? [] : [read]));
   const [, changed] = await db.batch([audit, update]);
   return (changed?.results?.length ?? 0) > 0;
 }
@@ -303,15 +315,24 @@ export async function revokeAgent(
   };
 }
 
+export const scopesDigest = (scopes: string): Promise<string> => sha256Hex(scopes);
+
 export async function activateAgent(
   db: D1Database,
   actor: string,
   name: string,
+  // The digest of the scopes the preview showed (scopesDigest).
+  previewed: string,
 ): Promise<AgentResult> {
   const won = await db
     .prepare("SELECT * FROM agents WHERE name = ?1 AND revoked_at IS NULL AND pending = 1")
     .bind(name)
     .first<AgentRow>();
+  if (won && (await scopesDigest(won.scopes)) !== previewed)
+    return refuse(
+      "activate",
+      `'${name}' was re-scoped after this activation was previewed. Nothing was changed; preview it again to see its scopes.`,
+    );
   const activated =
     won &&
     (await changeWithAudit(
@@ -321,7 +342,9 @@ export async function activateAgent(
       won,
       { id: won.id },
       "pending = 0",
-      "revoked_at IS NULL AND pending = 1",
+      "revoked_at IS NULL AND pending = 1 AND scopes IS {read}",
+      undefined,
+      won.scopes,
     ));
   if (!won || !activated)
     return refuse(
@@ -353,10 +376,15 @@ export async function updateAgentScopes(
     row,
     { id: row.id, before, after: scopes },
     "scopes = ?2",
-    "revoked_at IS NULL",
+    // The scopes this change was computed from: a second update landing first must not be written over.
+    "revoked_at IS NULL AND scopes IS {read}",
     serializeScopes(scopes),
+    row.scopes,
   );
   if (!won)
-    return refuse("update_scopes", `'${name}' was revoked between reading it and re-scoping it.`);
+    return refuse(
+      "update_scopes",
+      `'${name}' was revoked or re-scoped between reading it and re-scoping it. Nothing was changed; read it again and retry.`,
+    );
   return { ok: true, action: "update_scopes", agent: { ...publicAgent(row), scopes }, scopes };
 }

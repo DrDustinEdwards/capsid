@@ -147,6 +147,25 @@ test("PLANT: a token that is expired, edited, for another action or session, or 
   }
 });
 
+test("an activation carries out only the scopes its preview showed", async () => {
+  const name = "capsid-new-driver";
+  const pending = (w: ReturnType<typeof world>) =>
+    w.d1.rows("agents").find((r) => r.name === name)?.pending;
+
+  const w = world();
+  const { token } = await previewOk(w, "activate_agent", { name });
+  w.d1.sql.exec(`UPDATE agents SET scopes = scopes || ' ' WHERE name = '${name}'`);
+  const res = await doPerform(w, token);
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /re-scoped after this activation was previewed/);
+  assert.equal(pending(w), 1);
+
+  const same = world();
+  const ok = await doPerform(same, (await previewOk(same, "activate_agent", { name })).token);
+  assert.equal(ok.status, 200, await ok.clone().text());
+  assert.equal(pending(same), 0);
+});
+
 test("a mutator refusal at perform is a 400 with its refusal, and no click row", async () => {
   const w = world();
   const { token } = await previewOk(w, "revoke_agent", { name: "capsid-driver" });

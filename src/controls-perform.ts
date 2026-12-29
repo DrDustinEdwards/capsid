@@ -152,7 +152,7 @@ export async function performAction(
       case "activate_agent": {
         const name = required(params, "name");
         if (!name) return { ok: false, refusal: "activate_agent needs an agent name." };
-        const result = await activateAgent(env.DB, actor, name);
+        const result = await activateAgent(env.DB, actor, name, params.scopes ?? "");
         if (!result.ok)
           return {
             ok: false,

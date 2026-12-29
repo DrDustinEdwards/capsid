@@ -1,6 +1,7 @@
 import { adminAgentForEmail } from "./agents";
 import { archivedAgentByName } from "./agents-archive";
 import { parseScopes, SCOPE_FLAGS } from "./agents-schema";
+import { scopesDigest } from "./agents-admin";
 import { type Plan, refused, type Surface, clickAuditAction } from "./controls-base";
 import {
   ALREADY_REGISTERED,
@@ -139,6 +140,7 @@ export async function planAction(
           `Minted by ${agent.created_by} at ${agent.created_at}, for ${reach} with ${scopes.grants.join(", ") || "no grants"}${flags.length ? ` and the flags ${flags.join(", ")}` : ""}. If you did not ask for this key, revoke it instead.`,
         ],
         audit: [`agent-activated by ${actor}`, click],
+        bind: { scopes: await scopesDigest(agent.scopes) },
       };
     }
     default:
