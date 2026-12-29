@@ -173,6 +173,11 @@ test("task flags: failing, aged-out, quiet and the watcher's own cadence", () =>
   assert.equal(flags({ backup: [run(49 * 60)] }).backup, "quiet");
 
   assert.equal(flags({ watcher: [run(50)] }, 30).watcher, null);
+  assert.equal(
+    flags({ watcher: [run(3 * 24 * 60, "threw")] }, 30).watcher,
+    "failing",
+    "a watcher that stopped after a failed pass no longer showed it",
+  );
   assert.equal(flags({ watcher: [run(61)] }, 30).watcher, "quiet");
   assert.equal(flags({ watcher: [run(61)] }, 60).watcher, null);
 });

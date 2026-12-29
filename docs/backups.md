@@ -39,7 +39,7 @@ A successful copy run that finished after the report arrived holds the age verdi
 
 ## What the dump leaves out
 
-The dump is D1 plus one KV pin (`backup:last-ok`, in `_kv.json`).
+The dump is D1 plus three KV pins (`backup:last-ok`, and the branch cleanup's switch `maintenance:prune-merged` and keep list `maintenance:branch-keep`, in `_kv.json`).
 
 - **`OAUTH_KV`**: clients, grants and tokens. Lost, not rebuilt: every MCP client signs in and registers again.
 - **`APP_KV`**: caches and last reads, each rewritten by its next read or pass. Two cost a little more: `push:state` is the record of alerts sent, so an open alert is sent once more, and `site-pulse:state` holds the down counts, so a site already down alerts again after two probes. Settings set by hand fall back to their defaults.
@@ -81,7 +81,7 @@ Three paths, in the order to try them. `restore-rehearsal.yml` rehearses path 3'
 
 3. **The R2 JSON dump**, beyond Time Travel. Wrangler cannot list R2 objects, so take the keys from the dashboard, then `wrangler r2 object get capsid-media/backups/json/<timestamp>/<table>.json.gz --file <table>.json.gz` and `gunzip`. Convert each object's `rows` to INSERT statements and follow path 2 from the create step. The same dumps are in `capsid-backups`, so this works if the Cloudflare account is gone. The `backups/markdown/` mirror is the last-resort readable copy: bodies only, no metadata.
 
-   `_schema.json` is what the drill builds its scratch database from; a manual restore takes the schema from the migrations. `_kv.json` holds the KV pins by allowlist, one key (`backup:last-ok`); put it back with `wrangler kv key put`. A `null` value means the key was unset; `{"unreadable": "<reason>"}` means the run could not read it and it must not be restored as unset.
+   `_schema.json` is what the drill builds its scratch database from; a manual restore takes the schema from the migrations. `_kv.json` holds the KV pins by allowlist (`backup:last-ok`, `maintenance:prune-merged`, `maintenance:branch-keep`); put each back with `wrangler kv key put`, the two `maintenance:` keys before the Worker's cron runs, because an unset switch means the branch cleanup is on. A `null` value means the key was unset; `{"unreadable": "<reason>"}` means the run could not read it and it must not be restored as unset.
 
    The dump reads the tables in one D1 batch, so they describe one instant. `document_versions` and `audit_log` are bounded by their `MAX(id)` in that batch and paged to R2 as a multipart upload, since reading them whole exceeded the isolate's memory. `scripts/dump-invariants.ts` checks the dump weekly and refuses a torn one.
 

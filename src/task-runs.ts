@@ -196,7 +196,7 @@ export function taskStates(
     if (last === null) flag = "never";
     else if (last.outcome === "threw" || last.outcome === "refused") {
       if (
-        t.period_ms !== null ||
+        period !== null ||
         now.getTime() - Date.parse(last.finished_at) <= EVENT_FAILURE_WINDOW_MS
       )
         flag = "failing";

@@ -297,3 +297,22 @@ for (const action of ["tag", "release"]) {
     });
   });
 }
+
+test("a release that fails after its tag was made says so in its answer, and the tag still gets its audit row", async () => {
+  const { env: e, d1 } = env();
+  const routes = github(CHANGELOG, {
+    "POST /repos/o/r/releases": { status: 422, body: { message: "Validation Failed" } },
+  });
+  await withFetch(routes, async () => {
+    const r = await callAs(e, driver(["can_merge"]), {
+      action: "release",
+      namespace: "sample",
+      tag: "v1.4.0",
+    });
+    assert.match(r.text, /release_failed/);
+    assert.match(r.text, /the tag v1\.4\.0 was created at 0123456 but the release was not/);
+    const audit = d1.rows("audit_log");
+    assert.equal(audit.length, 1, "a tag was made with no audit row");
+    assert.equal(audit[0].action, "tag_release");
+  });
+});

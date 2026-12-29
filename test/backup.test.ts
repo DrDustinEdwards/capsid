@@ -425,6 +425,8 @@ test("a put R2 refuses once is tried again, and the run still completes", async 
 test("the dump carries the KV pins, by allowlist and never by prefix sweep", async () => {
   const { env, r2 } = makeEnv({ documents: DOCS }, MIRROR, {
     "backup:last-ok": "2026-10-18T02:00:00.000Z",
+    "maintenance:prune-merged": "off",
+    "maintenance:branch-keep": '{"capsid":["release"]}',
     // A cached GitHub token lives in the same namespace as the pins and must never
     // reach a dump, which leaves the account.
     "gh:token:DrDustinEdwards": "ghs-not-a-real-token",
@@ -437,6 +439,9 @@ test("the dump carries the KV pins, by allowlist and never by prefix sweep", asy
     `${result.json_prefix}_kv.json`,
   );
   assert.equal(dumped.keys["backup:last-ok"], "2026-10-18T02:00:00.000Z");
+  // Unset means prune, so a restore without these two would start deleting kept branches.
+  assert.equal(dumped.keys["maintenance:prune-merged"], "off");
+  assert.equal(dumped.keys["maintenance:branch-keep"], '{"capsid":["release"]}');
   const leaked = Object.keys(dumped.keys).filter((k) => k.startsWith("gh:"));
   assert.deepEqual(
     leaked,

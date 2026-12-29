@@ -254,10 +254,11 @@ export async function searchCode(
     result.note =
       `Stopped at the max_files cap (${maxFiles}): ${remaining} of ${candidates.length} candidate files were not searched, so matches past this point are NOT included. ` +
       `Narrow with path_prefix (a subdirectory), or pass start=${index} to continue this scan from where it left off.`;
-  } else if (items.length >= maxResults && remaining > 0) {
+  } else if (items.length >= maxResults) {
+    // The cap can land inside the last file, whose later lines were then not read.
     result.truncated = true;
     result.note =
-      `Returned the first ${maxResults} matches (max_results cap) with files still unsearched; more matches may exist. ` +
+      `Returned the first ${maxResults} matches (max_results cap)${remaining > 0 ? " with files still unsearched" : ""}; more matches may exist. ` +
       `Raise max_results, or narrow with path_prefix.`;
   }
 

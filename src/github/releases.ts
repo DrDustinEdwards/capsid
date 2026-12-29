@@ -90,10 +90,16 @@ export async function tagRelease(
   try {
     release = await publishRelease(env, owner, repo, args.tag, notes);
   } catch (err) {
-    throw new Error(
-      `the tag ${args.tag} was created at ${sha.slice(0, 7)} but the release was not (${errorMessage(err)}). ` +
+    // Returned, not thrown: the tag exists, and only a returned result gets its audit_log row.
+    return {
+      repo: full,
+      tag: args.tag,
+      sha,
+      release: null,
+      release_failed:
+        `the tag ${args.tag} was created at ${sha.slice(0, 7)} but the release was not (${errorMessage(err)}). ` +
         `Publish it from the tag on GitHub, or delete the tag and release again.`,
-    );
+    };
   }
   return {
     repo: full,
