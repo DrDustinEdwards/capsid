@@ -221,7 +221,8 @@ test("update_scopes that only narrows an agent leaves it active", async () => {
   const body = parse(result);
   assert.equal(body.ok, true, refusalOf(result));
   const update = statements(d1).find((r) => /UPDATE agents SET scopes/i.test(r.sql));
-  assert.doesNotMatch(update?.sql ?? "", /pending/);
+  assert.ok(update, "the narrowing was not written");
+  assert.doesNotMatch(update.sql, /pending/);
   assert.equal((body.agent as { pending: boolean }).pending, false);
   assert.equal(body.note, undefined);
 });
