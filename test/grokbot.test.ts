@@ -380,6 +380,38 @@ test("a model's message to Claude starts its routine with an empty body, up to t
   }
 });
 
+test("a wake that fails leaves the message waiting and is not tried again", async () => {
+  const env = fakeEnv({
+    DB: fakeD1().db,
+    CLAUDE_WAKE_URL: "https://api.anthropic.com/v1/claude_code/routines/trig_sample0001/fire",
+    CLAUDE_WAKE_TOKEN: "sample-wake-token",
+  });
+  const agent = adminAgentForEmail("admin@example.com");
+  const codex = await connect(buildServer(env, agent, "c1", "Codex"));
+  const claude = await connect(buildServer(env, agent, "c2", "Claude"));
+  const original = globalThis.fetch;
+  let fires = 0;
+  globalThis.fetch = (async () => {
+    fires += 1;
+    return new Response(null, { status: 500 });
+  }) as typeof fetch;
+  try {
+    const sent = await codex.call("capsid_message_grokbot", {
+      message: "check 6130",
+      thread: "Sample thread",
+      to: "claude",
+    });
+    assert.match(sent.content[0].text, /not woken \(500/);
+    assert.equal(fires, 1);
+    const inbox = await claude.call("capsid_message_grokbot", { action: "inbox" });
+    assert.match(inbox.content[0].text, /check 6130/);
+  } finally {
+    globalThis.fetch = original;
+    await codex.close();
+    await claude.close();
+  }
+});
+
 test("REFUSES the mailbox to an agent key and to a sign-in that did not allow changes", async () => {
   const d1 = fakeD1();
   const readOnly = adminAgentForEmail("admin@example.com");

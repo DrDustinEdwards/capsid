@@ -88,6 +88,15 @@ describe("tightened dynamic client registration", () => {
     expect((await register([GROK], "capsid.test", "198.51.100.40")).status).toBe(201);
   });
 
+  it("Antigravity's callback registers", async () => {
+    const response = await register(
+      ["https://antigravity.google/oauth-callback"],
+      "capsid.test",
+      "198.51.100.22",
+    );
+    expect(response.status).toBe(201);
+  });
+
   it("PLANT: Grok's callback registers, and the registration grants nothing: the client meets the consent page", async () => {
     const before = await clients();
     const response = await register([GROK], "capsid.test", "198.51.100.21");
