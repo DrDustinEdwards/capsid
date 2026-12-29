@@ -32,6 +32,8 @@ export interface PullRequestsHere {
 export async function pullRequestsHere(
   env: Env,
   namespace: string,
+  // Whether the caller's repos axis reaches a repo: a namespace can map one the caller is not scoped to.
+  mayRead: (repo: string) => boolean = () => true,
   now: Date = new Date(),
   waitMs: number = WAIT_MS,
 ): Promise<PullRequestsHere> {
@@ -52,7 +54,7 @@ export async function pullRequestsHere(
       }),
     ]);
     if (!read) return empty("pull requests: the read was slow and was skipped; ask whats_next");
-    const mine = read.prs.filter((p) => p.namespace === namespace);
+    const mine = read.prs.filter((p) => p.namespace === namespace && mayRead(p.repo));
     const repos = new Set(mine.map((p) => p.repo));
     return {
       as_of: read.as_of,

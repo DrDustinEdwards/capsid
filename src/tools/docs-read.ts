@@ -122,7 +122,7 @@ export function startSession(ctx: ToolCtx) {
           "Optional name of the thread or session calling, such as its title. Every project thread acts as one login, so this is the only way the audit row can tell threads apart. A name, never a secret.",
         ),
     },
-    async ({ namespace, thread }) => {
+    async ({ namespace, thread }, at) => {
       const doc = (ns: string, path: string) =>
         db
           .prepare(
@@ -176,7 +176,16 @@ export function startSession(ctx: ToolCtx) {
       const openTasks = openTasksResult.results;
       const handoffs = handoffsResult.results.filter((h) => !isFinished(h.body));
       const coreOut = coreOutResult.results;
-      const coreIn = coreInResult.results;
+      // An incoming edge names a document in another namespace, kept only when the caller may read it (as docLinks).
+      const coreIn = coreInResult.results.filter(
+        (e) =>
+          ctx.scope({
+            ...at,
+            grant: "read",
+            namespace: String(e.from_ns),
+            path: String(e.from_path),
+          }) === null,
+      );
 
       // Provenance on every packet document: a poisoned task or core.md is instructions at turn 0, and last_actor shows whose writing it is. One query,
       // pairs as one JSON parameter because D1 caps a statement at 100 bound parameters.
@@ -273,7 +282,11 @@ export function startSession(ctx: ToolCtx) {
         open_handoffs: handoffsOut,
         core_links: { outgoing: coreOut, incoming: coreIn },
         working_here: workingHere,
-        pull_requests_here: await pullRequestsHere(env, namespace),
+        pull_requests_here: await pullRequestsHere(
+          env,
+          namespace,
+          (repo) => ctx.scope({ ...at, grant: "read", namespace, repo }) === null,
+        ),
         // Portfolio rules, by path, for every namespace; a session reads these first. Rulings are dated records, not rules, so not read first.
         portfolio_documents: {
           namespace: PORTFOLIO_DOCS.namespace,

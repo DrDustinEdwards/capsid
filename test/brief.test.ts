@@ -8,9 +8,9 @@ import { grantAgent } from "./grant-agent.ts";
 
 // Which actor each document carries is test-integration/brief on real SQLite.
 
-async function brief(opts: FakeD1Options) {
+async function brief(opts: FakeD1Options, caller = grantAgent("write", "test:brief")) {
   const fake = fakeD1(opts);
-  const server = buildServer(fakeEnv({ DB: fake.db }), grantAgent("write", "test:brief"));
+  const server = buildServer(fakeEnv({ DB: fake.db }), caller);
   const client = new Client({ name: "brief-test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -161,4 +161,23 @@ test("a namespace with no core.md still resolves provenance in one query", async
   assert.equal(out.core, null);
   assert.equal(out.conventions.last_actor, "agent:seat");
   assert.equal(auditReads(reads), 1);
+});
+
+test("a link into core.md from a namespace the caller cannot read is left out of the packet", async () => {
+  const edge = (from_ns: string) => ({
+    from_ns,
+    from_path: "note.md",
+    type: "references",
+    to_ns: "capsid",
+    to_path: "core.md",
+  });
+  const reader = grantAgent("read", "test:scoped");
+  const { out } = await brief(
+    { documents: floor(10), links: [edge("capsid"), edge("other")] },
+    { ...reader, scopes: { ...reader.scopes, namespaces: ["capsid"] } },
+  );
+  assert.deepEqual(
+    out.core_links.incoming.map((e: { from_ns: string }) => e.from_ns),
+    ["capsid"],
+  );
 });
