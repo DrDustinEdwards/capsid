@@ -201,10 +201,11 @@ export function writeDoc(ctx: ToolCtx) {
               `Nothing was written and the other writer's body is intact. ` +
               `Re-read the document and retry as an update if you still mean to change it.`,
             deletedInFlight: `conflict on ${namespace}/${path}: the document was deleted while this write was in flight. Nothing was written.`,
-            bodyChanged: (currentSha, elicited) =>
+            // `elicited` is this write's own, set below before the commit runs.
+            bodyChanged: (currentSha) =>
               writeMode === "append"
                 ? `append conflict on ${namespace}/${path}: another write landed while this one ran. Nothing was written. An append does not depend on the body, so re-run the same call.`
-                : `${if_match !== undefined ? "if_match mismatch" : "stale confirmation"} on ${namespace}/${path}: the stored body changed after this write read it${elicited && if_match === undefined ? " and while the overwrite confirmation was pending" : ""}. Nothing was written. ` +
+                : `${if_match !== undefined ? "if_match mismatch" : elicited ? "stale confirmation" : "conflict"} on ${namespace}/${path}: the stored body changed after this write read it${elicited && if_match === undefined ? " and while the overwrite confirmation was pending" : ""}. Nothing was written. ` +
                   `Current sha256 is ${currentSha}. ` +
                   `Re-read the document, reapply your change to the current body, and retry.`,
             batchFailed: (reason) => `write failed, nothing was written: ${reason}`,
@@ -356,9 +357,9 @@ export function writeDoc(ctx: ToolCtx) {
               .bind(namespace, path)
               .first<{ updated_at: string }>()
           : null;
-        // An append rebuilds the whole body from the one it read, so it is guarded too: two at once
-        // must not drop one.
-        const committed = await commit.run(elicited || writeMode === "append", statements);
+        // An append, a patch and a meta write rebuild the whole body from the one they read, so they are
+        // guarded too: a write landing in between must not be dropped. A confirmed replace means to overwrite.
+        const committed = await commit.run(elicited || writeMode !== "replace", statements);
         if ("refusal" in committed) {
           if (writeMode === "append" && committed.raced && !retried) return attempt(true);
           return fail(committed.refusal);

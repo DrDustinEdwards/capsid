@@ -386,6 +386,26 @@ test("a body that changes after the pre-read is refused at commit, with the race
   assert.deepEqual(recorded, [], "a refused predicate still committed statements");
 });
 
+test("a patch or a meta write racing another write is refused: it would write back the body it read", async () => {
+  for (const change of [
+    { mode: "patch", find: "prior", replace_with: "new" },
+    { mode: "meta", title: "Renamed" },
+  ]) {
+    const { result, text, recorded } = await run(
+      "capsid_write_doc",
+      { action: "write", ...DOC, confirm: true, ...change },
+      {
+        raceAfterPreRead: (live) => {
+          live.body = RACED;
+        },
+      },
+    );
+    assert.equal(result.isError, true, `${change.mode} overwrote the racing write`);
+    assert.match(text, /^conflict on .*stored body changed after this write read it/);
+    assert.deepEqual(recorded, []);
+  }
+});
+
 test("an append racing another write is run again on the body that landed, so both texts stay", async () => {
   const { result, text, recorded } = await run(
     "capsid_write_doc",
