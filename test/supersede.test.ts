@@ -133,3 +133,23 @@ test("a document that names itself as superseded stays published", async () => {
   assert.deepEqual((await supersedePass(env)).marked, []);
   assert.equal(status(raw, "self.md"), "published");
 });
+
+test("PLANT: an edge to a policy document never marks it superseded", async () => {
+  // capsid/policy/live-checks.md superseded would stop every live check without a ruling.
+  const { raw, env } = fresh();
+  put(raw, "new.md");
+  raw
+    .prepare(
+      "INSERT INTO documents (namespace, path, title, body, status) VALUES ('capsid', 'policy/live-checks.md', 'Live checks', 'body', 'published')",
+    )
+    .run();
+  raw
+    .prepare(
+      "INSERT INTO document_links (from_ns, from_path, type, to_ns, to_path) VALUES ('sample', 'new.md', 'supersedes', 'capsid', 'policy/live-checks.md')",
+    )
+    .run();
+  const report = await supersedePass(env);
+  assert.deepEqual(report.marked, []);
+  assert.deepEqual(report.skipped_canon, ["capsid/policy/live-checks.md"]);
+  assert.equal(status(raw, "policy/live-checks.md"), "published");
+});
