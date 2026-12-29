@@ -200,6 +200,11 @@ test("update_scopes replaces the scopes and records both sides in the audit row"
     /before/,
     "the audit row does not record what the scopes were before",
   );
+  // The write names the scopes it was computed from, so a second update landing first is not written over.
+  const update = statements(d1).find((r) => /UPDATE agents SET scopes/i.test(r.sql));
+  assert.match(update?.sql ?? "", /scopes IS \?3/);
+  assert.equal(update?.params[2], serializeScopes(defaultScopes(["capsid"])));
+  assert.match(audit.sql, /scopes IS \?7/);
 });
 
 test("mint refuses a kind the table does not have, and a name that is already taken", async () => {
