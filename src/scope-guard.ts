@@ -32,6 +32,14 @@ const withoutSecretArgs = (args: Record<string, unknown>) =>
     Object.entries(args).map(([k, v]) => [k, SECRET_ARGS.has(k) ? "[redacted]" : v]),
   );
 
+// An agent key (agents-schema's mintAgentKey) is a credential by shape: the mint answers with one, and the shared
+// log patterns do not know it. Cut from everything a row stores, before the row's own truncation.
+const AGENT_KEY = /capsid_agent_[0-9a-f]{64}/g;
+const withoutAgentKeys = <T>(value: T): T =>
+  JSON.parse(JSON.stringify(value).replace(AGENT_KEY, "[key]")) as T;
+const storedResult = (out: { isError?: boolean; content: Array<{ text: string }> }) =>
+  loggedResult(withoutAgentKeys({ isError: out.isError, content: out.content }));
+
 // Spelled here, not imported from tools/docs.ts, so the enforcement point does not import the modules it guards (a cycle).
 function deny(message: string) {
   return { content: [{ type: "text" as const, text: message }], isError: true };
@@ -220,7 +228,7 @@ export function guardRegistrations(
         callId: crypto.randomUUID(),
         caller: agent.actor,
         tool: name,
-        args: await loggedArgs(withoutSecretArgs(args)),
+        args: await loggedArgs(withoutAgentKeys(withoutSecretArgs(args))),
         server: log.server,
         clientId: log.clientId,
         clientName: log.clientName,
@@ -230,7 +238,7 @@ export function guardRegistrations(
       if (refusal) {
         const out = deny(refusal);
         if (log && row)
-          await recordAudit(log.env, { ...row, phase: "refused", result: loggedResult(out) });
+          await recordAudit(log.env, { ...row, phase: "refused", result: storedResult(out) });
         return out;
       }
       if (log && row) {
@@ -251,7 +259,7 @@ export function guardRegistrations(
           await recordAudit(log.env, {
             ...row,
             phase: "finished",
-            result: { ...loggedResult(out), canceled: true },
+            result: { ...storedResult(out), canceled: true },
           });
         return out;
       }
@@ -268,7 +276,7 @@ export function guardRegistrations(
             phase: "finished",
             result: {
               isError: true,
-              text: `threw: ${errorMessage(error)}`.slice(0, 1000),
+              text: `threw: ${errorMessage(error)}`.replace(AGENT_KEY, "[key]").slice(0, 1000),
               ...canceled(),
             },
           });
@@ -279,7 +287,7 @@ export function guardRegistrations(
           ...row,
           phase: "finished",
           result: {
-            ...loggedResult(result as { isError?: boolean; content: Array<{ text: string }> }),
+            ...storedResult(result as { isError?: boolean; content: Array<{ text: string }> }),
             ...canceled(),
           },
         });

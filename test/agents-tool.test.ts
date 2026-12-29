@@ -18,12 +18,23 @@ interface ToolResult {
 
 async function connect(caller: Agent, rows: Array<Record<string, unknown>> = []) {
   const d1: FakeD1 = fakeD1({ agents: rows });
-  const server = buildAdminServer(fakeEnv({ DB: d1.db }), caller);
+  const logged: string[] = [];
+  const TOOL_CALL_LOG = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      fetch: async (_url: string, init: RequestInit) => {
+        logged.push(String(init.body));
+        return new Response(null, { status: 204 });
+      },
+    }),
+  };
+  const server = buildAdminServer(fakeEnv({ DB: d1.db, TOOL_CALL_LOG }), caller);
   const client = new Client({ name: "test", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
   return {
     d1,
+    logged,
     call: (args: Record<string, unknown>) =>
       client.callTool({
         name: "capsid_admin_manage_agents",
@@ -58,18 +69,24 @@ async function liveRow(overrides: Record<string, unknown> = {}) {
 }
 
 test("mint returns the key ONCE and stores only its hash", async () => {
-  const { d1, call, close } = await connect(adminAgentForEmail("admin@example.com"));
+  const { d1, logged, call, close } = await connect(adminAgentForEmail("admin@example.com"));
   const result = await call({
     action: "mint",
     name: "capsid-driver",
     kind: "driver",
     namespaces: ["capsid"],
   });
+  const key = String(parse(result).key);
   await close();
   assert.notEqual(result.isError, true, result.content[0].text);
   const body = parse(result);
-  const key = String(body.key);
   assert.match(key, /^capsid_agent_[0-9a-f]{64}$/);
+  const finished = logged.filter((row) => row.includes('"finished"'));
+  assert.ok(finished.length > 0 && finished[0].includes("[key]"), "the mint was not logged");
+  assert.ok(
+    logged.every((row) => !row.includes(key)),
+    "the tool-call log stored the minted key",
+  );
   assert.match(
     String(body.note ?? ""),
     /once/i,
