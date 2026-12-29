@@ -189,7 +189,7 @@ async function readRules(env: Env, who: ReviewCaller, base: string): Promise<str
   return resp.ok ? (await resp.text()).slice(0, MAX_CONTEXT_CHARS) : "";
 }
 
-const sectionOf = (f: PrFileRow): string =>
+const fileDiffText = (f: PrFileRow): string =>
   LOCKFILE.test(f.filename)
     ? `--- ${f.filename} (${f.status ?? "modified"}; a lockfile, not shown)\n`
     : `--- ${f.filename} (${f.status ?? "modified"}${f.previous_filename ? `, was ${f.previous_filename}` : ""})\n${f.patch ?? "(no text diff: binary or too large)"}\n`;
@@ -198,7 +198,7 @@ const sectionOf = (f: PrFileRow): string =>
 export function diffParts(files: readonly PrFileRow[], max = MAX_DIFF_CHARS): string[] {
   const parts = [""];
   for (const f of files) {
-    const section = sectionOf(f);
+    const section = fileDiffText(f);
     if (parts[parts.length - 1] && parts[parts.length - 1].length + section.length > max)
       parts.push("");
     parts[parts.length - 1] +=
@@ -217,7 +217,7 @@ export function unreadFiles(files: readonly PrFileRow[], max = MAX_DIFF_CHARS): 
         f.status !== "removed" &&
         (f.patch === undefined
           ? (f.additions ?? 0) + (f.deletions ?? 0) > 0
-          : sectionOf(f).length > max),
+          : fileDiffText(f).length > max),
     )
     .map((f) => f.filename);
 }
