@@ -31,8 +31,9 @@ const PAGED = {
   audit_log: { idColumn: "id", pageRows: 1000 },
 };
 // d1_migrations: a restore builds the schema from migrations/. push_subscriptions: its rows are push
-// credentials, and a dump leaves the account. grokbot_replies: one-day Grok Bot messages.
-const EXCLUDED = ["d1_migrations", "push_subscriptions", "grokbot_replies"];
+// credentials, and a dump leaves the account. grokbot_replies: one-day Grok Bot messages. routine_fires: which of
+// those already started a thread.
+const EXCLUDED = ["d1_migrations", "push_subscriptions", "grokbot_replies", "routine_fires"];
 
 // Every real table; test-integration/backup-package.test.ts checks it against the migrated schema. Excluded: documents_fts and
 // its shadow tables (rebuilt by triggers) and sqlite_sequence.

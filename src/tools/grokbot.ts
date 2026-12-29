@@ -2,7 +2,7 @@ import { z } from "zod";
 import { limit } from "@dustinedwards/site-runtime/rate-limit";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { outsideResult } from "@dustinedwards/site-runtime/mcp-server";
-import { fireRoutine, routineConfig } from "@dustinedwards/site-runtime/routine";
+import { d1FireStore, fireOnce, routineConfig } from "@dustinedwards/site-runtime/routine";
 import { rateLimiter } from "../http";
 import { bounded } from "../limits";
 import { auditStatement } from "../store-guards";
@@ -67,9 +67,12 @@ async function spend(ctx: ToolCtx, key: string, rules: typeof HOURLY): Promise<s
     : `the rate limit could not be read, so nothing was sent: ${verdict.detail}`;
 }
 
-// The message is already stored, so a wake that does not happen only says why. The body is {} for the reason above,
-// and a fire is never retried: each one starts a thread.
-async function wakeClaude(ctx: ToolCtx): Promise<{ woken: boolean; note: string }> {
+// The message is already stored, so a wake that does not happen only says why. The body is {} for the reason above.
+// Each fire starts a thread, so fireOnce records it under the message_id and never repeats it.
+async function wakeClaude(
+  ctx: ToolCtx,
+  message_id: string,
+): Promise<{ woken: boolean; note: string }> {
   const waits = (why: string) => ({
     woken: false,
     note: `Claude was not woken (${why}); it reads this when a session of it takes the inbox.`,
@@ -80,7 +83,9 @@ async function wakeClaude(ctx: ToolCtx): Promise<{ woken: boolean; note: string 
     (await spend(ctx, "grokbot:wake:hour", WAKE_HOURLY)) ??
     (await spend(ctx, "grokbot:wake:day", WAKE_DAILY));
   if (refusal) return waits(refusal);
-  const fired = await fireRoutine(config, "", (url, init) => fetch(url, { ...init, body: "{}" }));
+  const fired = await fireOnce(d1FireStore(ctx.db), message_id, config, "", {
+    fetcher: (url, init) => fetch(url, { ...init, body: "{}" }),
+  });
   return fired.ok
     ? { woken: true, note: "A Claude thread was started to read it." }
     : waits(fired.error);
@@ -158,7 +163,8 @@ export function sendToGrokbot(ctx: ToolCtx): Action {
             to,
           )
           .run();
-        const wake = to === "claude" && WAKES.has(sender) ? await wakeClaude(ctx) : null;
+        const wake =
+          to === "claude" && WAKES.has(sender) ? await wakeClaude(ctx, message_id) : null;
         await record(null, wake?.woken);
         return ok({
           stored: true,
@@ -322,7 +328,7 @@ export function replyToClaude(ctx: ToolCtx): Action {
           )
           .bind(started, conversation, now, now + REPLY_MS, message, sender)
           .run();
-        const wake = WAKES.has(sender) ? await wakeClaude(ctx) : null;
+        const wake = WAKES.has(sender) ? await wakeClaude(ctx, started) : null;
         await audit(ctx, "grokbot-start", {
           message_id: started,
           thread_id: conversation,
