@@ -67,6 +67,8 @@ npx wrangler r2 bucket lock remove <bucket> --name backups-json-13d
 
 Three paths, in the order to try them. `restore-rehearsal.yml` rehearses path 3's dump every Monday.
 
+**Agents after any restore.** Every path puts the `agents` table back as it was at the bookmark or dump. An agent revoked since then is live again with its old key, and the audit rows of its revoke are gone with it. Before the restore, while the database being replaced can still be read, list what was revoked since (`SELECT name, revoked_at FROM agents WHERE revoked_at > '<bookmark or dump time>'`). After it, revoke each of those again in the Portal, before anything else.
+
 1. **D1 Time Travel** (last 30 days), for a bad bulk change: `wrangler d1 time-travel info capsid`, then `wrangler d1 time-travel restore capsid --bookmark=<bookmark>`. It rewinds the live database in place, so take a fresh bookmark first to keep the restore reversible.
 
 2. **Table-scoped export and import**, to rebuild into a new database. `wrangler d1 export` refuses here: D1 does not export databases with FTS5 tables unless you pass `--compatibility sqlite3_cli_only`, and that output cannot be imported back into D1. Export the real tables one at a time, data only:
