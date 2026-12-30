@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
+import { changes } from "./portal-actions-fixtures.ts";
 import { performControl, previewControl } from "../src/controls.ts";
 import { PORTAL_ACTIONS } from "../src/ops-types/portal.ts";
 import { buildAdminServer } from "../src/server.ts";
@@ -154,11 +155,11 @@ test("PLANT: a confirmation is spent by its first perform, whichever surface run
   try {
     const { token } = parse(await call({ action: "preview", ...REVOKE })) as { token: string };
     assert.equal((await call({ action: "perform", token })).isError, undefined);
-    const rowsAfterFirst = d1.recorded.length;
+    const rowsAfterFirst = changes(d1).length;
     const again = await call({ action: "perform", token });
     assert.equal(again.isError, true);
     assert.match(again.content[0].text, /already used/);
-    assert.equal(d1.recorded.length, rowsAfterFirst, "a replayed confirmation wrote a row");
+    assert.equal(changes(d1).length, rowsAfterFirst, "a replayed confirmation wrote a row");
 
     // A fresh agent to revoke, so the second preview has something to do.
     d1.sql.exec("UPDATE agents SET revoked_at = NULL");
@@ -183,9 +184,26 @@ test("PLANT: a confirmation is spent by its first perform, whichever surface run
       "portal",
     );
     assert.deepEqual([viaPortal.ok, viaPortal.ok ? 0 : viaPortal.status], [false, 409]);
-    assert.ok(
-      kv.puts.filter((p) => p.key.startsWith("control-nonce:")).length >= 2,
-      "no nonce was kept",
+
+    // Two performs at once, with KV slow enough that both would read an unspent nonce there: D1's primary key lets one through.
+    const get = kv.kv.get.bind(kv.kv) as (key: string) => Promise<string | null>;
+    kv.kv.get = (async (key: string) => {
+      const value = await get(key);
+      await new Promise((r) => setTimeout(r, 50));
+      return value;
+    }) as never;
+    d1.sql.exec("UPDATE agents SET revoked_at = NULL");
+    const { token: raced } = parse(await call({ action: "preview", ...REVOKE })) as {
+      token: string;
+    };
+    const both = await Promise.all(
+      (["portal", "chat"] as const).map((surface) =>
+        performControl(env, EMAIL, raced, null, new Date(), surface),
+      ),
+    );
+    assert.deepEqual(
+      both.map((r) => (r.ok ? 200 : r.status)),
+      [200, 409],
     );
   } finally {
     await close();

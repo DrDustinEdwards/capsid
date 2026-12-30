@@ -47,6 +47,7 @@ function fakeSearch(
   opts: {
     running?: boolean;
     cooldown?: boolean;
+    job?: { ended_at?: string; end_reason?: string } | Error;
     search?: (request: AiSearchSearchRequest) => AiSearchSearchResponse["chunks"];
   } = {},
 ) {
@@ -62,6 +63,12 @@ function fakeSearch(
       return { id: INDEX_INSTANCE };
     },
     jobs: {
+      get: () => ({
+        info: async () => {
+          if (opts.job instanceof Error) throw opts.job;
+          return opts.job ?? {};
+        },
+      }),
       // A sync already running answers a new request with itself.
       create: async () => {
         if (opts.cooldown) throw new Error("AiSearchError: sync_in_cooldown");
@@ -125,6 +132,28 @@ test("PLANT: a sync already running is not taken for one that saw the change", a
   const env = fakeEnv({ DB: db, APP_KV: fakeKv({}).kv, AI_SEARCH: search.ns });
   assert.match((await docIndexTick(env)).note, /already running/);
   assert.match((await docIndexTick(env)).note, /already running/, "the next tick asks again");
+  assert.equal(search.jobs.length, 2);
+});
+
+test("a sync that ends with a reason is reported and asked for again, and one that finished is not", async () => {
+  const { raw, db } = fresh();
+  put(raw, "sample", "a.md", "one");
+  const opts: Parameters<typeof fakeSearch>[0] = {};
+  const search = fakeSearch(opts);
+  const env = fakeEnv({ DB: db, APP_KV: fakeKv({}).kv, AI_SEARCH: search.ns });
+  await docIndexTick(env);
+  assert.equal((await docIndexTick(env)).note, "nothing changed", "still running");
+  opts.job = new Error("unreachable");
+  assert.equal((await docIndexTick(env)).failed, 1);
+  opts.job = { ended_at: "2026-12-30 10:22:45", end_reason: "out of memory" };
+  const stopped = await docIndexTick(env);
+  assert.deepEqual([stopped.failed, search.jobs.length], [1, 1]);
+  assert.match(stopped.note, /job-1 stopped: out of memory/);
+  assert.equal((await docIndexTick(env)).ran, true, "the next tick asks again");
+  opts.job = { ended_at: "2026-12-30 10:30:00" };
+  assert.equal((await docIndexTick(env)).note, "nothing changed");
+  opts.job = new Error("a finished sync is not read again");
+  assert.equal((await docIndexTick(env)).note, "nothing changed");
   assert.equal(search.jobs.length, 2);
 });
 

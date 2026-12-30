@@ -141,6 +141,8 @@ export async function run(
     delete env.PROBE_CLIENT_FILE;
     delete env.ASSERT_BACKUP_FRESH;
     if (!extraEnv.CAPSID_LIVE_PROBE_KEY) delete env.CAPSID_LIVE_PROBE_KEY;
+    // CI sets it on the test's own process, where gate 8 would ask for the key.
+    if (!extraEnv.GITHUB_ACTIONS) delete env.GITHUB_ACTIONS;
     const child = spawn(process.execPath, [SCRIPT, `http://127.0.0.1:${port}`], { env });
     let out = "";
     child.stdout.on("data", (d) => (out += d));

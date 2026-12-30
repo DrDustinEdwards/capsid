@@ -23,6 +23,7 @@ import {
   doPerform,
   tamper,
   auditRows,
+  changes,
 } from "./portal-actions-fixtures.ts";
 
 test("a co-owner's click is audited under her own verified email, never ADMIN_EMAIL", async () => {
@@ -53,11 +54,11 @@ test("PLANT: a confirmation is spent by its first perform, and a replay is refus
   const { token } = await issue(w);
   const first = await doPerform(w, token);
   assert.equal(first.status, 200, await first.clone().text());
-  const before = w.d1.recorded.length;
+  const before = changes(w.d1).length;
   const second = await doPerform(w, token, {}, LATER(4 * 60_000));
   assert.equal(second.status, 409);
   assert.match(await second.text(), /already used/);
-  assert.equal(w.d1.recorded.length, before, "a replayed confirmation wrote a row");
+  assert.equal(changes(w.d1).length, before, "a replayed confirmation wrote a row");
   assert.equal(auditRows(w.d1).filter((r) => r.startsWith("portal-revoke_agent")).length, 1);
 });
 

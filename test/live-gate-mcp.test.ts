@@ -135,10 +135,13 @@ test("gate 8 passes against the real handler, and the run exits 0", async () => 
   assert.match(out, /PASS {2}8 MCP call through \/ops\/mcp\n.*2025-11-25 and 2026-07-28/);
 });
 
-test("with no key the gate says it asserted nothing, and does not fail the run", async () => {
+test("with no key a run by hand asserts nothing and says so, and a workflow run is could-not-run", async () => {
   const { code, out } = await run(healthy, () => false);
   assert.equal(code, 0, out);
   assert.match(out, /PASS {2}8 MCP call through \/ops\/mcp\n.*SKIPPED: no CAPSID_LIVE_PROBE_KEY/);
+  const ci = await run(healthy, () => false, { GITHUB_ACTIONS: "true" });
+  assert.equal(ci.code, 3, ci.out);
+  assert.match(ci.out, /^::error::live gate 8 could not run/m);
 });
 
 async function refused(serve: Serve, pattern: RegExp, extraEnv: Record<string, string> = withKey) {

@@ -3,6 +3,7 @@ import { PORTAL_ACTIONS, type PortalAction, type PortalPreview } from "./ops-typ
 import { performAction } from "./controls-perform";
 import { planAction } from "./controls-plan";
 import { confirmKeys } from "./auth";
+import { claimJti } from "./signed-requests";
 import { mintConfirm, redeemConfirm } from "@dustinedwards/site-runtime/confirm-token";
 import {
   type ActionParams,
@@ -144,7 +145,16 @@ function controlNamed(name: unknown): Control | null {
   return typeof name === "string" ? (CONTROLS.find((c) => c.name === name) ?? null) : null;
 }
 
-const NONCE_PREFIX = "control-nonce:";
+// A token's nonce is claimed in D1, whose primary key lets one perform through; KV's get-then-put let two at once.
+// redeemConfirm reads the nonce last, after every other check, so a refused token is not spent.
+const nonceClaim = (db: D1Database) => ({
+  get: async (jti: string) => {
+    const claim = await claimJti(db, "control", jti);
+    if (!claim.ok && claim.status !== 409) throw new Error(claim.refusal);
+    return claim.ok ? null : "1";
+  },
+  put: async () => {},
+});
 
 export type Previewed =
   | { ok: true; preview: PortalPreview }
@@ -224,8 +234,8 @@ export async function performControl(
     keys: await confirmKeys(env, CONFIRM_LABEL),
     token,
     expect: { email },
-    kv: env.APP_KV,
-    prefix: NONCE_PREFIX,
+    kv: nonceClaim(env.DB),
+    prefix: "",
     now: now.getTime(),
   });
   if (!redeemed.ok) return { ok: false, status: redeemed.status, refusal: redeemed.reason };
