@@ -369,16 +369,18 @@ test("an active-work line goes stale when the path or pull request it needs is g
 });
 
 test("one read that throws costs that pull request's facts, not the repo's whole list", async () => {
-  const routes = github("o/r", [
-    { number: 31, checks: GREEN, detail: CLEAN },
-    { number: 32, checks: GREEN, detail: CLEAN },
-  ]);
+  const down = () => {
+    throw new Error("sample network failure");
+  };
+  const routes = {
+    ...github("o/r", [
+      { number: 31, checks: GREEN, detail: CLEAN },
+      { number: 32, checks: GREEN, detail: CLEAN },
+    ]),
+    "GET /repos/o/r/commits/sha31/check-runs": down,
+    "GET /repos/o/r/pulls/32": down,
+  };
   await withFetch(routes, async () => {
-    const fake = globalThis.fetch;
-    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
-      /commits\/sha31\/check-runs|pulls\/32$/.test(new URL(String(input)).pathname)
-        ? Promise.reject(new Error("sample network failure"))
-        : fake(input, init)) as typeof fetch;
     const r = await whatsNext(
       env(db({ namespaces: [{ namespace: "sample", repos: repos("o/r") }] })),
       NOW,
