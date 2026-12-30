@@ -110,18 +110,56 @@ jobs:
       - name: MCP conformance
         run: npm run check:conformance
 
+  # The share of traffic the deploy starts with. The pre-deploy puts the Portal's page renderer (capsid-portal-pages) live
+  # for everyone, and a Worker version serves only its own static files (Cloudflare Docs, "Version skew and static assets"),
+  # so beside an older capsid version most of a changed Portal's scripts and styles would be 404. When dashboard/ changed
+  # since the live commit, or that cannot be read, the deploy goes out at once.
+  rollout:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      percent: ${{ steps.percent.outputs.percent }}
+    steps:
+      - name: Choose the rollout percent
+        id: percent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          percent=0
+          why="the changes since the live commit could not be read"
+          live=$(curl -sS --max-time 15 https://mcp.dustinedwards.info/health | jq -er .sha) || live=""
+          if [[ "$live" =~ ^[0-9a-f]{40}$ ]] && files=$(gh api "repos/${REPO}/compare/${live}...${GITHUB_SHA}" --jq '
+            if (.status == "ahead" or .status == "identical") and (.files | length) < 300
+            then .files[] | .filename, (.previous_filename // empty)
+            else error("not a full list of what changed") end'); then
+            if grep -q '^dashboard/' <<< "$files"; then
+              why="dashboard/ changed since ${live}"
+            else
+              percent=10
+              why="dashboard/ did not change since ${live}"
+            fi
+          fi
+          echo "percent=${percent}" >> "$GITHUB_OUTPUT"
+          echo "gradual-percent ${percent}: ${why}" >> "$GITHUB_STEP_SUMMARY"
+
   # Devkit's worker-deploy.yml (deploy, live gate, rollback; devkit README, "The shared deploy"), after checks and on push to
   # master only. It would deploy on any default-branch event, the schedule included.
   #
-  # Gradual rollout: the new version takes 10% of traffic for 10 minutes and the live gate judges it through a version
-  # override (verify-live sends Cloudflare-Workers-Version-Overrides). A deploy that adds a Durable Object migration
+  # Gradual rollout: unless the rollout job says 0, the new version takes 10% of traffic for 10 minutes and the live gate
+  # judges it through a version override (verify-live sends Cloudflare-Workers-Version-Overrides). A deploy that adds a Durable Object migration
   # (wrangler.jsonc.example `migrations`) sets gradual-percent to 0, because Cloudflare refuses a version upload carrying one.
   #
   # The pre-deploy guard rebuilds wrangler.jsonc (scripts/ci-config.mjs), applies the pending additive migrations and builds
   # the Portal within its size budget. VERIFY_TOKEN is the live-probe agent's key for gate 8 (docs/rollback.md). A failed
   # install is exit 3, could not run, never a rollback.
   deploy:
-    needs: checks
+    needs: [checks, rollout]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
       contents: read
@@ -141,7 +179,7 @@ jobs:
         npx wrangler deploy -c scripts/limiter-worker.jsonc
       sha-var: BUILD_SHA
       d1-database: capsid
-      gradual-percent: 10
+      gradual-percent: ${{ fromJSON(needs.rollout.outputs.percent) }}
       gradual-minutes: 10
       # Cloudflare makes no preview URL for a Worker that has a Durable Object.
       preview: false

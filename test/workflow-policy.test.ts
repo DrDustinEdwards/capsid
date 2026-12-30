@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -138,6 +140,58 @@ test("the checks job runs npm run lint and npm run lint:repo, before the Tests s
   assert.ok(tests >= 0, "no Tests step parsed out of ci.yml's checks job");
   assert.ok(lint < tests, "the lint step runs after Tests, so its failure no longer stops a merge");
   assert.doesNotMatch(steps[lint].text, /continue-on-error/, "the lint step must fail the job");
+});
+
+// The step runs as written, with curl and gh answering from the case.
+test("a deploy is gradual only when dashboard/ is known not to have changed since the live commit", () => {
+  const step = stepsOf(jobNamed("ci.yml", "rollout")).find(
+    (s) => stepName(s) === "Choose the rollout percent",
+  );
+  assert.ok(step, "no step chooses the rollout percent");
+  const run = step.slice(step.findIndex((l) => /^\s+run: \|$/.test(l)) + 1).join("\n");
+  const live = "a".repeat(40);
+  const health = JSON.stringify({ sha: live });
+  const compare = (files: object[], status = "ahead") => JSON.stringify({ status, files });
+  const src = { filename: "src/index.ts" };
+  const cases: Array<[string, string, string, number]> = [
+    ["src only", health, compare([src]), 10],
+    ["the same commit", health, compare([], "identical"), 10],
+    ["a dashboard file", health, compare([src, { filename: "dashboard/src/root.tsx" }]), 0],
+    ["a file moved out", health, compare([{ ...src, previous_filename: "dashboard/a.ts" }]), 0],
+    ["a cut list", health, compare(Array.from({ length: 300 }, () => src)), 0],
+    ["a live commit off this branch", health, compare([src], "diverged"), 0],
+    ["no compare answer", health, "", 0],
+    ["no live commit", "{}", compare([src]), 0],
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "rollout-"));
+  try {
+    for (const [name, healthBody, compareBody, percent] of cases) {
+      const output = join(dir, "output");
+      writeFileSync(output, "");
+      const stubs = `curl() { printf '%s' "$HEALTH"; }
+gh() { [ -n "$COMPARE" ] && jq -r "$4" <<< "$COMPARE"; }
+`;
+      const ran = spawnSync("bash", ["-c", stubs + run], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HEALTH: healthBody,
+          COMPARE: compareBody,
+          REPO: "o/r",
+          GITHUB_SHA: "b".repeat(40),
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: join(dir, "summary"),
+        },
+      });
+      assert.equal(ran.status, 0, `${name}: ${ran.stderr}`);
+      assert.equal(readFileSync(output, "utf8"), `percent=${percent}\n`, name);
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+  const deploy = jobNamed("ci.yml", "deploy").lines.join("\n");
+  assert.match(deploy, /needs: \[checks, rollout\]/);
+  assert.match(deploy, /gradual-percent: \$\{\{ fromJSON\(needs\.rollout\.outputs\.percent\) \}\}/);
 });
 
 // The restore rehearsal mints bucket keys and reads a prefix from the bucket listing, so neither may reach the log or a shell unchecked.
