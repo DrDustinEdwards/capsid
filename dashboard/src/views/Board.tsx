@@ -32,7 +32,7 @@ export function Board() {
   return (
     <div className="cap-admin-page">
       <PageHead title="Board" />
-      <Waiting board={board.data} />
+      <Waiting board={board.data} error={board.error} loading={board.loading} />
       <Problems />
       <PrTrouble />
       <Handoffs board={board.data} error={board.error} loading={board.loading} />
@@ -55,15 +55,30 @@ function firstLine(text: string): string {
   return line ?? text.trim();
 }
 
-function Waiting({ board }: { board: PortalBoard | null }) {
+interface BoardRead {
+  board: PortalBoard | null;
+  error: string | null;
+  loading: boolean;
+}
+
+const unread = ({ error, loading }: BoardRead) =>
+  error ? `Could not read the board: ${error}` : loading ? "Reading the board..." : null;
+
+function Waiting(read: BoardRead) {
+  const { board } = read;
   const { feed, now } = useApp();
   const { listed } = useWaiting(feed);
   const asks = board?.waiting_on_dustin ?? [];
   const total = listed.length + asks.length;
   return (
-    <Panel flush title="Waiting on you" id="waiting" count={total}>
+    <Panel flush title="Waiting on you" id="waiting" count={board ? total : undefined}>
+      {!board && (
+        <p className="cap-text body" data-tone="dim">
+          {unread(read)}
+        </p>
+      )}
       {total === 0 ? (
-        <Empty kind="all-clear" title="Nothing waits on you." />
+        board && <Empty kind="all-clear" title="Nothing waits on you." />
       ) : (
         <RowList label="Waiting on you">
           {asks.map((a) => (
@@ -193,15 +208,8 @@ function PrTrouble() {
   );
 }
 
-function Handoffs({
-  board,
-  error,
-  loading,
-}: {
-  board: PortalBoard | null;
-  error: string | null;
-  loading: boolean;
-}) {
+function Handoffs(read: BoardRead) {
+  const { board } = read;
   return (
     <Panel
       flush
@@ -219,7 +227,7 @@ function Handoffs({
       <div className="body cap-stack" data-gap="4">
         {!board ? (
           <p className="cap-text" data-tone="dim">
-            {error ? `Could not read the board: ${error}` : loading ? "Reading the board..." : null}
+            {unread(read)}
           </p>
         ) : board.handoffs.open === 0 ? (
           <p className="cap-text">No open handoff.</p>
