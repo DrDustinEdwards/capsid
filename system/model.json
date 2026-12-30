@@ -2035,6 +2035,10 @@
     {
       "repo": "DrDustinEdwards/writing",
       "why": "Not a system of its own: Carrel's Writings part (Dustin, 2026-11-03)."
+    },
+    {
+      "repo": "DrDustinEdwards/video-studio",
+      "why": "Not a system of its own: product videos for Foxhound and Foxing, nothing deployed."
     }
   ]
 }
