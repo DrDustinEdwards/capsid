@@ -44,7 +44,7 @@ export function createQueryClient(): QueryClient {
   });
 }
 
-// Never a click, so the feed is marked background: the Worker's idle hour does not count it. The name is site-runtime ./access's BACKGROUND_HEADER, not bundled for one string.
+// Never a click, so the feed and the reads each new feed repeats are marked background: the Worker's idle hour does not count them. The name is site-runtime ./access's BACKGROUND_HEADER, not bundled for one string.
 const BACKGROUND = { "X-Background": "1" } as const;
 
 async function readFeed(): Promise<OpsFeed> {
@@ -176,6 +176,11 @@ export function get<T>(
   params?: Record<string, string | null | undefined>,
 ): Promise<Answer<T>> {
   return getAnswer<T>(`${BASE}/api${apiPath(path, params)}`);
+}
+
+/** A read under a [LIVE] key: each new feed repeats it. */
+export function getLive<T>(path: string): Promise<Answer<T>> {
+  return getAnswer<T>(`${BASE}/api${path}`, { headers: BACKGROUND });
 }
 
 export type PushOp =
