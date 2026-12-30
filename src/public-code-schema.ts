@@ -60,7 +60,7 @@ export const CodeMapSchema = z.object({
 export const PublicCodeSchema = z.strictObject({
   version: z.literal(1),
   as_of: bounded(10).regex(DATE),
-  maps: z.array(CodeMapSchema.extend({ system: bounded(64) }).strict()),
+  maps: z.array(CodeMapSchema.extend({ system: bounded(64) }).strict()).max(100),
 });
 
 export type PublicCode = z.infer<typeof PublicCodeSchema>;

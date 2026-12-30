@@ -49,7 +49,8 @@ export async function readFactsDrift(
       read: 0,
     };
   const items = [...stored.items];
-  if (now.getTime() - Date.parse(stored.built_at) > STALE_MS)
+  // A build time that does not parse counts as stale, never as fresh.
+  if (!(now.getTime() - Date.parse(stored.built_at) <= STALE_MS))
     items.unshift({
       rule: "model-not-checked",
       namespace: "capsid",

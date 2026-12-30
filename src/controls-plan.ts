@@ -86,7 +86,7 @@ export async function planAction(
         ok: true,
         changes: [
           `${full}#${p.number}: open -> closed, not merged. GitHub refuses it at perform if it is already closed or merged, and nothing is written then.`,
-          "Its head branch is deleted as capsid_close_pr action close deletes it: never the default branch or a fork's.",
+          "Its head branch is kept.",
         ],
         audit: [`pr-closed by ${actor}`, click],
         // The repo this preview named, so a mapping changed before the click cannot send it elsewhere.
