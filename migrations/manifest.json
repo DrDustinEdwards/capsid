@@ -80,7 +80,6 @@
     "0076_drop_grokbot_reply_token.sql": "7109e479679efe92dcaff900375fe3f53d90b7b91e9af40f6668d156c4305fef",
     "0077_ops_sites_indgamers.sql": "e7f35243fea760d700ec1b656d2c49ab834884f07ca97991cc275dbcaee951c4",
     "0078_grokbot_mailbox.sql": "55567b57799564cebc1976991b54668cd0ba573f2ad3aed4854cda089af6ba2b",
-    "0079_routine_fires.sql": "4fee088489e4cbb3bb3fe80bf00180fed14bd096a6e758d0898e9e76fd8aa904",
-    "0080_deploy_outcomes_attempt.sql": "979ec049ff8a91750327b5f197543708c09d280580e5b566ab869deda21c7be1"
+    "0079_routine_fires.sql": "4fee088489e4cbb3bb3fe80bf00180fed14bd096a6e758d0898e9e76fd8aa904"
   }
 }

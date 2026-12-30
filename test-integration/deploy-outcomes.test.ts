@@ -10,13 +10,10 @@ const A = "a".repeat(40);
 const B = "b".repeat(40);
 const API = "https://api.github.com/repos/example/capsid";
 const calls: string[] = [];
-// Which attempt of run 501 GitHub reports; the second one's live gate passes.
-let attempt = 1;
 const passThrough = globalThis.fetch;
 
 beforeEach(async () => {
   calls.length = 0;
-  attempt = 1;
   await env.DB.prepare("DELETE FROM deploy_outcomes").run();
   await env.DB.prepare("INSERT OR IGNORE INTO namespaces (namespace, repos) VALUES (?1, ?2)")
     .bind("capsid", JSON.stringify([{ repo: "example/capsid", label: "primary" }]))
@@ -37,18 +34,10 @@ beforeEach(async () => {
             head_sha: A,
             created_at: "2026-10-10T10:00:00Z",
             html_url: "https://github.com/example/capsid/actions/runs/501",
-            run_attempt: attempt,
           },
         ],
       });
     }
-    if (path === "/actions/runs/501/jobs?per_page=100" && attempt > 1)
-      return Response.json({
-        jobs: [
-          { id: 78, name: "deploy", conclusion: "success" },
-          { id: 79, name: "live gate", conclusion: "success", steps: [] },
-        ],
-      });
     if (path === "/actions/runs/501/jobs?per_page=100") {
       return Response.json({
         jobs: [
@@ -119,20 +108,5 @@ describe("readDeployOutcomes", () => {
     expect(
       (await env.DB.prepare("SELECT COUNT(*) AS n FROM deploy_outcomes").first<{ n: number }>())?.n,
     ).toBe(1);
-  });
-
-  it("reads a re-run again and replaces the first attempt's outcome", async () => {
-    await readDeployOutcomes(env as unknown as Env, "capsid");
-    attempt = 2;
-    expect(await readDeployOutcomes(env as unknown as Env, "capsid")).toMatchObject({
-      outcome: "verified",
-      run_id: 501,
-    });
-    expect(
-      await env.DB.prepare("SELECT outcome, run_attempt, rollback_to FROM deploy_outcomes").all(),
-    ).toMatchObject({ results: [{ outcome: "verified", run_attempt: 2, rollback_to: null }] });
-    calls.length = 0;
-    await readDeployOutcomes(env as unknown as Env, "capsid");
-    expect(calls.filter((c) => c.includes("/jobs"))).toEqual([]);
   });
 });

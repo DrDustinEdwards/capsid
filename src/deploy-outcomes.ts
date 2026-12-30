@@ -149,8 +149,6 @@ interface RunRow {
   head_sha: string;
   created_at: string;
   html_url: string;
-  // Re-running a workflow keeps its run id and raises this.
-  run_attempt?: number;
 }
 
 export interface DeployRow extends OutcomeRead {
@@ -224,18 +222,15 @@ export async function readDeployOutcomes(
   );
   if (!runs.length) return null;
   const { results } = await env.DB.prepare(
-    `SELECT run_id, head_sha, pr, outcome, rollback_from, rollback_to, detail, run_url, run_at, restore_seconds, run_attempt FROM deploy_outcomes
+    `SELECT run_id, head_sha, pr, outcome, rollback_from, rollback_to, detail, run_url, run_at, restore_seconds FROM deploy_outcomes
      WHERE repo = ?1 AND run_id IN (SELECT value FROM json_each(?2))`,
   )
     .bind(full, JSON.stringify(runs.map((r) => r.id)))
-    .all<DeployRow & { run_attempt: number }>();
+    .all<DeployRow>();
   const known = new Map((results ?? []).map((r) => [r.run_id, r]));
   let newest: DeployRow | null = null;
   for (const run of runs) {
-    const stored = known.get(run.id) ?? null;
-    const attempt = run.run_attempt ?? 1;
-    // A re-run is read again: its gate may have ended differently from the attempt on record.
-    let row: DeployRow | null = stored && stored.run_attempt >= attempt ? stored : null;
+    let row = known.get(run.id) ?? null;
     if (!row) {
       const jobsResp = await ghFetch(
         env,
@@ -262,10 +257,7 @@ export async function readDeployOutcomes(
         );
       }
       const read = outcomeFrom(job, annotations);
-      if (!read) {
-        newest ??= stored;
-        continue;
-      }
+      if (!read) continue;
       const pulls = await ghFetch(
         env,
         owner,
@@ -288,12 +280,8 @@ export async function readDeployOutcomes(
         run_at: run.created_at,
       };
       await env.DB.prepare(
-        `INSERT INTO deploy_outcomes (repo, namespace, run_id, head_sha, pr, outcome, rollback_from, rollback_to, detail, run_url, run_at, restore_seconds, run_attempt)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-         ON CONFLICT (repo, run_id) DO UPDATE SET head_sha = excluded.head_sha, pr = excluded.pr, outcome = excluded.outcome,
-           rollback_from = excluded.rollback_from, rollback_to = excluded.rollback_to, detail = excluded.detail,
-           restore_seconds = excluded.restore_seconds, run_attempt = excluded.run_attempt, recorded_at = datetime('now')
-         WHERE excluded.run_attempt > deploy_outcomes.run_attempt`,
+        `INSERT OR IGNORE INTO deploy_outcomes (repo, namespace, run_id, head_sha, pr, outcome, rollback_from, rollback_to, detail, run_url, run_at, restore_seconds)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
       )
         .bind(
           full,
@@ -308,7 +296,6 @@ export async function readDeployOutcomes(
           row.run_url,
           row.run_at,
           row.restore_seconds,
-          attempt,
         )
         .run();
     }
