@@ -198,4 +198,7 @@ test("a report must name every site and only known ones, each line well formed",
   assert.match(refusal(short), /leaves out: capsid/);
   assert.match(refusal({ ...all, capsid: { ...site, newest: "yesterday" } }), /capsid: expected/);
   assert.match(refusal({ ...all, capsid: { ...site, bytes: null } }), /capsid: expected/);
+  // A dump time that is not a real time, or is ahead of the clock, would read as a copy that never goes stale.
+  for (const newest of ["2026-13-45T09-00-48-001Z", "2999-01-01T00-00-00-000Z"])
+    assert.match(refusal({ ...all, capsid: { ...site, newest } }), /capsid: expected/, newest);
 });

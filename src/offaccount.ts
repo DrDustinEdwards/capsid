@@ -1,3 +1,5 @@
+import { parseDumpStamp } from "./watcher-offaccount";
+
 // /backup/credential mints a read credential only for a bucket named here: the bucket comes from this
 // pinned table, never from the request or an editable row such as ops_sites.
 // Each site dumps into its own bucket under d1-dump's prefix (BACKUP_DUMP_PREFIX in src/signed-requests.ts).
@@ -61,7 +63,9 @@ export function offaccountSiteOf(namespace: string): OffaccountSite | null {
 export const OFFACCOUNT_REPORT_PATH = "/backup/offaccount-report";
 export const OFFACCOUNT_REPORT_KEY = "offaccount:report";
 
-const RUN_ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
+// A run id is a dump's own time, so one that is not a real time, or is ahead of the clock by more
+// than a slow clock explains, is refused: the watcher would read it as a copy that can never go stale.
+const RUN_AHEAD_MS = 5 * 60_000;
 
 export interface OffaccountSiteReport {
   newest: string | null;
@@ -72,7 +76,9 @@ export interface OffaccountSiteReport {
 }
 
 const runOrNull = (v: unknown): v is string | null =>
-  v === null || (typeof v === "string" && RUN_ID.test(v));
+  v === null ||
+  (typeof v === "string" &&
+    (parseDumpStamp(v)?.getTime() ?? Infinity) <= Date.now() + RUN_AHEAD_MS);
 const size = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 

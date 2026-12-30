@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { readSiteConfig } from "../src/ops-sites";
 import type { OpsSiteConfig } from "../src/ops-types/sites";
@@ -319,6 +319,38 @@ describe("the site_repair control", () => {
       await env.DB.prepare("UPDATE ops_sites SET operator = ?1 WHERE namespace = 'dustinedwards'")
         .bind(row!.operator)
         .run();
+    }
+  });
+});
+
+describe("a control whose repair did not converge", () => {
+  it("is a done action marked failed, so the tool's answer does not refresh the step-up clock", async () => {
+    const { env: e } = siteEnv();
+    const previewed = await previewControl(
+      e,
+      EMAIL,
+      "site_repair",
+      { namespace: "dustinedwards", tool: "sync_pages" },
+      NOW,
+      "chat",
+    );
+    const answers = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        Response.json({ ok: true, data: { expected: 14, present: 9, converged: false } }),
+      );
+    try {
+      const performed = await performControl(
+        e,
+        EMAIL,
+        previewed.ok ? previewed.preview.token : "",
+        null,
+        NOW,
+        "chat",
+      );
+      expect(performed.ok && performed.result.failed).toBe(true);
+    } finally {
+      answers.mockRestore();
     }
   });
 });

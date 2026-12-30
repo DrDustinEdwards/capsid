@@ -93,6 +93,24 @@ test("a revoked agent moves 7 days after revocation with its audit count and an 
   assert.deepEqual(await archiveRevokedAgents(db, ACTOR, NOW), { archived: [], skipped: [] });
 });
 
+test("an agent archived by another pass between the read and the move is skipped and writes no audit row", async () => {
+  const { raw, db } = fresh();
+  await plantAgent(raw, "old", daysAgo(ARCHIVE_AFTER_DAYS + 1));
+  const racing = Object.create(db) as D1Database;
+  racing.batch = (statements) => {
+    raw.exec("UPDATE agents SET archived_at = datetime('now') WHERE name = 'old'");
+    return db.batch(statements);
+  };
+  assert.deepEqual(await archiveRevokedAgents(racing, ACTOR, NOW), {
+    archived: [],
+    skipped: ["old"],
+  });
+  const audits = raw
+    .prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'agents.archive'")
+    .get()!;
+  assert.equal(audits.n, 0);
+});
+
 test("PLANT: an archived key is refused and its name is never minted again", async () => {
   const { raw, db } = fresh();
   const key = await plantAgent(raw, "gone", daysAgo(ARCHIVE_AFTER_DAYS + 1));

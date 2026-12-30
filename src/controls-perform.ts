@@ -38,6 +38,7 @@ export async function performAction(
     committed: false,
     summary: "",
     warning: null,
+    failed: false,
   };
   // The click's own row: the shared mutators' rows do not always say who asked.
   const auditClick = async (namespace: string | null, detail: object) => {
@@ -178,9 +179,10 @@ export async function performAction(
         ok: true,
         summary: state.summary,
         warning: [state.warning, warning].filter(Boolean).join(" "),
+        failed: state.failed,
       };
     }
     return { ok: false, refusal: message };
   }
-  return { ok: true, summary: state.summary, warning: state.warning };
+  return { ok: true, summary: state.summary, warning: state.warning, failed: state.failed };
 }

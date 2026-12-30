@@ -50,11 +50,21 @@ async function archiveDue(db: D1Database, now: Date): Promise<DueRow[]> {
   return results ?? [];
 }
 
-// One agent's move as one batch (archive stamp plus audit row), guarded on the row still being
-// revoked and unarchived, so a row that changed since the read moves nothing.
+// One agent's move as one batch (audit row, then archive stamp), both guarded on the row still being
+// revoked and unarchived, so a row that changed since the read moves nothing and audits nothing.
 function archiveStatements(db: D1Database, actor: string, due: DueRow): D1PreparedStatement[] {
   const agentActor = `agent:${due.name}`;
   return [
+    auditStatement(
+      db,
+      actor,
+      ARCHIVE_ACTION,
+      "agents",
+      due.name,
+      { reason: due.reason, id: due.id },
+      undefined,
+      "EXISTS (SELECT 1 FROM agents WHERE name = ?4 AND revoked_at IS NOT NULL AND archived_at IS NULL)",
+    ),
     db
       .prepare(
         `UPDATE agents SET archived_at = datetime('now'), archive_reason = ?2,
@@ -62,10 +72,6 @@ function archiveStatements(db: D1Database, actor: string, due: DueRow): D1Prepar
           WHERE id = ?1 AND revoked_at IS NOT NULL AND archived_at IS NULL`,
       )
       .bind(due.id, due.reason, agentActor),
-    auditStatement(db, actor, ARCHIVE_ACTION, "agents", due.name, {
-      reason: due.reason,
-      id: due.id,
-    }),
   ];
 }
 
@@ -83,7 +89,7 @@ export async function archiveRevokedAgents(
   for (const due of await archiveDue(db, now)) {
     const results = await db.batch(archiveStatements(db, actor, due));
     // The UPDATE is the move, so its count says whether it happened; agents has no trigger to inflate it.
-    if ((results[0]?.meta?.changes ?? 0) === 1)
+    if ((results[1]?.meta?.changes ?? 0) === 1)
       out.archived.push({ name: due.name, reason: due.reason });
     else out.skipped.push(due.name);
   }
