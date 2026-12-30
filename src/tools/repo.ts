@@ -318,9 +318,9 @@ export function repoActions(ctx: ToolCtx) {
       ...(kind === "merge"
         ? {
             merge_method: z.enum(["merge", "squash", "rebase"]).optional(),
-            sha: gitSha
-              .optional()
-              .describe("The head sha you reviewed; the merge is refused if the head moved."),
+            sha: gitSha.describe(
+              "The head sha you reviewed; the merge is refused if the head moved.",
+            ),
           }
         : {}),
       repo: repoSelector.optional().describe(REPO_ARG),

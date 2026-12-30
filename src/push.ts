@@ -219,6 +219,9 @@ export async function pushTick(
   await saveState(env, state, before, now);
 
   if (due.length === 0) return { ran: false, note: "nothing urgent", sent };
+  // Nothing reached any device, so the same items go by email. With email off, the devices are tried again next tick.
+  if (sent.length === 0 && !digestProblem(env))
+    return emailFallback(env, now, "no device took the alerts");
   const failed = due.length - sent.length;
   const later = urgent.length - due.length;
   return {
@@ -228,7 +231,7 @@ export async function pushTick(
   };
 }
 
-// With no device subscribed, the same urgent items go by email the way the digest does, and only
+// With no device subscribed, or none that took them, the same urgent items go by email the way the digest does, and only
 // once Email Routing is on.
 async function emailFallback(env: Env, now: Date, why: string): Promise<PushReport> {
   const off = digestProblem(env);

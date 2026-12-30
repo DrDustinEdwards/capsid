@@ -97,3 +97,20 @@ test("a run ledger that could not be read is a notice that says why", async () =
     [["nodata", "D1_ERROR: no such table: task_runs"]],
   );
 });
+
+test("a site that is down is a critical incident, and red CI a warning", async () => {
+  const { incidents } = await import("../dashboard/src/lib/incidents.ts");
+  const { f } = feed();
+  const base = f.live.findings[0]!;
+  f.live.findings = ["site-down-sample", "offaccount-stale-sample", "ci-red-sample"].map((fp) => ({
+    ...base,
+    class: "alert",
+    fingerprint: fp,
+  }));
+  f.snapshot = null;
+  assert.deepEqual(Object.fromEntries(incidents(f).map((i) => [i.fp, i.sev])), {
+    "site-down-sample": "crit",
+    "offaccount-stale-sample": "crit",
+    "ci-red-sample": "warn",
+  });
+});

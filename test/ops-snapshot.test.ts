@@ -269,11 +269,16 @@ test("each pass carries every site's ring forward from the last snapshot", () =>
 });
 
 test("a pass whose probes could not run keeps each site and marks the slot as no data", () => {
-  const one = buildSnapshot(null, input([probe("a", "ok")]));
+  const one = buildSnapshot(null, {
+    ...input([probe("a", "ok")]),
+    cloudflare: { a: { state: "not-cloudflare", reason: "on Vercel" } },
+  });
+  assert.ok(one.sites[0].cloudflare);
   const two = buildSnapshot(one, input(null, new Date(NOW.getTime() + 60 * 60_000)));
   assert.equal(two.sites.length, 1);
   assert.equal(two.sites[0].ring, "1--");
   assert.equal(two.sites[0].state, "ok", "the last probe is kept, and the ring says it is old");
+  assert.equal(two.sites[0].cloudflare, undefined, "last pass's Cloudflare state was kept as new");
 });
 
 test("an unreadable snapshot is logged and the rings start again", async () => {

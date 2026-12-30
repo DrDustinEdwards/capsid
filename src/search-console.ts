@@ -7,6 +7,7 @@ import {
   type ServiceAccountKey,
 } from "@dustinedwards/site-runtime/google-service-account";
 import { errorMessage } from "@dustinedwards/site-runtime/log";
+import { addDays, dayKey } from "@dustinedwards/site-runtime/time";
 import type { Env } from "./env";
 import { checkInspectUrl, pageOnSite, reportSite } from "./site-reports";
 import { DAY_MS } from "./time";
@@ -138,10 +139,6 @@ export function ownPages(origin: string): string {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function addDays(d: Date, days: number): Date {
-  return new Date(d.getTime() + days * DAY_MS);
-}
-
 export function dateWindow(
   args: Pick<SearchConsoleArgs, "start_date" | "end_date">,
   now: Date,
@@ -154,11 +151,8 @@ export function dateWindow(
     if (v !== undefined && (!DATE.test(v) || isoDay(new Date(`${v}T00:00:00Z`)) !== v))
       throw new Error(`${label} must be a date written YYYY-MM-DD.`);
   }
-  const end = args.end_date ?? isoDay(addDays(now, -DEFAULT_LAG_DAYS)) ?? "";
-  const start =
-    args.start_date ??
-    isoDay(addDays(new Date(`${end}T00:00:00Z`), -(DEFAULT_WINDOW_DAYS - 1))) ??
-    "";
+  const end = args.end_date ?? addDays(dayKey(now, "UTC"), -DEFAULT_LAG_DAYS);
+  const start = args.start_date ?? addDays(end, -(DEFAULT_WINDOW_DAYS - 1));
   if (start > end) throw new Error(`start_date ${start} is after end_date ${end}.`);
   const span = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS;
   if (span > MAX_WINDOW_DAYS)

@@ -1,4 +1,11 @@
-import { type Plan, refused, revisionOf, shown, type SiteAction } from "./controls-base";
+import {
+  type Plan,
+  refused,
+  revisionOf,
+  shown,
+  type SiteAction,
+  type Surface,
+} from "./controls-base";
 import { namespaceNameRefusal } from "./namespace-admin";
 import { CARREL_SCRIPT, SITE_SECRET, siteKeyTarget } from "./site-key";
 import type { Env } from "./env";
@@ -7,6 +14,7 @@ import {
   validateSite,
   readSiteRow,
   describeSite,
+  healthHostRefusal,
   originMoveRefusal,
   type SiteInput,
 } from "./ops-sites";
@@ -29,6 +37,7 @@ export async function planSiteAction(
   p: Record<string, string>,
   actor: string,
   click: string,
+  surface: Surface,
 ): Promise<Plan> {
   switch (action) {
     case "site_key_rotate": {
@@ -100,6 +109,8 @@ export async function planSiteAction(
       if (diffs.length === 0) return refused(`the edit changes nothing in ${site.namespace}.`);
       const moved = originMoveRefusal(before, site);
       if (moved) return refused(moved);
+      const elsewhere = surface === "chat" ? healthHostRefusal(before, site) : null;
+      if (elsewhere) return refused(elsewhere);
       const changes = [
         `ops_sites ${site.namespace}, revision ${revision} -> ${revision + 1}:`,
         ...diffs.map((d) => `  ${d}`),
@@ -229,7 +240,7 @@ export async function planSiteAction(
     case "site_backup": {
       // Capsid's own dump is its backup job.
       if (p.namespace === CAPSID_NAMESPACE)
-        return planSiteAction(env, "run_job", { ...p, name: "backup" }, actor, click);
+        return planSiteAction(env, "run_job", { ...p, name: "backup" }, actor, click, surface);
       if (p.namespace) {
         const bad = await backupRefusal(env, p.namespace);
         if (bad) return refused(bad);

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   diffParts,
   keepReview,
+  readRules,
   reviewCaller,
   reviewKey,
   unreadFiles,
@@ -11,6 +12,7 @@ import {
   REVIEW_OWNER_ID,
 } from "../src/review.ts";
 import { joinReports, parseVerdict } from "../src/review-answer.ts";
+import { repoEnv, withFetch } from "./fakes.ts";
 
 test("reviewCaller admits devkit's pr.yml on a pull request in Dustin's repository and nothing else", () => {
   const claims = {
@@ -200,4 +202,28 @@ test("the parts' reports join into the worst verdict, its findings first", () =>
     ["b", "a"],
   );
   assert.equal(joinReports([report("APPROVE"), report("APPROVE")]).verdict, "APPROVE");
+});
+
+test("only a missing CLAUDE.md reads as no rules; any other failed read throws", async () => {
+  const who = { owner: "o", repo: "r" };
+  const read = (status: number, text: string) => {
+    let rules: Promise<string> = Promise.resolve("");
+    return withFetch(
+      { "GET /repos/o/r/contents/CLAUDE.md": { status, text } } as never,
+      async () => {
+        rules = readRules(
+          repoEnv({ ns: [{ repo: "o/r", label: "primary" }] }),
+          who,
+          "b".repeat(40),
+        );
+        await rules.catch(() => undefined);
+      },
+    ).then(() => rules);
+  };
+  assert.equal(await read(200, "# Rules"), "# Rules");
+  assert.equal(await read(404, "not found"), "");
+  await assert.rejects(
+    read(403, "rate limited"),
+    /CLAUDE\.md could not be read: GitHub answered 403/,
+  );
 });

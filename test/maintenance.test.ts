@@ -9,6 +9,7 @@ import {
 } from "../src/maintenance-prs.ts";
 import {
   BRANCH_KEEP_KEY,
+  BRANCH_SEEN_KEY,
   gatherBranchItems,
   githubBranchReaders,
   PRUNE_AUDIT_ACTION,
@@ -164,6 +165,16 @@ const COMMITTED: Record<string, string> = {
   n2: "2026-10-01T00:00:00Z",
   q2: "2026-08-01T00:00:00Z",
 };
+const LONG_AGO = "2026-08-15T00:00:00Z";
+const SEEN = JSON.stringify({
+  "o/r": {
+    "feat/old-orphan n1": LONG_AGO,
+    "feat/new-orphan n2": LONG_AGO,
+    "old-shots s2": LONG_AGO,
+    "shots/in-use s1": LONG_AGO,
+    "feat/fresh f1": LONG_AGO,
+  },
+});
 const KEEP = JSON.stringify({ sample: ["review/grok", "review/color-audit"] });
 
 function branchRoutes(branches = BRANCHES) {
@@ -226,7 +237,7 @@ test("with the auto-prune set off, a merged branch is listed with a count and no
 
 test("with no switch set the auto-prune is on: a merged branch and an unmerged one 14 days quiet are deleted and audit-logged, and nothing else", async () => {
   await withFetch(branchRoutes(), async (calls) => {
-    const { env, audits } = branchEnv({ [BRANCH_KEEP_KEY]: KEEP });
+    const { env, audits } = branchEnv({ [BRANCH_KEEP_KEY]: KEEP, [BRANCH_SEEN_KEY]: SEEN });
     const got = await gatherBranchItems(env, ["sample"], githubBranchReaders(env), NOW);
     assert.deepEqual(
       deletes(calls),
@@ -281,7 +292,7 @@ test("PLANT: with the auto-prune on, a branch under 14 days old and a screenshot
     }),
   };
   await withFetch(routes as never, async (calls) => {
-    const { env } = branchEnv({ [PRUNE_SWITCH_KEY]: "on" });
+    const { env } = branchEnv({ [PRUNE_SWITCH_KEY]: "on", [BRANCH_SEEN_KEY]: SEEN });
     const got = await gatherBranchItems(env, ["sample"], githubBranchReaders(env), NOW);
     assert.deepEqual(
       deletes(calls),
@@ -289,6 +300,36 @@ test("PLANT: with the auto-prune on, a branch under 14 days old and a screenshot
       "a fresh branch, or screenshots an open pull request shows, was deleted",
     );
     assert.equal(got.pruned, 1);
+  });
+});
+
+test("PLANT: an old commit pushed today is not deleted until its tip has been seen for 14 days, and a new tip starts again", async () => {
+  await withFetch(branchRoutes([BRANCHES[0], BRANCHES[6]]), async (calls) => {
+    const { env } = branchEnv({});
+    const pass = (days: number) =>
+      gatherBranchItems(
+        env,
+        ["sample"],
+        githubBranchReaders(env),
+        new Date(NOW.getTime() + days * 86_400_000),
+      );
+    const seen = async () => JSON.parse((await env.APP_KV.get(BRANCH_SEEN_KEY)) ?? "null");
+    await pass(0);
+    assert.deepEqual(await seen(), { "o/r": { "feat/old-orphan n1": NOW.toISOString() } });
+    await pass(13);
+    assert.deepEqual(deletes(calls), [], "a branch first seen 13 days ago was deleted");
+    await pass(14);
+    assert.deepEqual(deletes(calls), ["feat/old-orphan"]);
+    await env.APP_KV.put(
+      BRANCH_SEEN_KEY,
+      JSON.stringify({ "o/r": { "feat/old-orphan n0": LONG_AGO } }),
+    );
+    await pass(15);
+    assert.equal(deletes(calls).length, 1, "an earlier tip's age counted for a new tip");
+    await env.APP_KV.put(BRANCH_SEEN_KEY, "{not json");
+    const unread = await pass(40);
+    assert.equal(deletes(calls).length, 1, "a delete ran without the first-seen times");
+    assert.equal(unread.items[0]?.rule, "branches-not-checked");
   });
 });
 
@@ -378,7 +419,7 @@ test("a failed branch read or an unreadable keep list is listed as not checked, 
       got.items.map((i) => i.rule),
       ["branches-not-checked"],
     );
-    assert.match(got.items[0].line, /keep list could not be read/);
+    assert.match(got.items[0].line, /branch-keep is not a JSON object/);
     assert.deepEqual(deletes(calls), [], "no prune without a keep list that was read");
   });
 

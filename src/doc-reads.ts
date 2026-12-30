@@ -67,10 +67,15 @@ export async function documentEdges(
   return { outgoing: outgoing.results, incoming: incoming.results };
 }
 
+/** The statuses a search leaves out unless asked. */
+export const RETIRED = ["closed", "superseded"];
+
 export interface SearchFilter {
   namespace: string | null;
   type: string | null;
   allowed: string | null;
+  // RETIRED documents too.
+  includeRetired?: boolean;
   // The marks snippet() puts around a match: [ and ] for the docs tool; the Portal passes marks no text holds.
   marks?: { open: string; close: string };
 }
@@ -93,6 +98,7 @@ export async function searchDocuments(
            AND (?2 IS NULL OR d.namespace = ?2)
            AND (?3 IS NULL OR d.type = ?3)
            AND (?4 IS NULL OR d.path IN (SELECT value FROM json_each(?4)))
+           AND (?8 = 1 OR d.status IS NULL OR d.status NOT IN (SELECT value FROM json_each(?9)))
          ORDER BY bm25(documents_fts)
          LIMIT ?5`,
       )
@@ -104,6 +110,8 @@ export async function searchDocuments(
         SEARCH_ROWS + 1,
         filter.marks?.open ?? "[",
         filter.marks?.close ?? "]",
+        filter.includeRetired ? 1 : 0,
+        JSON.stringify(RETIRED),
       )
       .all<SearchRow>();
   try {

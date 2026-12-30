@@ -349,16 +349,27 @@ export async function addSite(db: D1Database, actor: string, site: SiteInput): P
   return { ok: true, site: after, warning };
 }
 
+/** Whether the row names an operator, readable or not, once the edit lands. */
+const operatorAfter = (before: OpsSiteConfig, site: SiteInput): boolean =>
+  site.operator === undefined
+    ? before.operator !== null || before.operator_problem !== null
+    : site.operator !== null;
+
+// The refusal for a chat edit that points an operator site's health at a full URL, or null. The failing
+// checks that host names pick which of the site's repairs the watcher runs, so only a click sets one.
+export function healthHostRefusal(before: OpsSiteConfig, site: SiteInput): string | null {
+  if (before.health_path === site.health_path || !site.health_path?.startsWith("https://"))
+    return null;
+  if (!operatorAfter(before, site)) return null;
+  return `${site.namespace} has an operator configuration, and its health answer picks which repairs run, so a health path on another host is set only from the Portal (https://portal.dustinedwards.info, the site's Setup tab). From here, give a path on the site's own origin.`;
+}
+
 // The refusal for an edit that moves a row's origin while it names an operator token, or null.
 // Moving the origin would send the token to the new host on the watcher's next pass: clear the
 // operator configuration first, or in the same edit.
 export function originMoveRefusal(before: OpsSiteConfig, site: SiteInput): string | null {
   if (before.origin === site.origin) return null;
-  const operatorAfter =
-    site.operator === undefined
-      ? before.operator !== null || before.operator_problem !== null
-      : site.operator !== null;
-  if (!operatorAfter) return null;
+  if (!operatorAfter(before, site)) return null;
   return `${site.namespace}'s origin cannot change while it names an operator token: the token would go to the new host. Clear the operator configuration (operator: none) in the same edit or first, then set it again once the new origin is right.`;
 }
 

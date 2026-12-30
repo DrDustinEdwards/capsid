@@ -429,13 +429,15 @@ export function searchDocs(ctx: ToolCtx) {
           SEARCH_ROWS,
           "Add a namespace or type filter, or make the query more specific.",
         );
-      const filter = { namespace: namespace ?? null, type: type ?? null, allowed };
+      const filter = {
+        namespace: namespace ?? null,
+        type: type ?? null,
+        allowed,
+        includeRetired: include_retired === true,
+      };
       let fallback: string | undefined;
       if (mode !== "keyword") {
-        const hybrid = await hybridSearch(ctx.env, query, {
-          ...filter,
-          includeRetired: include_retired === true,
-        });
+        const hybrid = await hybridSearch(ctx.env, query, filter);
         if (typeof hybrid !== "string") return ok({ mode: "hybrid", ...bound(hybrid) });
         fallback = hybrid;
       }

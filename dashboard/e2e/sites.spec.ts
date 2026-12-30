@@ -80,3 +80,15 @@ test.describe.serial("the site configuration", () => {
     await expect(page.locator("main")).toContainText("No site has this name.");
   });
 });
+
+test("an agent opened over the Sites list has a route of its own, and closing it returns to the list", async ({
+  page,
+}) => {
+  const res = await page.goto("sites/agent/sample-d-driver");
+  expect(res?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: "Sites" })).toBeVisible();
+  const drawer = page.locator("dialog.drawer[open]");
+  await expect(drawer).toContainText("sample-d-driver");
+  await drawer.locator("[data-close]").click();
+  await expect(page).toHaveURL(/\/sites$/);
+});

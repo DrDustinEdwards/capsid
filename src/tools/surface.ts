@@ -165,7 +165,7 @@ export const TOOLS: Record<string, ToolSpec> = {
   capsid_close_pr: {
     title: "Merge, close, delete, tag and release",
     description:
-      "Merge or close a pull request, delete a branch (or with merged:true prune the merged ones: a preview unless confirm), tag a commit, or tag it and publish a release from its CHANGELOG section. merge with sha refuses a head that moved. merge, close, tag, release and a forced delete need the can_merge flag.",
+      "Merge or close a pull request, delete a branch (or with merged:true prune the merged ones: a preview unless confirm), tag a commit, or tag it and publish a release from its CHANGELOG section. merge takes the head sha you reviewed and refuses a head that moved. merge, close, tag, release and a forced delete need the can_merge flag.",
     actions: {
       merge: {
         summary: "merge a pull request and delete its head branch",

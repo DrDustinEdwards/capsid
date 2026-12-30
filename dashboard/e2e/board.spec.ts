@@ -112,10 +112,30 @@ test("j moves to a row's link and leaves it in the Tab order", async ({ page }) 
   await page.goto("./");
   const first = waiting(page).locator(".cap-row-title a").first();
   await expect(first).toBeVisible();
-  await page.keyboard.press("j");
-  await expect(first).toBeFocused();
+  // The server's HTML shows the row before the page listens for keys, so a press before then is lost.
+  await expect(async () => {
+    await page.keyboard.press("j");
+    await expect(first).toBeFocused({ timeout: 250 });
+  }).toPass();
   await page.keyboard.press("j");
   await expect(first).not.toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(first).toBeFocused();
+});
+
+test("a read that never answers ends in a message, and the feed polls again after one", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("./");
+  await expect(page.locator("h1")).toBeVisible();
+  let polls = 0;
+  await page.route("**/api/ops", () => {
+    polls += 1;
+  });
+  await expect(async () => {
+    await page.clock.runFor(61_000);
+    expect(polls).toBeGreaterThan(1);
+  }).toPass();
+  await expect(page.getByText(/no answer within 60 seconds/).first()).toBeVisible();
 });
