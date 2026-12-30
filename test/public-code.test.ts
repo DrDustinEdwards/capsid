@@ -136,6 +136,12 @@ test("a map that fails the schema, names another repo, or climbs out of the repo
   };
   backwards.modules[0]!.functions[0]!.end = 2;
   await assert.rejects(bad(backwards), /is invalid/, "a function that ends before it starts");
+  const staleWithNumbers = JSON.parse(JSON.stringify(sampleMap())) as {
+    modules: Array<{ functions: Array<Record<string, unknown>> }>;
+  };
+  Object.assign(staleWithNumbers.modules[0]!.functions[0]!, { stale: true, mutants: 4, score: 50 });
+  await assert.rejects(bad(staleWithNumbers), /is invalid/, "stale, yet with mutation numbers");
+  await assert.rejects(bad({ ...sampleMap(), date: "2026-13-45" }), /is invalid/, "no such day");
   await assert.rejects(
     bad({ ...sampleMap(), mutated: { sha: "main", date: "2026-10-12" } }),
     /invalid/,

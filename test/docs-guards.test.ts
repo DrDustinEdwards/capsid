@@ -157,6 +157,33 @@ test("PLANT: replacing a document's edges records the edges it replaced in the a
   );
 });
 
+test("a write's audit row keeps the metadata it replaced, not the metadata read before the batch", async () => {
+  const raw = fresh();
+  // Another writer, standing in as a trigger: it retires the document after this write's first
+  // read and before its batch changes the row.
+  raw.exec(
+    "CREATE TRIGGER racing AFTER INSERT ON document_versions BEGIN UPDATE documents SET status = 'closed' WHERE namespace = NEW.namespace AND path = NEW.path; END",
+  );
+  const result = await write(raw, driver(), {
+    namespace: "sample",
+    path: "old.md",
+    mode: "meta",
+    status: "published",
+  });
+  assert.ok(!result.isError, result.content[0]?.text);
+  const row = raw
+    .prepare("SELECT params FROM audit_log WHERE action = 'write' AND path = 'old.md'")
+    .all() as Array<{ params: string }>;
+  assert.equal(row.length, 1);
+  assert.deepEqual(JSON.parse(row[0]!.params).prior_meta, {
+    title: "old.md",
+    type: "note",
+    status: "closed",
+    tags: null,
+  });
+  assert.equal(JSON.parse(row[0]!.params).status, "published");
+});
+
 test("PLANT: the links read shows an incoming edge only when the caller may read its source", async () => {
   const raw = fresh();
   raw

@@ -75,11 +75,15 @@ async function routeThroughGateway(env: Env, instance: AiSearchInstance): Promis
   }
 }
 
+// updated_at is to the second, so the newest snapshot's id stands for an edit that lands in the same
+// second as the one before it: every write over an existing document snapshots it first.
 async function watermark(db: D1Database): Promise<string> {
   const row = await db
-    .prepare("SELECT count(*) AS n, max(updated_at) AS at, max(id) AS top FROM documents")
-    .first<{ n: number; at: string | null; top: number | null }>();
-  return `${row?.n ?? 0}|${row?.at ?? ""}|${row?.top ?? 0}`;
+    .prepare(
+      "SELECT count(*) AS n, max(updated_at) AS at, max(id) AS top, (SELECT max(id) FROM document_versions) AS snap FROM documents",
+    )
+    .first<{ n: number; at: string | null; top: number | null; snap: number | null }>();
+  return `${row?.n ?? 0}|${row?.at ?? ""}|${row?.top ?? 0}|${row?.snap ?? 0}`;
 }
 
 /**

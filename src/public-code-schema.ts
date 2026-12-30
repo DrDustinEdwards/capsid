@@ -7,6 +7,13 @@ import { bounded } from "./limits";
 
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// A day the calendar has: the pattern alone takes 2026-13-45.
+const Day = bounded(10)
+  .regex(DATE)
+  .refine((d) => {
+    const at = new Date(`${d}T00:00:00Z`);
+    return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(d);
+  }, "a real calendar day");
 // A repo-relative module path: no leading slash, no "." or ".." segment. $ and brackets are
 // in React Router's route file names (blog.$slug[.md].ts); the explorer escapes them in links.
 const ModulePath = bounded(300).regex(
@@ -29,7 +36,11 @@ const FunctionSchema = z
     // Changed since the mutation run, so its old numbers were dropped (mutants and score null).
     stale: z.literal(true).optional(),
   })
-  .refine((f) => f.end >= f.line, "a function ends at or after its first line");
+  .refine((f) => f.end >= f.line, "a function ends at or after its first line")
+  .refine(
+    (f) => !f.stale || (f.mutants === null && f.score === null),
+    "a stale function carries no mutation numbers",
+  );
 
 const ModuleSchema = z.object({
   path: ModulePath,
@@ -45,23 +56,21 @@ export const CodeMapSchema = z.object({
   version: z.literal(1),
   repo: bounded(200).regex(REPO),
   sha: bounded(40).regex(/^[0-9a-f]{40}$/),
-  date: bounded(10).regex(DATE),
+  date: Day,
   tools: z.object({
     typescript: bounded(40).nullable(),
     coverage: z.literal("istanbul").nullable(),
     mutation: z.literal("stryker").nullable(),
   }),
   // The commit and day the mutation report was measured at, when it is older than the map.
-  mutated: z
-    .object({ sha: bounded(40).regex(/^[0-9a-f]{40}$/), date: bounded(10).regex(DATE) })
-    .optional(),
+  mutated: z.object({ sha: bounded(40).regex(/^[0-9a-f]{40}$/), date: Day }).optional(),
   modules: z.array(ModuleSchema).max(5000),
   cycles: z.array(z.array(ModulePath).min(1).max(1000)).max(1000),
 });
 
 export const PublicCodeSchema = z.strictObject({
   version: z.literal(1),
-  as_of: bounded(10).regex(DATE),
+  as_of: Day,
   maps: z.array(CodeMapSchema.extend({ system: bounded(64) }).strict()).max(100),
 });
 

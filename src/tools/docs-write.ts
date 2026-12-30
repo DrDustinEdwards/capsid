@@ -9,6 +9,7 @@ import {
   guardedCommit,
   snapshotLive,
   snapshotTaken,
+  clientOf,
 } from "../store-guards";
 import { normalizeDashes } from "../normalize";
 import { parseLinks, type LinkEdge } from "../links";
@@ -298,35 +299,33 @@ export function writeDoc(ctx: ToolCtx) {
         // rewrite of every restore path.
         const metaChanged =
           title !== undefined || type !== undefined || tags !== undefined || status !== undefined;
-        statements.push(
-          auditStatement(
-            db,
-            actor,
-            "write",
-            namespace,
-            path,
-            {
-              title,
-              type,
-              tags,
-              status,
-              mode: writeMode,
-              updated: Boolean(prior),
-              ...(allow_policy_paths === true ? { allow_policy_paths: true } : {}),
-              ...(prior && metaChanged
-                ? {
-                    prior_meta: {
-                      title: prior.title,
-                      type: prior.type,
-                      status: prior.status,
-                      tags: prior.tags,
-                    },
-                  }
-                : {}),
-            },
-            client,
-          ),
-        );
+        const written = {
+          title,
+          type,
+          tags,
+          status,
+          mode: writeMode,
+          updated: Boolean(prior),
+          ...(allow_policy_paths === true ? { allow_policy_paths: true } : {}),
+        };
+        // The metadata being replaced is read from the live row inside the batch, before the write,
+        // for the reason the snapshot is: the pre-read may be 90 seconds old.
+        if (prior && metaChanged) {
+          statements.splice(
+            -1,
+            0,
+            db
+              .prepare(
+                `INSERT INTO audit_log (actor, action, namespace, path, params, client)
+               SELECT ?1, 'write', ?2, ?3, json_set(?4, '$.prior_meta',
+                 json_object('title', d.title, 'type', d.type, 'status', d.status, 'tags', d.tags)), ?5
+               FROM (SELECT 1) LEFT JOIN documents d ON d.namespace = ?2 AND d.path = ?3`,
+              )
+              .bind(actor, namespace, path, JSON.stringify(written), clientOf(actor, client)),
+          );
+        } else {
+          statements.push(auditStatement(db, actor, "write", namespace, path, written, client));
+        }
         // Omitted links leave edges untouched, so a body edit never drops them; replaced edges are
         // recorded before the DELETE so the audit row keeps them.
         if (parsedLinks && "edges" in parsedLinks) {

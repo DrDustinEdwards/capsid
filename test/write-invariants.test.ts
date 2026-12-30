@@ -300,7 +300,7 @@ test("mode meta leaves the body byte-identical, wide dash and all, and audits th
   );
   // A version snapshot does not carry type, status or tags.
   const audit = recorded.find((r) => /INSERT INTO audit_log/i.test(r.sql));
-  assert.match(JSON.stringify(audit?.params), /prior_meta/);
+  assert.match(audit?.sql ?? "", /prior_meta/);
 });
 
 test("if_match: a stale one refuses with the current sha, a write or restore with the right one lands", async () => {

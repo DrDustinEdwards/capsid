@@ -34,8 +34,8 @@ export interface AgentRow {
   created_at: string;
   revoked_at: string | null;
   last_seen: string | null;
-  // 1 from the mint until Activate in the Portal (0065); the key resolves only at 0. Optional for test fakes.
-  pending?: number;
+  // 1 from the mint until Activate in the Portal (0065); the key resolves only at 0.
+  pending: number;
   archived_at?: string | null;
 }
 

@@ -101,6 +101,23 @@ test("the tick sends the query once and starts a sync only when the store change
   assert.deepEqual([search.updates.length, search.jobs.length], [1, 2]);
 });
 
+test("an edit in the same second as the last one still starts a sync", async () => {
+  const { raw, db } = fresh();
+  const id = put(raw, "sample", "a.md", "one");
+  const search = fakeSearch();
+  const env = fakeEnv({ DB: db, APP_KV: fakeKv({}).kv, AI_SEARCH: search.ns });
+  await docIndexTick(env);
+  // What a write does: snapshot the live row, then change it, with updated_at in the same second.
+  raw
+    .prepare(
+      "INSERT INTO document_versions (document_id, namespace, path, title, body) VALUES (?, 'sample', 'a.md', 'a.md', 'one')",
+    )
+    .run(id);
+  raw.prepare("UPDATE documents SET body = 'two' WHERE id = ?").run(id);
+  assert.equal((await docIndexTick(env)).ran, true);
+  assert.equal(search.jobs.length, 2);
+});
+
 test("PLANT: a sync already running is not taken for one that saw the change", async () => {
   const { raw, db } = fresh();
   put(raw, "sample", "a.md", "one");
