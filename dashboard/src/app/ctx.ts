@@ -170,7 +170,8 @@ export function parseRoute(path: string): Route {
     view = segs[0];
     i = 1;
   }
-  if (view === "sites" && segs[1] !== undefined) {
+  // Two segments after sites are a drawer over the list; a site's own drawer has three.
+  if (view === "sites" && segs[1] !== undefined && segs.length !== 3) {
     site = segs[1];
     i = 2;
   }

@@ -56,6 +56,7 @@ export const handlePortalLibrary = behindGate(async (request, env, now) => {
         namespace: null,
         type: null,
         allowed: null,
+        includeRetired: true,
         marks: { open: LIBRARY_MARK_OPEN, close: LIBRARY_MARK_CLOSE },
       });
     } catch (err) {

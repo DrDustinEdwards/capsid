@@ -62,6 +62,15 @@ test("capsid_close_pr merge with sha sends that sha on the merge PUT", async () 
   );
 });
 
+test("capsid_close_pr merge without the head sha is refused before GitHub is asked", async () => {
+  await withFetch(PR_ROUTES, async (calls) => {
+    const result = await callClosePr({ action: "merge" });
+    assert.equal(result.isError, true, "a merge with no sha went ahead");
+    assert.match(result.content[0].text, /sha/);
+    assert.equal(calls.length, 0);
+  });
+});
+
 test("capsid_close_pr merge with sha returns a refusal, not success, when GitHub answers 409", async () => {
   await withFetch(
     {

@@ -142,17 +142,76 @@ test("a branch that gained a commit between the preview and the delete is skippe
   });
 });
 
-test("the sha is recorded before the delete: a record that fails deletes nothing", async () => {
+test("the sha is recorded before the delete: a record that fails deletes nothing, and says so", async () => {
   await withFetch(routes(), async (calls) => {
     const env = makeEnv();
     const plan = await readPrunePlan(env, "ns");
-    await assert.rejects(
-      deletePruneCandidates(env, plan, 10, async () => {
-        throw new Error("audit write failed");
-      }),
-      /audit write failed/,
-    );
+    const out = await deletePruneCandidates(env, plan, 10, async () => {
+      throw new Error("audit write failed");
+    });
+    assert.deepEqual(out.deleted, []);
+    assert.match(out.skipped[0].reason, /audit write failed.*was not deleted/);
     assert.equal(calls.filter((c) => c.method === "DELETE").length, 0);
+  });
+});
+
+test("a delete GitHub never answers does not lose the ones already done", async () => {
+  const r = {
+    ...(routes() as Record<string, unknown>),
+    "DELETE /repos/o/r/git/refs/heads/stale/no-pr": () => {
+      throw new Error("reset");
+    },
+  };
+  await withFetch(r as never, async () => {
+    const env = makeEnv();
+    const plan = await readPrunePlan(env, "ns");
+    plan.prune = [
+      { branch: "feat/merged-clean", sha: "a1", pr: 1 },
+      { branch: "stale/no-pr", sha: "n1", pr: null },
+    ];
+    const out = await deletePruneCandidates(env, plan, 10);
+    assert.deepEqual(
+      out.deleted.map((c) => c.branch),
+      ["feat/merged-clean"],
+    );
+    assert.equal(out.skipped.length, 1);
+    assert.match(out.skipped[0].reason, /did not answer the delete .*so it may be gone/);
+  });
+});
+
+test("PLANT: a branch that once merged is never an orphan, even when a later pull request from it closed unmerged", async () => {
+  const branches = [
+    { name: "main", commit: { sha: "m1" } },
+    { name: "feat/moved", commit: { sha: "t2" } },
+    { name: "feat/same", commit: { sha: "u1" } },
+    { name: "feat/never", commit: { sha: "v1" } },
+  ];
+  const closed = [
+    // GitHub lists the later one first or last; either order holds.
+    pr(21, "feat/moved", "t2", { merged: false }),
+    pr(20, "feat/moved", "t1"),
+    pr(22, "feat/same", "u1"),
+    pr(23, "feat/same", "u1", { merged: false }),
+    pr(24, "feat/never", "v1", { merged: false }),
+  ];
+  const r = {
+    "GET /repos/o/r": REPO_META,
+    "GET /repos/o/r/branches": { body: branches },
+    "GET /repos/o/r/pulls": (_b: unknown, p: URLSearchParams) => ({
+      body: p.get("state") === "open" ? [] : closed,
+    }),
+  };
+  await withFetch(r as never, async () => {
+    const plan = await readPrunePlan(makeEnv(), "ns");
+    assert.deepEqual(plan.prune, []);
+    assert.deepEqual(
+      plan.kept.slice(1).map((k) => [k.branch, k.orphan, k.afterMerge]),
+      [
+        ["feat/moved", false, 20],
+        ["feat/same", false, undefined],
+        ["feat/never", true, undefined],
+      ],
+    );
   });
 });
 

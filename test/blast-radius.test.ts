@@ -60,7 +60,7 @@ const PLANTS: Array<{
   {
     flag: "can_merge",
     tool: "capsid_close_pr",
-    args: { action: "merge", namespace: "capsid", number: 7 },
+    args: { action: "merge", namespace: "capsid", number: 7, sha: "a".repeat(40) },
     what: "a merge, which can trigger a deploy on a repo that deploys on push",
   },
   {

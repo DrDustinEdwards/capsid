@@ -15,14 +15,17 @@ import { errorMessage } from "@dustinedwards/site-runtime/log";
 
 const branches = (n: number, what = "") =>
   `${n} ${what ? `${what} ` : ""}${n === 1 ? "branch" : "branches"}`;
-// The branch rule: a merged branch is deleted daily; an unmerged one only with no open pull request
-// and no commit for UNMERGED_DAYS; one with commits after its merge never, and it is listed. At most
+// The branch rule: a merged branch is deleted daily; an unmerged one only with no open pull request,
+// no commit for UNMERGED_DAYS, and its tip first seen here that long ago (a commit date is the author's
+// machine's, so an old commit pushed today is new); one with commits after its merge never, and it is listed. At most
 // PRUNE_CAP per repo per run, each tip re-read first and audit-logged with its sha and restore
 // command before the delete. A keep list in APP_KV names branches never pruned and never listed.
 
 /** The auto-prune is on unless the seat sets this key to "off". */
 export const PRUNE_SWITCH_KEY = "maintenance:prune-merged";
 export const BRANCH_KEEP_KEY = "maintenance:branch-keep";
+/** When each unmerged tip was first seen: { "owner/repo": { "branch sha": ISO time } }. */
+export const BRANCH_SEEN_KEY = "maintenance:branch-seen";
 
 export const PRUNE_CAP = 25;
 const STALE_DAYS = 30;
@@ -36,6 +39,7 @@ export const PRUNE_AUDIT_ACTION = "maintenance-prune-branch";
 interface BranchSettings {
   prune: boolean;
   keep: Record<string, string[]>;
+  seen: Record<string, Record<string, string>>;
 }
 
 export interface BranchReaders {
@@ -51,13 +55,14 @@ export interface BranchReaders {
 }
 
 /**
- * The switch and the keep list. A keep list that is not a JSON object of string arrays throws, so
- * the pass says the branches were not checked rather than prune without it.
+ * The switch, the keep list and the first-seen times. A keep list that is not a JSON object of string
+ * arrays, or first-seen times that are not JSON, throws, so the pass says the branches were not checked rather than prune without it.
  */
 async function readBranchSettings(kv: KVNamespace): Promise<BranchSettings> {
-  const [switchRaw, keepRaw] = await Promise.all([
+  const [switchRaw, keepRaw, seenRaw] = await Promise.all([
     kv.get(PRUNE_SWITCH_KEY),
     kv.get(BRANCH_KEEP_KEY),
+    kv.get(BRANCH_SEEN_KEY),
   ]);
   const keep: Record<string, string[]> = {};
   if (keepRaw) {
@@ -70,7 +75,8 @@ async function readBranchSettings(kv: KVNamespace): Promise<BranchSettings> {
       keep[ns] = names as string[];
     }
   }
-  return { prune: switchRaw !== "off", keep };
+  const seen = seenRaw ? (JSON.parse(seenRaw) as BranchSettings["seen"]) : {};
+  return { prune: switchRaw !== "off", keep, seen };
 }
 
 const days = (ms: number): number => Math.floor(ms / DAY_MS);
@@ -89,7 +95,7 @@ export async function gatherBranchItems(
   try {
     settings = await readBranchSettings(env.APP_KV);
   } catch (err) {
-    const why = `the prune switch or keep list could not be read: ${errorMessage(err)}`;
+    const why = `the prune switch, keep list or first-seen times could not be read: ${errorMessage(err)}`;
     return { items: namespaces.map((ns) => notChecked(ns, why)), read, pruned };
   }
 
@@ -171,6 +177,17 @@ export async function gatherBranchItems(
       continue;
     }
     const orphans = plan.kept.filter((k) => k.orphan);
+    // Only today's orphans are kept, so a deleted branch leaves the record.
+    const before = settings.seen[plan.repo] ?? {};
+    const seen = Object.fromEntries(
+      orphans.map((k) => {
+        const tip = `${k.branch} ${k.sha}`;
+        return [tip, before[tip] ?? now.toISOString()];
+      }),
+    );
+    settings.seen[plan.repo] = seen;
+    const seenFor = (s: { branch: string; sha: string }) =>
+      now.getTime() - Date.parse(seen[`${s.branch} ${s.sha}`]!);
     const reading = orphans.slice(0, AGE_READS_PER_REPO);
     if (orphans.length > reading.length) {
       items.push(
@@ -210,7 +227,8 @@ export async function gatherBranchItems(
     stale.sort((a, b) => b.ms - a.ms);
 
     if (settings.prune && plan.listsComplete) {
-      const old = stale.filter((s) => s.ms >= UNMERGED_DAYS * DAY_MS);
+      const quiet = UNMERGED_DAYS * DAY_MS;
+      const old = stale.filter((s) => s.ms >= quiet && seenFor(s) >= quiet);
       const budget = Math.max(0, PRUNE_CAP - prunedHere);
       const done =
         old.length === 0
@@ -252,6 +270,12 @@ export async function gatherBranchItems(
         line: `${plan.repo} branch ${s.branch} has had no commit for ${s.age} days (${s.reason}): delete it, open its pull request, or keep-list it.`,
       });
     }
+  }
+  // Unwritten, a tip counts as new again next pass, so it is kept longer; the pass's result stands.
+  try {
+    await env.APP_KV.put(BRANCH_SEEN_KEY, JSON.stringify(settings.seen));
+  } catch (err) {
+    items.push(notChecked("capsid", `the first-seen times were not saved: ${errorMessage(err)}`));
   }
   return { items, read, pruned };
 }

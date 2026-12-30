@@ -150,6 +150,6 @@ export async function planAction(
       };
     }
     default:
-      return planSiteAction(env, action, p, actor, click);
+      return planSiteAction(env, action, p, actor, click, surface);
   }
 }

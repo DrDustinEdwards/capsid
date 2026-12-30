@@ -56,14 +56,16 @@ export async function lintWeeklyTick(env: Env, now: Date): Promise<LintWeeklyRes
         ]);
         archived += done.length;
       }
-      const prior = await db
+      // Today's own report counts: a retry after another namespace threw must not store this one again.
+      const { results: priors } = await db
         .prepare(
-          `SELECT body FROM documents WHERE namespace = ?1 AND path LIKE ?2 AND path < ?3
-           ORDER BY path DESC LIMIT 1`,
+          `SELECT path, body FROM documents WHERE namespace = ?1 AND path LIKE ?2 AND path <= ?3
+           ORDER BY path DESC LIMIT 2`,
         )
         .bind(namespace, `${REPORTS_PREFIX}lint-%`, path)
-        .first<{ body: string }>();
-      const before = integrityOf(prior?.body);
+        .all<{ path: string; body: string }>();
+      const latest = integrityOf(priors[0]?.body);
+      const before = integrityOf(priors.find((p) => p.path !== path)?.body);
       // The stored report is read by whoever may read this namespace, so it counts only edges with both
       // ends here: a link to another namespace's path would show that path to readers who cannot read it.
       const report = await computeTruthReport(env, namespace, now, {
@@ -71,9 +73,9 @@ export async function lintWeeklyTick(env: Env, now: Date): Promise<LintWeeklyRes
           rows.filter((e) => String(e.from_ns) === namespace && String(e.to_ns) === namespace),
       });
       const integrity = report.integrity;
-      if (before !== null && integrity === before) continue;
       if (before !== null && integrity !== null && integrity <= before - DROP_POINTS)
         drops.push(`${namespace} ${before} to ${integrity}`);
+      if (priors.length > 0 && integrity === latest) continue;
       const exists = await db
         .prepare("SELECT 1 AS found FROM documents WHERE namespace = ?1 AND path = ?2")
         .bind(namespace, path)

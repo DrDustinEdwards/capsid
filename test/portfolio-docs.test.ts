@@ -89,8 +89,8 @@ function driver(namespace: string): Agent {
 
 type Result = { isError?: boolean; text: string };
 
-async function connect(caller: Agent) {
-  const d1 = fakeD1({ documents: DOCS, namespaces: NAMESPACES });
+async function connect(caller: Agent, documents: DocRow[] = DOCS) {
+  const d1 = fakeD1({ documents, namespaces: NAMESPACES });
   const server = buildServer(
     fakeEnv({ DB: d1.db, APP_KV: fakeKv({ seedToken: true }).kv }),
     caller,
@@ -218,6 +218,29 @@ test("PLANT: list, glob and search in capsid return only the portfolio documents
   });
   assert.ok(!searched.isError, searched.text);
   assert.deepEqual(paths(searched).sort(), [...ALLOWED].sort());
+  await close();
+});
+
+test("a keyword search leaves out closed and superseded documents unless include_retired asks for them", async () => {
+  const doc = (path: string, status: string): DocRow => ({
+    namespace: "carrel",
+    path,
+    title: path,
+    body: "quokka",
+    type: "decision",
+    status,
+  });
+  const { call, close } = await connect(driver("carrel"), [
+    doc("live.md", "published"),
+    doc("closed.md", "closed"),
+    doc("old.md", "superseded"),
+  ]);
+  const search = { action: "search", namespace: "carrel", query: "quokka", mode: "keyword" };
+  assert.deepEqual(paths(await call("capsid_find_docs", search)), ["live.md"]);
+  assert.deepEqual(
+    paths(await call("capsid_find_docs", { ...search, include_retired: true })).sort(),
+    ["closed.md", "live.md", "old.md"],
+  );
   await close();
 });
 

@@ -9,6 +9,8 @@ import {
   useFlag,
   type Answer,
 } from "capsomer/react/data";
+import { errorMessage } from "@dustinedwards/site-runtime/log";
+import { withTimeout } from "@dustinedwards/site-runtime/time";
 import { useCallback, useEffect } from "react";
 import { BASE } from "./base";
 import type {
@@ -47,8 +49,23 @@ export function createQueryClient(): QueryClient {
 // Never a click, so the feed and the reads each new feed repeats are marked background: the Worker's idle hour does not count them. The name is site-runtime ./access's BACKGROUND_HEADER, not bundled for one string.
 const BACKGROUND = { "X-Background": "1" } as const;
 
+// A read that never settles would stop the feed's polling and leave a spinner up. Reads that call each site live need the minute.
+const READ_MS = 60_000;
+const REFRESH_MS = 180_000;
+
+/** `fetch`, given up on after `ms`. The wait covers the headers, which is where a dead connection hangs. */
+function fetchWithin(ms: number, url: string, init: RequestInit): Promise<Response> {
+  const abort = new AbortController();
+  return withTimeout(
+    fetch(url, { ...init, signal: abort.signal }),
+    ms,
+    `no answer within ${ms / 1000} seconds`,
+    (e) => abort.abort(e),
+  );
+}
+
 async function readFeed(): Promise<OpsFeed> {
-  const res = await fetch(FEED_URL, {
+  const res = await fetchWithin(READ_MS, FEED_URL, {
     credentials: "same-origin",
     redirect: "manual",
     cache: "no-store",
@@ -107,7 +124,7 @@ export type RefreshResult =
 
 export async function requestRefresh(): Promise<RefreshResult> {
   try {
-    const res = await fetch(`${BASE}/api/ops/refresh`, {
+    const res = await fetchWithin(REFRESH_MS, `${BASE}/api/ops/refresh`, {
       method: "POST",
       credentials: "same-origin",
       redirect: "manual",
@@ -171,16 +188,24 @@ export function apiPath(
   return qs ? `${path}?${qs}` : path;
 }
 
+function read<T>(path: string, headers?: Record<string, string>): Promise<Answer<T>> {
+  return withTimeout(
+    getAnswer<T>(`${BASE}/api${path}`, { headers }),
+    READ_MS,
+    `no answer within ${READ_MS / 1000} seconds`,
+  ).catch((e: unknown) => ({ kind: "error", message: errorMessage(e) }));
+}
+
 export function get<T>(
   path: string,
   params?: Record<string, string | null | undefined>,
 ): Promise<Answer<T>> {
-  return getAnswer<T>(`${BASE}/api${apiPath(path, params)}`);
+  return read<T>(apiPath(path, params));
 }
 
 /** A read under a [LIVE] key: each new feed repeats it. */
 export function getLive<T>(path: string): Promise<Answer<T>> {
-  return getAnswer<T>(`${BASE}/api${path}`, { headers: BACKGROUND });
+  return read<T>(path, BACKGROUND);
 }
 
 export type PushOp =
@@ -197,7 +222,7 @@ export async function signOutRequest(
   csrf: string,
 ): Promise<{ kind: "ok" } | { kind: "error"; message: string }> {
   try {
-    const res = await fetch(`${BASE}/api/sign-out`, {
+    const res = await fetchWithin(READ_MS, `${BASE}/api/sign-out`, {
       method: "POST",
       credentials: "same-origin",
       redirect: "manual",

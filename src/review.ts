@@ -183,10 +183,18 @@ async function readPull(env: Env, who: ReviewCaller): Promise<Pull> {
   };
 }
 
-// CLAUDE.md as it stands at the base. Missing is not an error: not every repository has one.
-async function readRules(env: Env, who: ReviewCaller, base: string): Promise<string> {
+// CLAUDE.md as it stands at the base. Missing (404) is not an error: not every repository has one. Any other
+// failed read is one, or the model would be told the repository has no rules.
+export async function readRules(
+  env: Env,
+  who: Pick<ReviewCaller, "owner" | "repo">,
+  base: string,
+): Promise<string> {
   const resp = await fetchRawFile(env, who.owner, who.repo, "CLAUDE.md", base);
-  return resp.ok ? (await resp.text()).slice(0, MAX_CONTEXT_CHARS) : "";
+  if (resp.ok) return (await resp.text()).slice(0, MAX_CONTEXT_CHARS);
+  await resp.body?.cancel();
+  if (resp.status === 404) return "";
+  throw new Error(`CLAUDE.md could not be read: GitHub answered ${resp.status}`);
 }
 
 const fileDiffText = (f: PrFileRow): string =>

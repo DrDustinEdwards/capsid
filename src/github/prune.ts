@@ -1,4 +1,5 @@
 import { readAllPages } from "@dustinedwards/site-runtime/github";
+import { errorMessage } from "@dustinedwards/site-runtime/log";
 import type { RepoEnv as Env } from "../env";
 import { encodePath, getDefaultBranch, ghFetch, invalidateRepoReads, resolveRepo } from "./client";
 
@@ -54,16 +55,25 @@ function shotsInUse(
   return used ? used.number : null;
 }
 
-// orphan: no open pull request and nothing merged, so the daily pass may delete it once it is old.
+// orphan: no open pull request and nothing ever merged from it, so the daily pass may delete it once it is old.
 // afterMerge: the merged pull request whose head the branch has moved past; never deleted.
 type PruneVerdict =
   | { prune: true; pr: number }
   | { prune: false; reason: string; orphan: boolean; afterMerge?: number };
 
+interface BranchPull {
+  number: number;
+  state: string;
+  merged: boolean;
+  headSha: string;
+  // The newest pull request that merged from this branch, the latest one or an earlier one.
+  mergedPr?: { number: number; headSha: string };
+}
+
 export function pruneVerdict(
   branch: { name: string; sha: string; protected: boolean },
   defaultBranch: string,
-  latest: { number: number; state: string; merged: boolean; headSha: string } | undefined,
+  latest: BranchPull | undefined,
   listsComplete: boolean,
 ): PruneVerdict {
   if (branch.name === defaultBranch)
@@ -90,12 +100,15 @@ export function pruneVerdict(
   }
   if (latest.state === "open")
     return { prune: false, reason: `open pull request #${latest.number}`, orphan: false };
-  if (!latest.merged)
+  if (!latest.merged) {
+    const earlier = latest.mergedPr;
     return {
       prune: false,
-      reason: `pull request #${latest.number} was closed without merging`,
-      orphan: true,
+      reason: `pull request #${latest.number} was closed without merging${earlier ? `, after #${earlier.number} merged` : ""}`,
+      orphan: earlier === undefined,
+      ...(earlier && earlier.headSha !== branch.sha ? { afterMerge: earlier.number } : {}),
     };
+  }
   if (latest.headSha !== branch.sha)
     return {
       prune: false,
@@ -173,10 +186,7 @@ export async function readPrunePlan(
 
   // The newest pull request per head branch, from this repo only: a fork's pull request can
   // carry a head branch of the same name.
-  const latest = new Map<
-    string,
-    { number: number; state: string; merged: boolean; headSha: string }
-  >();
+  const latest = new Map<string, BranchPull>();
   for (const pr of [...open.rows, ...closed.rows]) {
     if (pr.head.repo?.full_name?.toLowerCase() !== full.toLowerCase()) continue;
     const seen = latest.get(pr.head.ref);
@@ -187,14 +197,20 @@ export async function readPrunePlan(
         ? isOpen
         : pr.number > seen.number
       : true;
-    if (outranks) {
+    const merged = pr.merged_at !== null;
+    const mergedPr =
+      merged && pr.number > (seen?.mergedPr?.number ?? 0)
+        ? { number: pr.number, headSha: pr.head.sha }
+        : seen?.mergedPr;
+    if (outranks)
       latest.set(pr.head.ref, {
         number: pr.number,
         state: pr.state,
-        merged: pr.merged_at !== null,
+        merged,
         headSha: pr.head.sha,
+        mergedPr,
       });
-    }
+    else if (seen) seen.mergedPr = mergedPr;
   }
 
   const prune: PruneCandidate[] = [];
@@ -252,8 +268,8 @@ export async function readPrunePlan(
   };
 }
 
-// Each tip is re-read and a moved branch skipped; `record` runs before each delete, and a throw
-// stops the rest.
+// Each tip is re-read and a moved branch skipped; `record` runs before each delete, and a throw from it
+// stops the rest. A throw never loses what was already deleted: it is reported as a skip.
 export async function deletePruneCandidates(
   env: Env,
   plan: PrunePlan,
@@ -287,10 +303,27 @@ export async function deletePruneCandidates(
       });
       continue;
     }
-    await record?.(c);
-    const resp = await ghFetch(env, owner, repo, `${base}/git/refs/heads/${encodePath(c.branch)}`, {
-      method: "DELETE",
-    });
+    try {
+      await record?.(c);
+    } catch (err) {
+      skipped.push({
+        branch: c.branch,
+        reason: `its audit row could not be written (${errorMessage(err)}), so it was not deleted and the rest were left`,
+      });
+      break;
+    }
+    let resp: Response;
+    try {
+      resp = await ghFetch(env, owner, repo, `${base}/git/refs/heads/${encodePath(c.branch)}`, {
+        method: "DELETE",
+      });
+    } catch (err) {
+      skipped.push({
+        branch: c.branch,
+        reason: `GitHub did not answer the delete (${errorMessage(err)}), so it may be gone`,
+      });
+      continue;
+    }
     if (resp.ok) deleted.push(c);
     else if (resp.status === 404 || resp.status === 422)
       skipped.push({ branch: c.branch, reason: `already gone (${resp.status})` });

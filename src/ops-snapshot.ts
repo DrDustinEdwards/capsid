@@ -315,7 +315,7 @@ export function buildSnapshot(prev: OpsSnapshot | null, input: SnapshotInput): O
     prevSites.delete(probe.namespace);
   }
   if (input.probes === null) {
-    for (const before of prevSites.values()) {
+    for (const { cloudflare: _old, ...before } of prevSites.values()) {
       const gap = Math.min(Math.max(slot - before.ring_slot, 0), RING_SLOTS);
       const cloudflare = input.cloudflare?.[before.namespace];
       sites.push({

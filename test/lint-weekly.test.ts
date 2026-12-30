@@ -145,3 +145,25 @@ test("a finished handoff is archived before the report; an open, live or fresh o
   ]);
   assert.match(reports(raw)[0]!.body, /unconsolidated: 4/);
 });
+
+test("while one namespace cannot be read, a retry the same day does not store a changed one again, and still says it fell", async () => {
+  const { raw, kv, env } = fresh();
+  await lintWeeklyTick(env, MONDAY);
+  const stored = reports(raw)[0]!;
+  raw
+    .prepare("UPDATE documents SET body = ?1 WHERE namespace = 'alpha' AND path = ?2")
+    .run(stored.body.replace(/^integrity:.*$/m, "integrity: 200%"), stored.path);
+  raw.prepare("INSERT INTO namespaces (namespace, repos) VALUES ('zeta', NULL)").run();
+  raw.exec(
+    "CREATE TRIGGER zeta_fails BEFORE INSERT ON documents WHEN NEW.namespace = 'zeta' BEGIN SELECT RAISE(ABORT, 'zeta down'); END",
+  );
+  const writes = () =>
+    raw.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'lint_report'").get();
+  const first = await lintWeeklyTick(env, NEXT_MONDAY);
+  assert.match(first.note, /unread: zeta/);
+  assert.equal(kv.store.get(LINT_WEEKLY_LAST_KEY), "2026-12-07", "the day stays open");
+  const after = writes();
+  const retry = await lintWeeklyTick(env, new Date(NEXT_MONDAY.getTime() + 5 * 60_000));
+  assert.deepEqual(writes(), after, "a retry stored alpha's report again");
+  assert.match(retry.note, /integrity fell: alpha/);
+});

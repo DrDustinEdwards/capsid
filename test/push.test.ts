@@ -295,6 +295,30 @@ test("with no device on, the urgent alert goes by email once, and the next tick 
   assert.equal(mails.length, 1, "a mailed alert was mailed again");
 });
 
+test("when no device takes an alert, it goes by email once instead of being tried forever", async () => {
+  const w = world({ deploys: [rollback(1)] });
+  const mails: string[] = [];
+  Object.assign(w.env as object, {
+    EMAIL: { send: async (m: { text: string }) => void mails.push(m.text) },
+    ALERT_EMAIL: "admin@example.com",
+    ALERT_FROM: "capsid@example.com",
+    EMAIL_ROUTING: "on",
+  });
+  // 403 after a VAPID key change: not gone (404, 410), and never delivered either.
+  const refused = service(403);
+  const first = await pushTick(w.env, NOW, refused.fetcher);
+  assert.equal(first.sent.length, 1, first.note);
+  assert.equal(mails.length, 1);
+  assert.match(mails[0]!, /no device took the alerts/);
+  assert.equal(w.rows("push_subscriptions")[0]!.status, "active");
+  assert.equal((await pushTick(w.env, NOW, refused.fetcher)).ran, false);
+  assert.equal(mails.length, 1);
+
+  const off = await pushTick(world({ deploys: [rollback(1)] }).env, NOW, service(403).fetcher);
+  assert.equal(off.ran, true, "with email off, the failure still shows in the run");
+  assert.match(off.note, /1 reached no device and will be tried again/);
+});
+
 const SECRET = "push-test-cookie-secret";
 const CSRF = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 

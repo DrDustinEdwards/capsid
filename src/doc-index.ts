@@ -3,7 +3,7 @@ import type { Env } from "./env";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import { kvCounter } from "@dustinedwards/site-runtime/ai-caps";
 import { SEARCH_ROWS } from "./limits";
-import type { SearchFilter, SearchRow } from "./doc-reads";
+import { RETIRED, type SearchFilter, type SearchRow } from "./doc-reads";
 
 // The meaning index: every document, in a Cloudflare AI Search instance whose data source is this
 // Worker's own D1 database (AI Search D1 data source, beta:
@@ -151,7 +151,6 @@ export async function docIndexTick(env: Env): Promise<IndexReport> {
 export const HYBRID_MONTHLY_CAP = 5000;
 const RERANK_MODEL = "@cf/baai/bge-reranker-base";
 const SNIPPET_CHARS = 240;
-const RETIRED = ["closed", "superseded"];
 
 const hybridCounter = (env: Env) =>
   kvCounter(env.APP_KV, "doc-index:queries:", HYBRID_MONTHLY_CAP, { window: "month" });
@@ -182,7 +181,7 @@ const joinMatch = (a: Match, b: Match): Match => (a === b ? a : "both");
 export async function hybridSearch(
   env: Env,
   query: string,
-  filter: SearchFilter & { includeRetired?: boolean },
+  filter: SearchFilter,
   now: Date = new Date(),
 ): Promise<HybridRow[] | string> {
   const ns = env.AI_SEARCH;

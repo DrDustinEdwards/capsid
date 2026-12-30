@@ -10,7 +10,7 @@ export interface Incident {
   status: string;
 }
 
-const HOT = /^(probe|down|offaccount|backup)/;
+const HOT = /^(site-down|offaccount|backup)/;
 
 export function incidents(feed: OpsFeed): Incident[] {
   const items: Incident[] = [];

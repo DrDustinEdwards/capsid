@@ -6,7 +6,7 @@ import { changes } from "./portal-actions-fixtures.ts";
 import { performControl, previewControl } from "../src/controls.ts";
 import { PORTAL_ACTIONS } from "../src/ops-types/portal.ts";
 import { buildAdminServer } from "../src/server.ts";
-import { fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeKv, insertRows } from "./fakes.ts";
 
 const EMAIL = "admin@example.com";
 const ACTOR = `access:${EMAIL}`;
@@ -201,10 +201,8 @@ test("PLANT: a confirmation is spent by its first perform, whichever surface run
         performControl(env, EMAIL, raced, null, new Date(), surface),
       ),
     );
-    assert.deepEqual(
-      both.map((r) => (r.ok ? 200 : r.status)),
-      [200, 409],
-    );
+    // Either may win.
+    assert.deepEqual(both.map((r) => (r.ok ? 200 : r.status)).sort(), [200, 409]);
   } finally {
     await close();
   }
@@ -281,6 +279,44 @@ test("a close without a reason, or a Portal-only control from chat, is refused a
       assert.equal(chat.isError, true, `${control} set an operator from chat`);
       assert.match(chat.content[0].text, /operator configuration only from the Portal/);
     }
+    // Nor point such a site's health at another host: that answer picks which repairs run. A path on its own
+    // origin, the stored URL unchanged, and the Portal all pass.
+    insertRows(d1.sql, "ops_sites", [
+      {
+        namespace: "sample",
+        name: "Sample",
+        origin: "https://sample.example",
+        health_path: "https://status.sample.example/health",
+        platform: "cloudflare",
+        operator: JSON.stringify({ path: "/api/operator", auth_var: "SAMPLE_OPERATOR_TOKEN" }),
+        revision: 1,
+      },
+    ]);
+    const edit = (over: Record<string, string>) => ({
+      namespace: "sample",
+      name: "Sample",
+      origin: "https://sample.example",
+      platform: "cloudflare",
+      revision: "1",
+      ...over,
+    });
+    const elsewhere = edit({ health_path: "https://elsewhere.example/health" });
+    const pointed = await call({ action: "preview", control: "site_edit", params: elsewhere });
+    assert.equal(pointed.isError, true, "chat pointed an operator site's health at another host");
+    assert.match(
+      pointed.content[0].text,
+      /health path on another host is set only from the Portal/,
+    );
+    for (const params of [
+      edit({ health_path: "/health" }),
+      edit({ name: "Renamed", health_path: "https://status.sample.example/health" }),
+      { ...elsewhere, operator: "none" },
+    ]) {
+      const ok = await call({ action: "preview", control: "site_edit", params });
+      assert.equal(ok.isError, undefined, ok.content[0].text);
+    }
+    const clicked = await previewControl(env, EMAIL, "site_edit", elsewhere, new Date(), "portal");
+    assert.equal(clicked.ok, true);
     assert.deepEqual([d1.recorded, kv.puts], [[], []]);
   } finally {
     await close();

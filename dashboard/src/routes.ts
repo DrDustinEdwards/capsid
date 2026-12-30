@@ -17,6 +17,7 @@ function pages(tree: "portal" | "demos") {
     index("routes/board.tsx", { id: `${tree}-board` }),
     route("board/:type/:id", "routes/board.tsx", { id: `${tree}-board-drawer` }),
     route("sites", "routes/sites.tsx", { id: `${tree}-sites` }),
+    route("sites/:type/:id", "routes/sites.tsx", { id: `${tree}-sites-drawer` }),
     route("sites/:site", "routes/site.tsx", { id: `${tree}-site` }),
     route("sites/:site/:type/:id", "routes/site.tsx", { id: `${tree}-site-drawer` }),
     ...VIEWS.flatMap((v) => [
