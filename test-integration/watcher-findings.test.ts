@@ -153,7 +153,18 @@ describe("the finding's row across passes", () => {
     await insert("prune:old-dismissed", "dismissed", old);
     await insert("prune:old-open", "open", old);
     await insert("prune:new-cleared", "cleared", new Date(NOW.getTime() - 89 * 24 * 3_600_000));
-    await pruneDaily(env as unknown as Parameters<typeof pruneDaily>[0], NOW);
+    // One step failing (here the sign-out list) does not skip the steps after it.
+    const oneFails = {
+      ...env,
+      DB: {
+        prepare: (sql: string) => {
+          if (sql.includes("portal_session_ends")) throw new Error("step failed");
+          return env.DB.prepare(sql);
+        },
+        batch: env.DB.batch.bind(env.DB),
+      },
+    };
+    await pruneDaily(oneFails as unknown as Parameters<typeof pruneDaily>[0], NOW);
     expect((await findingRows("prune:")).map((r) => r.fingerprint)).toEqual([
       "prune:new-cleared",
       "prune:old-open",

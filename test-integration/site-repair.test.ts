@@ -323,6 +323,23 @@ describe("the site_repair control", () => {
   });
 });
 
+// Turns backup: true on for the one site while `run` runs, and puts its row back after.
+async function withBackupOn(run: () => Promise<void>) {
+  const row = await env.DB.prepare(
+    "SELECT operator FROM ops_sites WHERE namespace = 'dustinedwards'",
+  ).first<{ operator: string }>();
+  await env.DB.prepare("UPDATE ops_sites SET operator = ?1 WHERE namespace = 'dustinedwards'")
+    .bind(JSON.stringify({ ...JSON.parse(row!.operator), backup: true }))
+    .run();
+  try {
+    await run();
+  } finally {
+    await env.DB.prepare("UPDATE ops_sites SET operator = ?1 WHERE namespace = 'dustinedwards'")
+      .bind(row!.operator)
+      .run();
+  }
+}
+
 describe("the backups (check, and back up now)", () => {
   it("backs up only a site with backup: true, records each call once, holds the rate limit, and reads its status live", async () => {
     const { env: e } = siteEnv();
@@ -351,13 +368,7 @@ describe("the backups (check, and back up now)", () => {
       ok: false,
       refusal: expect.stringMatching(/no site sets backup: true/),
     });
-    const row = await env.DB.prepare(
-      "SELECT operator FROM ops_sites WHERE namespace = 'dustinedwards'",
-    ).first<{ operator: string }>();
-    await env.DB.prepare("UPDATE ops_sites SET operator = ?1 WHERE namespace = 'dustinedwards'")
-      .bind(JSON.stringify({ ...JSON.parse(row!.operator), backup: true }))
-      .run();
-    try {
+    await withBackupOn(async () => {
       // What a click carries from its preview: the digest of the sites the preview listed.
       const targets = await backupTargetsDigest(await backupSites(e));
       const ran = await runSiteBackups(e, { actor: EMAIL, via: "chat", targets }, impl);
@@ -417,10 +428,29 @@ describe("the backups (check, and back up now)", () => {
         "portal",
       );
       expect(clicked.ok ? "" : clicked.refusal).toMatch(/changed after the preview/);
-    } finally {
-      await env.DB.prepare("UPDATE ops_sites SET operator = ?1 WHERE namespace = 'dustinedwards'")
-        .bind(row!.operator)
-        .run();
-    }
+    });
+  });
+  it("records a backup whose job failed as failed, though the site answered the call", async () => {
+    const { env: e } = siteEnv();
+    await withBackupOn(async () => {
+      const targets = await backupTargetsDigest(await backupSites(e));
+      const ran = await runSiteBackups(e, { actor: EMAIL, via: "chat", targets }, async () =>
+        Response.json({
+          ok: true,
+          data: { runs: [{ job: "d1-dump", status: "failed", ms: 9, error: "boom" }] },
+        }),
+      );
+      expect(ran.ok && ran.runs[0].ran).toBe(true);
+      expect(
+        await env.DB.prepare(
+          "SELECT outcome FROM task_runs WHERE task = 'site-backup' ORDER BY id DESC LIMIT 1",
+        ).first(),
+      ).toEqual({ outcome: "refused" });
+      expect(
+        await env.DB.prepare(
+          "SELECT json_extract(params, '$.ok') AS ok FROM audit_log WHERE action = 'site-backup' ORDER BY id DESC LIMIT 1",
+        ).first(),
+      ).toEqual({ ok: 0 });
+    });
   });
 });

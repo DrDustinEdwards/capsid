@@ -309,6 +309,16 @@ test("another model signed in as the admin shares the mailbox: each takes only i
         })
       ).content[0].text;
     assert.match(await readBack(), /"waiting"/);
+    // Past its time and never taken, the sender is told it expired, not that it still waits.
+    const times = d1.sql
+      .prepare("SELECT created_at, expires_at FROM grokbot_replies WHERE message_id = ?")
+      .get(toClaude.message_id) as { created_at: number; expires_at: number };
+    const setTimes = d1.sql.prepare(
+      "UPDATE grokbot_replies SET created_at = ?, expires_at = ? WHERE message_id = ?",
+    );
+    setTimes.run(0, 1, toClaude.message_id);
+    assert.match(await readBack(), /"expired"/);
+    setTimes.run(times.created_at, times.expires_at, toClaude.message_id);
     await send(claude, "check 9917", "chatgpt");
     const bot = await connect(buildServer(env, grokbotAgent()));
     await bot.call("capsid_reply_grokbot", { message: "check 5150" });

@@ -366,7 +366,7 @@ export async function activateAgent(
       "activate",
       `no live agent named '${name}' is waiting for activation. Call action list to see the inventory.`,
     );
-  return { ok: true, action: "activate", agent: publicAgent(won) };
+  return { ok: true, action: "activate", agent: publicAgent({ ...won, pending: 0 }) };
 }
 
 export async function updateAgentScopes(
