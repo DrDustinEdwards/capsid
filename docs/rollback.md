@@ -9,11 +9,21 @@ npx wrangler rollback [<version-id>]
 
 With no id it reverts to the previous deployment. It swaps the Worker script and that version's bindings and vars only: it does not touch D1, R2 or KV data and does not change `master`, so the next push redeploys `HEAD`. Afterwards `/health` reports the rolled-back sha, so the scheduled live gate (which asserts `/health` sha equals master head) goes red until the fix ships. That red is correct.
 
+## The Portal's pages
+
+The Portal's pages are rendered by a second Worker, `capsid-portal-pages`, and their scripts and styles are served by the capsid Worker. Neither the command above nor the automatic rollback touches the second one. After rolling back a deploy that changed `dashboard/`, roll it back too, to the version deployed with the capsid version now serving, or the Portal's pages ask for files that version does not have:
+
+```
+npx wrangler deployments list --name capsid-portal-pages
+npx wrangler rollback <version-id> --name capsid-portal-pages
+```
+
 ## The automatic rollback in CI
 
 Every push to `master` deploys through devkit's shared `worker-deploy.yml` (the `deploy` job in `.github/workflows/ci.yml`); devkit's README, "The shared deploy", is the reference.
 
 - **Gradually.** The new version takes 10% of traffic beside the live one. Its `live gate` job reads `/health` until it reports this run's commit, waits 10 minutes, runs `scripts/verify-live.mjs` with `EXPECT_SHA` (every request carries `Cloudflare-Workers-Version-Overrides`, so each gate judges the new version), compares both versions' error rates, then gives the new version all traffic.
+- **A dashboard change** goes out at once, not gradually: the `rollout` job in `ci.yml` sets the percent to 0 when `dashboard/` changed since the live commit, because the older version sharing traffic would not have the new pages' files.
 - **Exit 1 is a refusal.** A gate answered and said no, or the new version's error rate is clearly worse: traffic goes back to the version it shared with.
 - **Exit 3 is "could not run".** No gate got an answer (a reset connection, a timeout). Nothing refused the deploy, so nothing is rolled back; the job fails, the split stays, and the run summary has the command that sends everything back.
 - **Only what this run put live** is rolled back, checked by devkit's guard against `/health`, and the sha is read back afterwards.
