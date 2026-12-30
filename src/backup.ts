@@ -9,6 +9,7 @@ import {
 import { deleteInChunks, pruneD1, pruneDaily } from "./backup-prune";
 import type { Env } from "./env";
 import { BACKUP_LAST_OK_KEY } from "./health";
+import { BRANCH_KEEP_KEY, PRUNE_SWITCH_KEY } from "./maintenance-branches";
 import { probeFts } from "./store-probe";
 import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import type { TaskResult } from "./task-runs";
@@ -115,9 +116,10 @@ export async function runBackup(env: Env, putRetryMs = PUT_RETRY_MS): Promise<Ba
 }
 
 // Allowlist, never a prefix sweep: APP_KV also holds the GitHub token cache and a dump leaves the
-// account. Every key below is a control value.
+// account. Every key below is a control value. The branch switch and keep list are here because an
+// unset switch means prune: a restore without them would start deleting branches the seat had kept.
 function kvPinKeys(): string[] {
-  return [BACKUP_LAST_OK_KEY];
+  return [BACKUP_LAST_OK_KEY, PRUNE_SWITCH_KEY, BRANCH_KEEP_KEY];
 }
 
 // null means unset; an unreadable key is { unreadable } because restoring null would clear a real value.
