@@ -179,6 +179,10 @@ test("max_results reached inside the last file still says more may exist", async
     assert.equal(result.truncated, true);
     assert.match(result.note ?? "", /max_results cap\); more matches may exist/);
   });
+  await withTree({ paths: ["a.ts"], contents: { "a.ts": "needle one\nno more" } }, async () => {
+    const result = await searchCode(makeEnv(), "ns", "needle", { maxResults: 1 });
+    assert.equal(result.truncated, false, "a cap met exactly, with nothing left, is not a cut");
+  });
 });
 
 test("an uncapped scan of the same tree reads everything, so the caps are what stopped it", async () => {

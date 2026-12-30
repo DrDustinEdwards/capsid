@@ -107,6 +107,8 @@ interface BlobScan {
   filesScanned: number;
   index: number;
   stoppedAtFileCap: boolean;
+  /** The result cap landed inside a file with a later matching line. */
+  moreInFile: boolean;
 }
 
 async function scanBlobs(
@@ -124,6 +126,7 @@ async function scanBlobs(
   let filesScanned = 0;
   let index = start;
   let stoppedAtFileCap = false;
+  let moreInFile = false;
   for (; index < candidates.length; index++) {
     if (filesScanned >= maxFiles) {
       stoppedAtFileCap = true;
@@ -156,17 +159,19 @@ async function scanBlobs(
       continue; // binary that slipped past the extension filter
     }
     const lines = text.split("\n");
-    for (let i = 0; i < lines.length && items.length < maxResults; i++) {
+    let i = 0;
+    for (; i < lines.length && items.length < maxResults; i++) {
       if (lines[i].toLowerCase().includes(needle)) {
         items.push({ path: c.path, line: i + 1, text: lines[i].trim().slice(0, 200) });
       }
     }
     if (items.length >= maxResults) {
+      moreInFile = lines.slice(i).some((line) => line.toLowerCase().includes(needle));
       index++;
       break;
     }
   }
-  return { items, unreadable, filesScanned, index, stoppedAtFileCap };
+  return { items, unreadable, filesScanned, index, stoppedAtFileCap, moreInFile };
 }
 
 export async function searchCode(
@@ -203,7 +208,7 @@ export async function searchCode(
   const pathPrefix = (opts.pathPrefix ?? "").replace(/^\/+/, "");
 
   const candidates = await searchCandidates(env, target, ref, pathPrefix);
-  const { items, unreadable, filesScanned, index, stoppedAtFileCap } = await scanBlobs(
+  const { items, unreadable, filesScanned, index, stoppedAtFileCap, moreInFile } = await scanBlobs(
     env,
     target,
     candidates,
@@ -254,8 +259,7 @@ export async function searchCode(
     result.note =
       `Stopped at the max_files cap (${maxFiles}): ${remaining} of ${candidates.length} candidate files were not searched, so matches past this point are NOT included. ` +
       `Narrow with path_prefix (a subdirectory), or pass start=${index} to continue this scan from where it left off.`;
-  } else if (items.length >= maxResults) {
-    // The cap can land inside the last file, whose later lines were then not read.
+  } else if (items.length >= maxResults && (remaining > 0 || moreInFile)) {
     result.truncated = true;
     result.note =
       `Returned the first ${maxResults} matches (max_results cap)${remaining > 0 ? " with files still unsearched" : ""}; more matches may exist. ` +
