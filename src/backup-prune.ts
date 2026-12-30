@@ -61,21 +61,29 @@ export const DAILY_RETENTION_DAYS = 90;
 // A Grok Bot message stays readable for a week after it expires.
 const GROKBOT_KEEP_MS = 7 * 24 * 3600_000;
 export async function pruneDaily(env: Env, now: Date): Promise<void> {
-  const del = (sql: string, bound: unknown) => () => env.DB.prepare(sql).bind(bound).run();
   const steps: Array<() => Promise<unknown>> = [
     () => pruneNotFound(env.DB, { days: DAILY_RETENTION_DAYS, now }),
-    del("DELETE FROM ops_uptime_daily WHERE day < ?1", cutoffDay(now, DAILY_RETENTION_DAYS - 1)),
-    del("DELETE FROM portal_session_ends WHERE expires_at < ?1", now.getTime()),
-    del("DELETE FROM grokbot_replies WHERE expires_at < ?1", now.getTime() - GROKBOT_KEEP_MS),
-    del(
-      "DELETE FROM routine_fires WHERE json_extract(value, '$.at') < ?1",
-      new Date(now.getTime() - GROKBOT_KEEP_MS).toISOString(),
-    ),
+    () =>
+      env.DB.prepare("DELETE FROM ops_uptime_daily WHERE day < ?1")
+        .bind(cutoffDay(now, DAILY_RETENTION_DAYS - 1))
+        .run(),
+    () =>
+      env.DB.prepare("DELETE FROM portal_session_ends WHERE expires_at < ?1")
+        .bind(now.getTime())
+        .run(),
+    () =>
+      env.DB.prepare("DELETE FROM grokbot_replies WHERE expires_at < ?1")
+        .bind(now.getTime() - GROKBOT_KEEP_MS)
+        .run(),
+    () =>
+      env.DB.prepare("DELETE FROM routine_fires WHERE json_extract(value, '$.at') < ?1")
+        .bind(new Date(now.getTime() - GROKBOT_KEEP_MS).toISOString())
+        .run(),
     // Open findings stay however old; a cleared or dismissed one is gone after 90 days unseen.
-    del(
-      "DELETE FROM watcher_findings WHERE state != 'open' AND updated_at < ?1",
-      new Date(now.getTime() - DAILY_RETENTION_DAYS * DAY_MS).toISOString(),
-    ),
+    () =>
+      env.DB.prepare("DELETE FROM watcher_findings WHERE state != 'open' AND updated_at < ?1")
+        .bind(new Date(now.getTime() - DAILY_RETENTION_DAYS * DAY_MS).toISOString())
+        .run(),
   ];
   // Each step on its own, so one failed delete does not skip the ones after it.
   for (const step of steps) {
