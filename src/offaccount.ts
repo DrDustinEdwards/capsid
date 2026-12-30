@@ -1,5 +1,3 @@
-import { parseDumpStamp } from "./watcher-offaccount";
-
 // /backup/credential mints a read credential only for a bucket named here: the bucket comes from this
 // pinned table, never from the request or an editable row such as ops_sites.
 // Each site dumps into its own bucket under d1-dump's prefix (BACKUP_DUMP_PREFIX in src/signed-requests.ts).
@@ -62,6 +60,18 @@ export function offaccountSiteOf(namespace: string): OffaccountSite | null {
 // APP_KV is enough: a lost report is rewritten by the next run, and its absence is a finding.
 export const OFFACCOUNT_REPORT_PATH = "/backup/offaccount-report";
 export const OFFACCOUNT_REPORT_KEY = "offaccount:report";
+
+// `2026-09-12T09-00-11-132Z` as d1-dump writes it. Anchored, so a stray name yields null
+// rather than looking like a fresh backup.
+const DUMP_STAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/;
+
+export function parseDumpStamp(name: string): Date | null {
+  const m = DUMP_STAMP.exec(name);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s, ms] = m;
+  const at = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}.${ms}Z`);
+  return Number.isNaN(at.getTime()) ? null : at;
+}
 
 // A run id is a dump's own time, so one that is not a real time, or is ahead of the clock by more
 // than a slow clock explains, is refused: the watcher would read it as a copy that can never go stale.

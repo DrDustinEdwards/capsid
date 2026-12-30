@@ -9,7 +9,12 @@ import { errorMessage, logEvent } from "@dustinedwards/site-runtime/log";
 import type { Env } from "./env";
 import type { Observed } from "./watcher";
 import type { WatcherCheck } from "./watcher-checks";
-import { OFFACCOUNT_REPORT_KEY, OFFACCOUNT_SITES, OFFACCOUNT_SOURCES } from "./offaccount";
+import {
+  OFFACCOUNT_REPORT_KEY,
+  OFFACCOUNT_SITES,
+  OFFACCOUNT_SOURCES,
+  parseDumpStamp,
+} from "./offaccount";
 import { readResources } from "./system-facts-store";
 import { readStaleCanon } from "./stale-canon";
 import {
@@ -29,7 +34,6 @@ import {
   offaccountFindings,
   offaccountDrillFindings,
   offaccountCoverageFindings,
-  parseDumpStamp,
 } from "./watcher-offaccount";
 
 // The first phase of the watcher's reads (src/watcher-gather.ts): Capsid's own health and status, the
