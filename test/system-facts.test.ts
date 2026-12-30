@@ -4,6 +4,8 @@ import { parseSystemModel } from "../src/system-model.ts";
 import { resourceDrift, resourcesDoc } from "../src/system-resources.ts";
 import { bindingOf, userTables, type Binding } from "../src/system-resources-read.ts";
 import { toPublicVersions, versionDrift } from "../src/system-versions.ts";
+import { systemFactsTick } from "../src/system-facts.ts";
+import { fakeEnv, fakeKv } from "./fakes.ts";
 import type { SharedCodeView } from "../src/ops-types/feed.ts";
 
 const parsed = parseSystemModel({
@@ -274,4 +276,23 @@ test("PLANT: a pin moved back since last night, and a repo that runs no no-bloat
     versionDrift(off, {}, NOW).items.map((i) => i.line),
     ["example-org/sample runs no no-bloat check"],
   );
+});
+
+test("a versions view with a read error publishes nothing and the build reports a failure", async () => {
+  const kv = fakeKv();
+  const out = await systemFactsTick(
+    fakeEnv({ APP_KV: kv.kv }),
+    NOW,
+    {
+      sharedCode: async () => ({ ...view([]), configured: false, error: "D1_ERROR: sample" }),
+      listRepos: async () => ({ repos: [] }),
+      resources: async () => {
+        throw new Error("not read here");
+      },
+    },
+    MODEL,
+  );
+  assert.equal(out.ran && out.failed, true);
+  assert.match(out.note, /versions failed: D1_ERROR: sample/);
+  assert.equal(kv.puts.filter((p) => /version|behind/.test(p.key)).length, 0);
 });

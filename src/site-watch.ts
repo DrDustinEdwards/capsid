@@ -8,7 +8,7 @@ import { DAY_MS } from "./time";
 import { mapLimit } from "./map-limit";
 import { failingCheckNames } from "@dustinedwards/site-runtime/health-read";
 import { healthUrl } from "./ops-sites";
-import { callSignal } from "./call-signal";
+import { callSignal, withCallSignal } from "./call-signal";
 import { readCapped } from "@dustinedwards/site-runtime/body";
 import { MAX_HEALTH_BYTES } from "./ops-snapshot";
 
@@ -22,6 +22,10 @@ const TEXT_MAX = 300;
 // The settle after a converged repair: three re-reads thirty seconds apart.
 const SETTLE_POLLS = 3;
 const SETTLE_MS = 30_000;
+
+// One pass's operator calls and settle waits end by here, inside the tick's four minutes
+// (src/task-runs.ts), so a slow repair cannot take the time the alerts and the digest need.
+const PASS_CALLS_MS = 150_000;
 
 // How many sites are watched together (src/map-limit.ts).
 const WATCH_CONCURRENCY = 6;
@@ -135,6 +139,7 @@ async function watchSite(
   fetchImpl: FetchLike,
   now: Date,
   sleep: Sleep,
+  callsDeadline: AbortSignal,
 ): Promise<{ finding: SiteFinding | null; read: boolean; lines: string[]; weekly: SiteFinding[] }> {
   const lines: string[] = [];
   const weekly: SiteFinding[] = [];
@@ -159,14 +164,16 @@ async function watchSite(
         });
         continue;
       }
-      const outcome = await runSiteRepair(
-        env,
-        { namespace: site.namespace, tool, actor, auto: true, via: "watcher weekly" },
-        fetchImpl,
-        target,
+      const outcome = await withCallSignal(callsDeadline, () =>
+        runSiteRepair(
+          env,
+          { namespace: site.namespace, tool, actor, auto: true, via: "watcher weekly" },
+          fetchImpl,
+          target,
+        ),
       );
       lines.push(`${site.namespace}: ${repairLine(tool, outcome)}`);
-      if (outcome.ran && outcome.call.ok)
+      if (outcome.ran && outcome.call.ok && outcome.call.converged !== false)
         await env.APP_KV.put(key, now.toISOString(), { expirationTtl: 30 * 86_400 });
       else if (outcome.ran)
         weekly.push({
@@ -215,11 +222,13 @@ async function watchSite(
   } else {
     let missed = false;
     for (const tool of plan.tools) {
-      const outcome = await runSiteRepair(
-        env,
-        { namespace: site.namespace, tool, actor, auto: true, via: "watcher" },
-        fetchImpl,
-        target,
+      const outcome = await withCallSignal(callsDeadline, () =>
+        runSiteRepair(
+          env,
+          { namespace: site.namespace, tool, actor, auto: true, via: "watcher" },
+          fetchImpl,
+          target,
+        ),
       );
       const line = repairLine(tool, outcome);
       evidence.push(`repair: ${line}`);
@@ -232,7 +241,11 @@ async function watchSite(
     // its own sync_ask), so it is re-read a few times before it is a finding.
     for (
       let poll = 0;
-      !missed && recheck.status !== 0 && !healthy(recheck) && poll < SETTLE_POLLS;
+      !missed &&
+      recheck.status !== 0 &&
+      !healthy(recheck) &&
+      poll < SETTLE_POLLS &&
+      !callsDeadline.aborted;
       poll += 1
     ) {
       await sleep(SETTLE_MS);
@@ -274,6 +287,7 @@ export async function watchSites(
   fetchImpl: FetchLike,
   now: Date,
   sleep: Sleep = realSleep,
+  callsMs = PASS_CALLS_MS,
 ): Promise<SiteWatchReport> {
   const findings: SiteFinding[] = [];
   const lines: string[] = [];
@@ -281,8 +295,17 @@ export async function watchSites(
   const watched = config.filter((s) => s.origin && (s.operator || s.health_path));
   // Each site's reads and repairs are its own, so the sites run together; what they found is
   // joined in the config's order.
+  const callsDeadline = callSignal(callsMs);
   const results = await mapLimit(watched, WATCH_CONCURRENCY, (site) =>
-    watchSite(env, site as OpsSiteConfig & { origin: string }, actor, fetchImpl, now, sleep),
+    watchSite(
+      env,
+      site as OpsSiteConfig & { origin: string },
+      actor,
+      fetchImpl,
+      now,
+      sleep,
+      callsDeadline,
+    ),
   );
   for (const r of results) {
     findings.push(...r.weekly);

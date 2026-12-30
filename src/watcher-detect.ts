@@ -240,14 +240,18 @@ const answers = (r: CiRun): boolean =>
 
 const workflowFile = (path: string): string => path.split("/").pop() ?? path;
 
-// A workflow whose newest answering run on the default branch is red for longer than a flake.
+// A workflow whose answering runs on the default branch have been red for longer than a flake.
 // Per workflow, so a red daily schedule never hides behind a newer green run of another workflow, and
 // one incident per workflow: the fingerprint names the repo and the workflow file, each sighting's
 // head sha is evidence.
 export function ciFindings(w: WorkflowOutcome, now: Date): Finding[] {
-  const latest = w.runs.find(answers);
+  const answering = w.runs.filter(answers);
+  const latest = answering[0];
   if (!latest || latest.conclusion === "success") return [];
-  const since = Date.parse(latest.created_at);
+  // Red since the oldest failure of the unbroken streak, so a new failure does not restart the clock.
+  const passed = answering.findIndex((r) => r.conclusion === "success");
+  const first = answering[(passed === -1 ? answering.length : passed) - 1]!;
+  const since = Date.parse(first.created_at);
   if (Number.isNaN(since)) return [];
   const hours = (now.getTime() - since) / HOUR_MS;
   if (hours < CI_RED_HOURS) return [];
@@ -262,7 +266,7 @@ export function ciFindings(w: WorkflowOutcome, now: Date): Finding[] {
         `event: ${latest.event}`,
         `conclusion: ${latest.conclusion}`,
         `head sha: ${latest.head_sha}`,
-        `red since: ${latest.created_at} (${hours.toFixed(1)} hours)`,
+        `red since: ${first.created_at} (${hours.toFixed(1)} hours)`,
       ],
     ),
   ];

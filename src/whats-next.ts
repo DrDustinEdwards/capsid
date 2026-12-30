@@ -52,21 +52,31 @@ async function openPrs(
       `${full}: ${listed.items.length - PRS_PER_REPO} open pull requests beyond the first ${PRS_PER_REPO} were not read`,
     );
   return mapLimit(listed.items.slice(0, PRS_PER_REPO), PRS_AT_ONCE, async (pr) => {
-    const checks = await readCheckRuns(env, owner, repo, pr.head.sha, CHECKS_MAX_PAGES);
+    // A read that throws costs this pull request's checks or mergeability, never the repo's list.
+    const checks = await readCheckRuns(env, owner, repo, pr.head.sha, CHECKS_MAX_PAGES).catch(
+      (err: unknown) => ({ items: [], problem: errorMessage(err) }),
+    );
     const verdict = checks.problem
       ? { conclusion: null, note: `check runs not read: ${checks.problem}` }
       : ciVerdict(checks.items);
     // The list does not carry mergeability; one read of the pull request does. GitHub
     // computes it lazily, so a null mergeable is "not known yet", never "no conflict".
     let conflict: boolean | null = null;
-    const one = await ghFetch(env, owner, repo, `/repos/${owner}/${repo}/pulls/${pr.number}`);
-    if (one.ok) {
-      const detail = (await one.json()) as { mergeable?: boolean | null; mergeable_state?: string };
-      conflict =
-        detail.mergeable_state === "dirty" ? true : detail.mergeable === true ? false : null;
-    } else {
-      await one.body?.cancel();
-      notChecked.push(`${full}#${pr.number} mergeability: ${one.status}`);
+    try {
+      const one = await ghFetch(env, owner, repo, `/repos/${owner}/${repo}/pulls/${pr.number}`);
+      if (one.ok) {
+        const detail = (await one.json()) as {
+          mergeable?: boolean | null;
+          mergeable_state?: string;
+        };
+        conflict =
+          detail.mergeable_state === "dirty" ? true : detail.mergeable === true ? false : null;
+      } else {
+        await one.body?.cancel();
+        notChecked.push(`${full}#${pr.number} mergeability: ${one.status}`);
+      }
+    } catch (err) {
+      notChecked.push(`${full}#${pr.number} mergeability: ${errorMessage(err)}`);
     }
     return {
       repo: full,

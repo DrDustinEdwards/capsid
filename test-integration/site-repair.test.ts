@@ -337,27 +337,29 @@ describe("a control that ran and failed", () => {
     ],
   ] as const)(
     "%s is a done action marked failed, so the tool's answer does not refresh the step-up clock",
-    async (control, params, data) => {
-      const { env: e } = siteEnv();
-      const previewed = await previewControl(e, EMAIL, control, params, NOW, "chat");
-      expect(previewed.ok).toBe(true);
-      const answers = vi
-        .spyOn(globalThis, "fetch")
-        .mockResolvedValue(Response.json({ ok: true, data }));
-      try {
-        const performed = await performControl(
-          e,
-          EMAIL,
-          previewed.ok ? previewed.preview.token : "",
-          null,
-          NOW,
-          "chat",
-        );
-        expect(performed.ok && performed.result.failed).toBe(true);
-      } finally {
-        answers.mockRestore();
-      }
-    },
+    // A backup job runs only on a site that sets backup: true.
+    async (control, params, data) =>
+      withBackupOn(async () => {
+        const { env: e } = siteEnv();
+        const previewed = await previewControl(e, EMAIL, control, params, NOW, "chat");
+        expect(previewed.ok).toBe(true);
+        const answers = vi
+          .spyOn(globalThis, "fetch")
+          .mockResolvedValue(Response.json({ ok: true, data }));
+        try {
+          const performed = await performControl(
+            e,
+            EMAIL,
+            previewed.ok ? previewed.preview.token : "",
+            null,
+            NOW,
+            "chat",
+          );
+          expect(performed.ok && performed.result.failed).toBe(true);
+        } finally {
+          answers.mockRestore();
+        }
+      }),
   );
 });
 

@@ -6,8 +6,9 @@ import {
   repairToolRefusal,
   toolRefusal,
 } from "../src/site-operator.ts";
-import { failingChecks, repairPlan } from "../src/site-watch.ts";
-import { fakeD1, fakeEnv, fakeRateLimiter } from "./fakes.ts";
+import { failingChecks, repairPlan, watchSites } from "../src/site-watch.ts";
+import { runSiteJob } from "../src/site-jobs.ts";
+import { fakeD1, fakeEnv, fakeKv, fakeRateLimiter } from "./fakes.ts";
 import { backupSites, backupTargetsDigest, runSiteBackups } from "../src/site-backup.ts";
 import { takeLimit } from "../src/site-repair.ts";
 import { convergenceChecks, secretPresence, statusFields } from "../src/site-convergence.ts";
@@ -278,4 +279,92 @@ test("a backup click is refused when where it would call changed after its previ
   });
   assert.match(bare.ok ? "" : bare.refusal, /changed after the preview/);
   assert.equal(calls, 0);
+});
+
+const watched = (operator: Partial<SiteOperator>, healthPath: string | null = null) => [
+  {
+    namespace: "sample",
+    name: "Sample",
+    origin: SITE.origin,
+    health_path: healthPath,
+    operator: { ...OPERATOR, ...operator },
+  },
+];
+const watchEnv = (kv = fakeKv()) =>
+  fakeEnv({ DB: fakeD1().db, APP_KV: kv.kv, SAMPLE_OPERATOR_TOKEN: TOKEN });
+const noSleep = async () => {};
+
+test("a weekly tool that answers converged: false is not stamped done and raises a finding", async () => {
+  const kv = fakeKv();
+  const { impl } = recorder(() => Response.json({ ok: true, data: { converged: false } }));
+  const report = await watchSites(
+    watchEnv(kv),
+    watched({}) as never,
+    "system:watcher",
+    impl,
+    new Date("2026-10-10T12:00:00.000Z"),
+    noSleep,
+  );
+  assert.deepEqual(
+    report.findings.map((f) => f.fingerprint),
+    ["site-weekly-sample-refresh_citations"],
+  );
+  assert.equal(kv.puts.filter((p) => p.key.startsWith("site-weekly:")).length, 0);
+});
+
+test(
+  "a watcher pass gives up on an operator call at its own deadline, not the call's five minutes",
+  {
+    timeout: 5000,
+  },
+  async () => {
+    const impl = (_url: string, init: RequestInit = {}) =>
+      new Promise<Response>((_resolve, reject) => {
+        // Holds the loop open, as a real request would.
+        const held = setTimeout(() => reject(new Error("never answered")), 10_000);
+        init.signal?.addEventListener("abort", () => {
+          clearTimeout(held);
+          reject(new Error("aborted at the pass's deadline"));
+        });
+      });
+    const report = await watchSites(
+      watchEnv(),
+      watched({}) as never,
+      "system:watcher",
+      impl,
+      new Date("2026-10-10T12:00:00.000Z"),
+      noSleep,
+      20,
+    );
+    assert.match(report.lines.join(), /refresh_citations/);
+    assert.equal(report.findings.length, 1);
+  },
+);
+
+test("run_job refuses a backup job's name on a site without backup: true, and only that", async () => {
+  const site = (backup: boolean) =>
+    fakeEnv({
+      DB: fakeD1({
+        sites: [
+          {
+            namespace: "sample",
+            name: "Sample",
+            origin: SITE.origin,
+            platform: "cloudflare",
+            operator: JSON.stringify({ ...OPERATOR, backup }),
+          },
+        ],
+      }).db,
+      SAMPLE_OPERATOR_TOKEN: TOKEN,
+    });
+  const { calls, impl } = recorder(() => Response.json({ ok: true, data: { runs: [] } }));
+  const run = (env: Env, name: string) =>
+    runSiteJob(env, { namespace: "sample", name, actor: "a", via: "chat" }, impl);
+  for (const name of ["backup", "media-backup", "backup-uploads"]) {
+    const got = await run(site(false), name);
+    assert.match(got.ran ? "" : got.refusal, /does not set backup: true/, name);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await run(site(false), "prune")).ran, true);
+  assert.equal((await run(site(true), "media-backup")).ran, true);
 });

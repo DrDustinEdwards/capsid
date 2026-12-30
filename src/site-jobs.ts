@@ -20,6 +20,8 @@ import { MINUTE_MS } from "./time";
 
 const JOB_AUDIT_ACTION = "site-job";
 const JOB_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+// The sites name their backup jobs with the word: backup, media-backup, backup-uploads.
+const BACKUP_JOB = /(^|-)backup(-|$)/;
 
 /** The namespace whose jobs are this Worker's own. */
 export const CAPSID_NAMESPACE = "capsid";
@@ -153,7 +155,11 @@ export async function jobRefusal(
     return isCapsidJob(name)
       ? null
       : `Capsid's jobs that run now are ${CAPSID_JOBS.join(", ")}; '${name}' is not one.`;
-  return operatorRefusal(env, namespace);
+  return operatorRefusal(env, namespace, (operator) =>
+    BACKUP_JOB.test(name) && !operator.backup
+      ? `'${name}' is a backup job, and ${namespace} does not set backup: true in its operator configuration.`
+      : null,
+  );
 }
 
 // Why nothing can be called on `namespace`'s operator API, or null: it is not a configured site,
