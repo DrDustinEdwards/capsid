@@ -131,8 +131,10 @@ export const changes = (d1: FakeD1) => d1.recorded.filter((r) => !/improve_jti/.
 // A perform that the control itself refuses has spent its confirmation (the nonce) and changed nothing else.
 export function spentOnly(w: { d1: FakeD1; kv: FakeKv }, label: string) {
   assert.deepEqual(changes(w.d1), [], `${label} wrote to D1`);
-  assert.ok(w.d1.recorded.length > 0, `${label} did not spend its confirmation`);
-  assert.deepEqual(w.kv.puts, [], `${label} put to KV`);
+  assert.ok(
+    w.kv.puts.length > 0 && w.kv.puts.every((p) => p.key.startsWith("control-nonce:")),
+    `${label} put something to KV besides its spent confirmation`,
+  );
   assert.deepEqual(w.kv.deleted, [], `${label} deleted from KV`);
 }
 

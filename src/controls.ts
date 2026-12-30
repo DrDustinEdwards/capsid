@@ -145,15 +145,20 @@ function controlNamed(name: unknown): Control | null {
   return typeof name === "string" ? (CONTROLS.find((c) => c.name === name) ?? null) : null;
 }
 
+const NONCE_PREFIX = "control-nonce:";
+
 // A token's nonce is claimed in D1, whose primary key lets one perform through; KV's get-then-put let two at once.
 // redeemConfirm reads the nonce last, after every other check, so a refused token is not spent.
-const nonceClaim = (db: D1Database) => ({
-  get: async (jti: string) => {
-    const claim = await claimJti(db, "control", jti);
+// KV is still read and written, so two versions sharing traffic in a gradual rollout see each other's spent tokens.
+const nonceClaim = ({ DB, APP_KV }: Env) => ({
+  get: async (key: string) => {
+    if ((await APP_KV.get(key)) !== null) return "1";
+    const claim = await claimJti(DB, "control", key);
     if (!claim.ok && claim.status !== 409) throw new Error(claim.refusal);
     return claim.ok ? null : "1";
   },
-  put: async () => {},
+  put: (key: string, value: string, options?: KVNamespacePutOptions) =>
+    APP_KV.put(key, value, options),
 });
 
 export type Previewed =
@@ -234,8 +239,8 @@ export async function performControl(
     keys: await confirmKeys(env, CONFIRM_LABEL),
     token,
     expect: { email },
-    kv: nonceClaim(env.DB),
-    prefix: "",
+    kv: nonceClaim(env),
+    prefix: NONCE_PREFIX,
     now: now.getTime(),
   });
   if (!redeemed.ok) return { ok: false, status: redeemed.status, refusal: redeemed.reason };
