@@ -37,3 +37,16 @@ test("a refused sign-out is said, and the session stays on screen", async ({ pag
   await expect(page.getByText(/Sign out failed: csrf validation failed/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Signed out" })).toBeHidden();
 });
+
+test("a session that ends takes the open drawer and the command menu with it", async ({ page }) => {
+  await page.route("**/api/actions/preview", (route) => route.fulfill({ status: 401, body: "" }));
+  await page.goto("agents/agent/sample-d-driver");
+  await page.locator("dialog.drawer[open]").getByRole("button", { name: "Revoke" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Your Capsid Portal session ended" }),
+  ).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.waitForTimeout(500);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+});

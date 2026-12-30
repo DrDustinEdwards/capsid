@@ -358,11 +358,11 @@ export function BackupRuns({ tasks }: { tasks: OpsTask[] }) {
         at: parse(r.started_at),
       })),
   );
-  const title = "Backup runs, last 14 days";
+  const title = "Backup runs, the newest of each task";
   if (lanes.length === 0 || events.length === 0)
     return <ChartFrame noData={{ title, reason: "No backup task ran in 14 days." }} />;
   const failed = events.filter((e) => e.status === "error").length;
-  const words = `${plural(events.length, "run")} in 14 days, ${failed} failed or refused.`;
+  const words = `The newest ${plural(events.length, "run")}, ${failed} failed or refused.`;
   const opts = {
     events,
     lanes: lanes.map((t) => t.label),
@@ -370,7 +370,7 @@ export function BackupRuns({ tasks }: { tasks: OpsTask[] }) {
     end: now,
     title,
     label: title,
-    alt: `${plural(events.length, "backup run")} in 14 days across ${plural(lanes.length, "task")}: ${failed} failed or refused.`,
+    alt: `The newest ${plural(events.length, "backup run")} across ${plural(lanes.length, "task")}: ${failed} failed or refused.`,
     source: { name: "Capsid's scheduled tasks" },
   };
   return (

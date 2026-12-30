@@ -85,3 +85,37 @@ test("with nothing open each part says so in one line", async ({ page }) => {
     page.locator("#pr-trouble").getByText(/Could not read the pull requests/),
   ).toBeVisible();
 });
+
+test("a board still loading or not read never says nothing waits", async ({ page }) => {
+  await quiet(page);
+  await visit(page, "health");
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/board", async (route) => {
+    await held;
+    await route.fulfill({ status: 500, contentType: "text/plain", body: "the board is down" });
+  });
+  await page
+    .locator("nav.cap-admin-menu")
+    .getByRole("link", { name: /^Board/ })
+    .click();
+  await expect(waiting(page).getByText("Reading the board...")).toBeVisible();
+  await expect(waiting(page).getByText("Nothing waits on you.")).toHaveCount(0);
+  answer();
+  await expect(
+    waiting(page).getByText(/Could not read the board: .*the board is down/),
+  ).toBeVisible();
+  await expect(waiting(page).getByText("Nothing waits on you.")).toHaveCount(0);
+});
+
+test("j moves to a row's link and leaves it in the Tab order", async ({ page }) => {
+  await page.goto("./");
+  const first = waiting(page).locator(".cap-row-title a").first();
+  await expect(first).toBeVisible();
+  await page.keyboard.press("j");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(first).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(first).toBeFocused();
+});

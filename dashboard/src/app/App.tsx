@@ -241,7 +241,7 @@ function PortalApp() {
   const toggleRail = useCallback(() => setRail(!railRef.current), [setRail]);
 
   // j and k move focus among the visible [data-row] elements and row links, so no index goes stale when the feed changes;
-  // one outside the tab order is made focusable by script only (tabIndex -1).
+  // one that takes no focus of its own is made focusable by script only (tabIndex -1), and a link keeps its place in the Tab order.
   const ROW = "[data-row], .cap-row-title > :is(a, button)";
   const rows = () =>
     Array.from(mainRef.current?.querySelectorAll<HTMLElement>(ROW) ?? []).filter(
@@ -255,7 +255,7 @@ function PortalApp() {
     const el =
       r[i < 0 ? (dir === 1 ? 0 : r.length - 1) : Math.max(0, Math.min(r.length - 1, i + dir))];
     if (!el) return;
-    if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+    if (el.tabIndex < 0) el.tabIndex = -1;
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: "nearest" });
   };
@@ -381,16 +381,8 @@ function PortalApp() {
     icon: <NavIcon id={id} size={20} />,
   }));
 
-  const ctx: Ctx | null = feed
-    ? {
-        feed,
-        now,
-        open,
-        href,
-        confirm,
-        signOut,
-      }
-    : null;
+  // Signed out, nothing read from the feed stays on screen: no drawer, command menu or confirmation.
+  const ctx: Ctx | null = feed && !signedOut ? { feed, now, open, href, confirm, signOut } : null;
 
   let content: ReactNode;
   if (!feed) {
@@ -505,7 +497,7 @@ function PortalApp() {
       ) : (
         shell
       )}
-      {paletteUsed && (
+      {paletteUsed && !signedOut && (
         <Suspense fallback={null}>
           <CommandPalette
             open={palette}
@@ -522,11 +514,11 @@ function PortalApp() {
           <ShortcutSheet open={help} onOpenChange={setHelp} />
         </Suspense>
       )}
-      {confirmReq && feed && (
+      {confirmReq && ctx && (
         <Suspense fallback={null}>
           <ConfirmDialog
             req={confirmReq}
-            csrf={feed.csrf}
+            csrf={ctx.feed.csrf}
             onSignedOut={() => (setConfirmReq(null), signOut())}
             onClose={(p) => {
               setConfirmReq(null);
