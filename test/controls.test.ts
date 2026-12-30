@@ -35,6 +35,18 @@ function world() {
         revoked_at: null,
         last_seen: null,
       },
+      {
+        id: "agent_driver000000",
+        name: "sample-old",
+        kind: "driver",
+        key_hash: "e".repeat(64),
+        scopes: "{}",
+        created_by: "github:sample",
+        created_at: "2026-08-01 00:00:00",
+        revoked_at: "2026-08-02 00:00:00",
+        archived_at: "2026-08-09 00:00:00",
+        last_seen: null,
+      },
     ],
   });
   const kv = fakeKv({});
@@ -224,6 +236,12 @@ test("a close without a reason, or a Portal-only control from chat, is refused a
       params: { name: "sample-driver", site: "y" },
     });
     assert.equal(stray.isError, true, "a param the control does not take was carried");
+    const archived = await call({
+      action: "preview",
+      control: "revoke_agent",
+      params: { name: "sample-old" },
+    });
+    assert.match(archived.content[0].text, /revoked at 2026-08-02 00:00:00 and archived at/);
     // Chat cannot set a site key or activate an agent: both take a Portal click.
     for (const [control, params] of [
       ["site_key_rotate", { namespace: "sample" }],

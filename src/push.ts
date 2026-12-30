@@ -186,7 +186,7 @@ export async function pushTick(
         gone.add(d.id);
         statements.push(
           env.DB.prepare(
-            `UPDATE push_subscriptions SET status = 'gone', closed_at = ?2, last_status = ?3 WHERE id = ?1 AND status = 'active' RETURNING id`,
+            `UPDATE push_subscriptions SET status = 'gone', closed_at = ?2, last_status = ?3, p256dh = '', auth = '' WHERE id = ?1 AND status = 'active' RETURNING id`,
           ).bind(d.id, at, res.status),
           auditStatement(env.DB, "capsid:push", "push-device-gone", null, null, {
             id: d.id,

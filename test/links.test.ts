@@ -14,6 +14,14 @@ test("parseLinks accepts an edge, defaults to_ns to the source namespace, and re
     },
   );
   assert.deepEqual(parseLinks("[]", "capsid"), { edges: [] });
+  // The same edge twice, once with its namespace spelled out, is one edge: the table keeps one.
+  assert.deepEqual(
+    parseLinks(
+      '[{"type":"references","to_path":"a.md"},{"type":"references","to_path":"a.md","to_ns":"capsid"}]',
+      "capsid",
+    ),
+    { edges: [{ type: "references", to_ns: "capsid", to_path: "a.md" }] },
+  );
 });
 
 test("parseLinks rejects a non-array, an unknown type, a missing to_path and invalid JSON", () => {

@@ -28,7 +28,8 @@ export function parseLinks(
       error: "links must be a JSON array of { type, to_path, to_ns? } edges (use [] to clear)",
     };
   }
-  const edges: LinkEdge[] = [];
+  // One edge per (type, target): the table keeps one, so a repeat must not count twice in the answer.
+  const edges = new Map<string, LinkEdge>();
   for (const e of parsed) {
     if (!e || !isLinkType(e.type)) {
       return {
@@ -49,7 +50,7 @@ export function parseLinks(
     if (!nsName.safeParse(to_ns).success) {
       return { error: `link to_ns ${JSON.stringify(to_ns)} is not a namespace name` };
     }
-    edges.push({ type: e.type, to_ns, to_path });
+    edges.set(`${e.type} ${to_ns} ${to_path}`, { type: e.type, to_ns, to_path });
   }
-  return { edges };
+  return { edges: [...edges.values()] };
 }

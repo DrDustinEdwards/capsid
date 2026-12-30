@@ -242,7 +242,8 @@ test("a 410 marks the device gone, and the item is kept for a later device", asy
   });
   const report = await pushTick(w.env, NOW, service(410).fetcher);
   assert.equal(report.sent.length, 0);
-  assert.equal(w.rows("push_subscriptions")[0]!.status, "gone");
+  const device = w.rows("push_subscriptions")[0]!;
+  assert.deepEqual([device.status, device.p256dh, device.auth], ["gone", "", ""]);
   const state = JSON.parse(w.kv.store.get("push:state") ?? '{"sent":{}}') as {
     sent: Record<string, string>;
   };

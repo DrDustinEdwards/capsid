@@ -40,7 +40,7 @@ export function manageAgents(ctx: ToolCtx) {
         .array(bounded(64))
         .optional()
         .describe(
-          'Tool names this agent may call, or the single entry "*". Defaults to every tool its grant allows. An entry "tool.action" (for example "capsid_write_doc.write") narrows that tool to the actions named.',
+          'Tool names this agent may call, or the single entry "*". Defaults to every tool its grant allows. An entry "tool.action" (for example "capsid_write_doc.write") narrows that tool to the actions named, and counts only when the tool\'s bare name is listed too.',
         ),
       grants: z.array(z.enum(AGENT_GRANTS)).optional().describe("A new agent gets read."),
       flags: z
