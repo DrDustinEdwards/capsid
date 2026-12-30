@@ -108,10 +108,12 @@ export async function runPass(
   const rows = await memory.load([...seen]);
 
   const cleared: string[] = [];
+  // A row with no owning check is cleared only by a pass on which every check ran.
+  const allRan = WATCHER_CHECKS.every((c) => ran.has(c));
   for (const row of rows.values()) {
     if (row.state === "cleared" || seen.has(row.fingerprint)) continue;
     const owner = owningCheck(row.fingerprint);
-    if (owner && !ran.has(owner)) continue;
+    if (owner ? !ran.has(owner) : !allRan) continue;
     const ok = await memory.clear(row, now);
     moved(ok, row.fingerprint, "clear");
     if (ok) cleared.push(row.fingerprint);

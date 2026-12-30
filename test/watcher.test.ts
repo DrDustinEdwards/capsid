@@ -326,10 +326,15 @@ test("A FINDING NO LONGER FOUND IS CLEARED, and one still being found is not", a
 });
 
 test("A FAILED READ DOES NOT CLEAR THE FINDINGS ITS CHECK OWNS", async () => {
-  const mem = fakeFindingMemory([findingRow("ci-red-abc1234"), findingRow("backup-stale")]);
+  const mem = fakeFindingMemory([
+    findingRow("ci-red-abc1234"),
+    findingRow("backup-stale"),
+    findingRow("no-owner"),
+  ]);
   const result = await pass([], mem, NOW, new Set(WATCHER_CHECKS.filter((c) => c !== "ci")));
   assert.deepEqual(result.cleared, ["backup-stale"], "only a finding whose check ran is cleared");
   assert.equal(mem.rows.get("ci-red-abc1234")?.state, "open");
+  assert.equal(mem.rows.get("no-owner")?.state, "open");
 });
 
 test("every fingerprint the checks produce has an owning check", () => {

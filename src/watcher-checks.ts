@@ -24,7 +24,7 @@ export type WatcherCheck = (typeof WATCHER_CHECKS)[number];
 // What a finding is for: every alert actionable, the rest to a digest.
 export type FindingClass = "alert" | "digest" | "attention";
 
-// First match wins. A fingerprint no row matches has no owner (so it is cleared) and is an alert.
+// First match wins. A fingerprint no row matches has no owner (so it is cleared only when every check ran) and is an alert.
 const PATTERNS: ReadonlyArray<readonly [RegExp, WatcherCheck, FindingClass]> = [
   [/^(health-degraded|backup-stale|backup-never)$/, "health", "alert"],
   [/^deploy-drift-/, "master head", "alert"],
