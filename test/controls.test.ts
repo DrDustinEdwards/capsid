@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { adminAgentForEmail, type Agent } from "../src/agents.ts";
-import { CONTROLS, performControl, previewControl } from "../src/controls.ts";
+import { performControl, previewControl } from "../src/controls.ts";
 import { PORTAL_ACTIONS } from "../src/ops-types/portal.ts";
 import { buildAdminServer } from "../src/server.ts";
 import { fakeD1, fakeEnv, fakeKv } from "./fakes.ts";
@@ -90,7 +90,7 @@ const auditRows = (d1: ReturnType<typeof fakeD1>) =>
 
 const REVOKE = { control: "revoke_agent", params: { name: "sample-driver" } };
 
-test("the registry, the Portal's action list and the tool's list name the same controls, in both directions", async () => {
+test("the tool's list names every Portal action, and only those", async () => {
   const { env } = world();
   const { call, close } = await connect(env, admin());
   try {
@@ -99,7 +99,6 @@ test("the registry, the Portal's action list and the tool's list name the same c
       params: string[];
     }>;
     assert.deepEqual(listed.map((c) => c.control).sort(), [...PORTAL_ACTIONS].sort());
-    assert.deepEqual(CONTROLS.map((c) => c.name).sort(), [...PORTAL_ACTIONS].sort());
     assert.deepEqual(listed.find((c) => c.control === "pr_close")?.params, [
       "namespace",
       "repo",

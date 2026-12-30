@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { resetCapsidDb } from "./reset-db";
 import { buildServer } from "../src/server";
 import { integrityOf } from "../src/truth-report";
 import { capsidStatus } from "../src/status";
@@ -27,8 +28,20 @@ async function callLint(client: Client, args: Record<string, unknown>) {
   return { isError: result.isError, text: result.content.map((c) => c.text).join("") };
 }
 
+// Today's report, for the cases that read or overwrite one.
+async function seedReport(): Promise<void> {
+  const client = await connect();
+  try {
+    const result = await callLint(client, { namespace: "capsid", mode: "report" });
+    expect(result.isError, result.text).toBeFalsy();
+  } finally {
+    await client.close();
+  }
+}
+
 describe("lint mode report", () => {
-  it("stores a real document, and the FTS index picks it up", async () => {
+  beforeEach(async () => {
+    await resetCapsidDb();
     await env.DB.prepare(
       "INSERT OR IGNORE INTO namespaces (namespace, repos) VALUES ('capsid', '[]')",
     ).run();
@@ -36,7 +49,9 @@ describe("lint mode report", () => {
       `INSERT OR IGNORE INTO documents (namespace, path, title, body, type, status)
        VALUES ('capsid', 'a-spec.md', 'A spec', 'nothing points at this', 'spec', 'published')`,
     ).run();
+  });
 
+  it("stores a real document, and the FTS index picks it up", async () => {
     const client = await connect();
     try {
       const result = await callLint(client, { namespace: "capsid", mode: "report" });
@@ -69,6 +84,7 @@ describe("lint mode report", () => {
   });
 
   it("PLANT: a second run the same day snapshots the first rather than accumulating", async () => {
+    await seedReport();
     const client = await connect();
     try {
       // An overwrite, confirmed as `write` confirms one: refused first, then taken with confirm: true.
@@ -97,6 +113,7 @@ describe("lint mode report", () => {
   });
 
   it("improve_status surfaces the latest integrity number for the namespace", async () => {
+    await seedReport();
     const status = await capsidStatus(env as never, "capsid");
     const capsid = status.namespaces.find((n) => n.namespace === "capsid");
     expect(capsid, "capsid is on the improve roster and must be in the status report").toBeTruthy();
@@ -118,6 +135,7 @@ describe("lint mode report", () => {
     // improve_status takes ORDER BY path DESC LIMIT 1 because the filename is
     // ISO-dated and sorts lexically. updated_at would give the most recently
     // rewritten report, which is not a newer measurement.
+    await seedReport();
     await env.DB.prepare(
       `INSERT OR REPLACE INTO documents (namespace, path, title, body, type, status, updated_at)
        VALUES ('capsid', 'reports/lint-2020-01-01.md', 'Old', 'integrity: 1%', 'reference', 'published', datetime('now'))`,
