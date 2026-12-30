@@ -23,10 +23,9 @@ const PUT_CONCURRENCY = 20;
 // the 13-day bucket lock (docs/backups.md) refuses deleting younger runs, so fewer only means refusals.
 export const DUMP_RETENTION = { daily: DEFAULT_RETENTION.daily, weekly: 4, monthly: 3 };
 
-// Tables page rather than load whole: holding every table in one batch killed the cron once version
-// bodies grew. Only append-only AUTOINCREMENT tables qualify: rows at or below the MAX(id) bound cannot change.
-// `documents` (bodies, but edited and deleted in place) and the pruned tables (task_runs, deploy_outcomes) do not
-// qualify: d1-dump's `paged` fails the dump when a row changes or goes mid-dump, so they stay in the one-instant batch.
+// d1-dump reads every table in keyset pages up to an end one batch fixed. Naming an idColumn also holds the table to its row
+// count in that batch and fails the dump on a delete mid-run, so only the append-only tables are named; an edit or a delete
+// mid-run in any other table is dumped as each page finds it.
 const PAGED = {
   document_versions: { idColumn: "id", pageRows: 100 },
   audit_log: { idColumn: "id", pageRows: 1000 },

@@ -3,6 +3,7 @@ import { PORTAL_ACTIONS, type PortalAction, type PortalPreview } from "./ops-typ
 import { performAction } from "./controls-perform";
 import { planAction } from "./controls-plan";
 import { confirmKeys } from "./auth";
+import { claimJti } from "./signed-requests";
 import { mintConfirm, redeemConfirm } from "@dustinedwards/site-runtime/confirm-token";
 import {
   type ActionParams,
@@ -146,6 +147,20 @@ function controlNamed(name: unknown): Control | null {
 
 const NONCE_PREFIX = "control-nonce:";
 
+// A token's nonce is claimed in D1, whose primary key lets one perform through; KV's get-then-put let two at once.
+// redeemConfirm reads the nonce last, after every other check, so a refused token is not spent.
+// KV is still read and written, so two versions sharing traffic in a gradual rollout see each other's spent tokens.
+const nonceClaim = ({ DB, APP_KV }: Env) => ({
+  get: async (key: string) => {
+    if ((await APP_KV.get(key)) !== null) return "1";
+    const claim = await claimJti(DB, "control", key);
+    if (!claim.ok && claim.status !== 409) throw new Error(claim.refusal);
+    return claim.ok ? null : "1";
+  },
+  put: (key: string, value: string, options?: KVNamespacePutOptions) =>
+    APP_KV.put(key, value, options),
+});
+
 export type Previewed =
   | { ok: true; preview: PortalPreview }
   | { ok: false; status: number; refusal: string };
@@ -224,7 +239,7 @@ export async function performControl(
     keys: await confirmKeys(env, CONFIRM_LABEL),
     token,
     expect: { email },
-    kv: env.APP_KV,
+    kv: nonceClaim(env),
     prefix: NONCE_PREFIX,
     now: now.getTime(),
   });

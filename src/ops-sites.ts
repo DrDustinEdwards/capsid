@@ -319,12 +319,14 @@ export async function readSiteRow(
   return row ? configFrom(row) : null;
 }
 
-/** Add a row. A namespace that already has one is refused, not replaced. */
+// Add a row. A namespace that already has one is refused, not replaced. A re-added row's revision goes on from the removed
+// one's, so a preview of the old row never matches the new one.
 export async function addSite(db: D1Database, actor: string, site: SiteInput): Promise<SiteResult> {
   const won = await db
     .prepare(
-      `INSERT INTO ops_sites (namespace, name, origin, health_path, platform, script, operator)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(namespace) DO NOTHING RETURNING namespace`,
+      `INSERT INTO ops_sites (namespace, name, origin, health_path, platform, script, operator, revision)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1 + COALESCE((SELECT max(json_extract(params, '$.before.revision'))
+         FROM audit_log WHERE action = 'ops-site-removed' AND namespace = ?1), 0)) ON CONFLICT(namespace) DO NOTHING RETURNING namespace`,
     )
     .bind(
       site.namespace,

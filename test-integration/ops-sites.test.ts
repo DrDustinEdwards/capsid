@@ -8,6 +8,7 @@ import {
   validateSite,
   type SiteInput,
 } from "../src/ops-sites";
+import { addPackage, removePackage } from "../src/ops-package-config";
 
 // The Portal's site configuration against a real D1 with every migration applied: the seed, the schema's own CHECKs, and the three guarded writes with their audit rows.
 
@@ -175,6 +176,21 @@ describe("the writes", () => {
     );
     expect(moved.ok, "the edit that turns the self probe off was refused").toBe(true);
     expect(moved.ok && moved.site.self_probe).toBe(false);
+  });
+
+  it("a site or package removed and added again goes on from the old revision, so a preview of the old row is refused", async () => {
+    await addSite(env.DB, ACTOR, input());
+    await removeSite(env.DB, ACTOR, "sample", 1);
+    const site = await addSite(env.DB, ACTOR, input({ name: "Again" }));
+    expect(site.ok && site.site.revision).toBe(2);
+    expect((await removeSite(env.DB, ACTOR, "sample", 1)).ok).toBe(false);
+
+    const pkg = { name: "sample-pkg", repo: null, formerly: null };
+    await addPackage(env.DB, ACTOR, pkg);
+    await removePackage(env.DB, ACTOR, pkg.name, 1);
+    const added = await addPackage(env.DB, ACTOR, pkg);
+    expect(added.ok && added.pkg.revision).toBe(2);
+    expect((await removePackage(env.DB, ACTOR, pkg.name, 1)).ok).toBe(false);
   });
 
   it("remove deletes the row and keeps it whole in the audit row", async () => {

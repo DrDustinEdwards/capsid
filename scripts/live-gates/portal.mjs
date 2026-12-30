@@ -43,18 +43,19 @@ export async function gatePortalHost() {
 }
 
 // The only gate that reaches the tools, so the only one that sees a deploy whose sign-in works and whose connection does not.
-// A refusal exits 1 and ci.yml rolls the deploy back. No key: assert nothing and say so, as gate 2b does without its token.
+// A refusal exits 1 and ci.yml rolls the deploy back. No key on a workflow run is could-not-run (exit 3: the run fails, nothing
+// rolls back), because the secret is always set there; by hand it asserts nothing and says so.
 export async function gateMcpCall() {
   const key = process.env.CAPSID_LIVE_PROBE_KEY;
   if (!key) {
     record(
       "8 MCP call through /ops/mcp",
-      true,
+      process.env.GITHUB_ACTIONS ? COULD_NOT_RUN : true,
       "SKIPPED: no CAPSID_LIVE_PROBE_KEY, so no MCP call was made. This run asserts nothing about the connection.",
     );
     if (process.env.GITHUB_ACTIONS)
       console.log(
-        "::warning::live gate 8 skipped: the CAPSID_LIVE_PROBE_KEY secret is not set, so this deploy's MCP connection was not checked.",
+        "::error::live gate 8 could not run: the CAPSID_LIVE_PROBE_KEY secret is not set, so the MCP connection was not checked (docs/rollback.md).",
       );
     return;
   }

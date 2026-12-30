@@ -65,6 +65,36 @@ const write = (path: string) => ({
   confirm: true,
 });
 
+describe("a deleted document comes back whole", () => {
+  it("restore gives it the type, status and tags it had when it was deleted", async () => {
+    await seed("gone.md");
+    await env.DB.prepare(
+      "UPDATE documents SET type = 'design', status = 'closed', tags = 'a,b' WHERE namespace = ?1 AND path = 'gone.md'",
+    )
+      .bind(NS)
+      .run();
+    const doc = { namespace: NS, path: "gone.md", confirm: true };
+    await callTool(env.DB, "capsid_delete_doc", doc);
+    const version = await env.DB.prepare(
+      "SELECT id FROM document_versions WHERE namespace = ?1 AND path = 'gone.md'",
+    )
+      .bind(NS)
+      .first<{ id: number }>();
+    await callTool(env.DB, "capsid_write_doc", {
+      ...doc,
+      action: "restore",
+      version_id: version!.id,
+    });
+    expect(
+      await env.DB.prepare(
+        "SELECT body, type, status, tags FROM documents WHERE namespace = ?1 AND path = 'gone.md'",
+      )
+        .bind(NS)
+        .first(),
+    ).toEqual({ body: "lorem ipsum", type: "design", status: "closed", tags: "a,b" });
+  });
+});
+
 describe("snapshotted is read from the batch", () => {
   it("write reports true when the snapshot was taken", async () => {
     await seed("snap-1.md");

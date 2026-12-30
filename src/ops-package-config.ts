@@ -95,7 +95,8 @@ export type PackageResult =
   | { ok: true; pkg: OpsPackageConfig; warning?: string }
   | { ok: false; refusal: string };
 
-/** Add a row. A package already configured is refused, not replaced. */
+// Add a row. A package already configured is refused, not replaced. Its revision goes on from a removed row's, as
+// ops-sites.ts addSite's does.
 export async function addPackage(
   db: D1Database,
   actor: string,
@@ -103,7 +104,10 @@ export async function addPackage(
 ): Promise<PackageResult> {
   const won = await db
     .prepare(
-      "INSERT INTO ops_packages (name, repo, formerly) VALUES (?1, ?2, ?3) ON CONFLICT(name) DO NOTHING RETURNING name",
+      `INSERT INTO ops_packages (name, repo, formerly, revision)
+       VALUES (?1, ?2, ?3, 1 + COALESCE((SELECT max(json_extract(params, '$.before.revision'))
+         FROM audit_log WHERE action = 'ops-package-removed' AND json_extract(params, '$.before.name') = ?1), 0))
+       ON CONFLICT(name) DO NOTHING RETURNING name`,
     )
     .bind(p.name, p.repo, p.formerly)
     .first<{ name: string }>();

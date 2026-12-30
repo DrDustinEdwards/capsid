@@ -13,6 +13,7 @@ import type { SearchFilter, SearchRow } from "./doc-reads";
 export const INDEX_INSTANCE = "capsid-documents";
 
 const SYNCED_KEY = "doc-index:synced";
+const JOB_KEY = "doc-index:job";
 const READY_KEY = "doc-index:instance";
 const GATEWAY_KEY = "doc-index:gateway";
 const SEARCH_TIMEOUT_MS = 8_000;
@@ -86,6 +87,26 @@ async function watermark(db: D1Database): Promise<string> {
   return `${row?.n ?? 0}|${row?.at ?? ""}|${row?.top ?? 0}|${row?.snap ?? 0}`;
 }
 
+// The sync the watermark was kept for, read until it ends. A finished one has no end_reason (every one of the 62 the live
+// instance kept on 2026-12-30); one that names a reason stopped short, so the watermark goes and the next tick asks again.
+async function stoppedSync(env: Env, instance: AiSearchInstance): Promise<string | null> {
+  const id = await env.APP_KV.get(JOB_KEY);
+  if (!id) return null;
+  let job: AiSearchJobInfo;
+  try {
+    job = await instance.jobs.get(id).info();
+  } catch (err) {
+    const why = errorMessage(err);
+    if (!why.includes("job_not_found")) return `sync ${id} could not be read: ${why}`;
+    await env.APP_KV.delete(JOB_KEY);
+    return null;
+  }
+  if (!job.ended_at) return null;
+  if (job.end_reason) await env.APP_KV.delete(SYNCED_KEY);
+  await env.APP_KV.delete(JOB_KEY);
+  return job.end_reason ? `sync ${id} stopped: ${job.end_reason}` : null;
+}
+
 /**
  * Start a sync when the store changed since the last one started. A sync already running answers
  * the request with itself, and it may have read past this change, so the watermark is kept only
@@ -103,7 +124,11 @@ export async function docIndexTick(env: Env): Promise<IndexReport> {
   await routeThroughGateway(env, instance);
   const asked = Math.floor(Date.now() / 1000) * 1000;
   const mark = await watermark(env.DB);
-  if ((await env.APP_KV.get(SYNCED_KEY)) === mark) return idle("nothing changed");
+  if ((await env.APP_KV.get(SYNCED_KEY)) === mark) {
+    const stopped = await stoppedSync(env, instance);
+    if (stopped === null) return idle("nothing changed");
+    return { ran: true, note: `${stopped}; asked again next tick`, failed: 1 };
+  }
   let job: AiSearchJobInfo;
   try {
     job = await instance.jobs.create({ description: "documents changed" });
@@ -114,6 +139,7 @@ export async function docIndexTick(env: Env): Promise<IndexReport> {
   }
   const started = Date.parse(`${job.started_at?.replace(" ", "T")}Z`);
   if (started >= asked) {
+    await env.APP_KV.put(JOB_KEY, job.id);
     await env.APP_KV.put(SYNCED_KEY, mark);
     return { ran: true, note: `sync ${job.id} started`, failed: 0 };
   }

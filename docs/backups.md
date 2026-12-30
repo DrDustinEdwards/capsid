@@ -83,7 +83,7 @@ Three paths, in the order to try them. `restore-rehearsal.yml` rehearses path 3'
 
    `_schema.json` is what the drill builds its scratch database from; a manual restore takes the schema from the migrations. `_kv.json` holds the KV pins by allowlist (`backup:last-ok`, `maintenance:prune-merged`, `maintenance:branch-keep`); put each back with `wrangler kv key put`, the two `maintenance:` keys before the Worker's cron runs, because an unset switch means the branch cleanup is on. A `null` value means the key was unset; `{"unreadable": "<reason>"}` means the run could not read it and it must not be restored as unset.
 
-   The dump reads the tables in one D1 batch, so they describe one instant. `document_versions` and `audit_log` are bounded by their `MAX(id)` in that batch and paged to R2 as a multipart upload, since reading them whole exceeded the isolate's memory. `scripts/dump-invariants.ts` checks the dump weekly and refuses a torn one.
+   One D1 batch fixes where each table ends, and the pages are read up to that end and streamed to R2, since reading a table whole exceeded the isolate's memory. A row added after the batch is left out; a row edited or deleted during the run is dumped as its page finds it, except that a delete in `document_versions` or `audit_log` fails the run. `scripts/dump-invariants.ts` checks the dump weekly and refuses a torn one.
 
 To recover one document, read its latest `document_versions` snapshot back.
 

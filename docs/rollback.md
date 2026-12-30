@@ -33,7 +33,7 @@ Every other gate stops before the MCP connection, so a deploy whose sign-in work
 
 `tools/list` must return the served tool count (a test holds the script's number to `TOOL_GRANTS`), and the read must return the document with the word "conventions" in it. Any other answer, a 401 included, is a refusal (exit 1) and the deploy rolls back; a 401 can mean the key was revoked, but a deploy that broke key resolution looks the same. No answer is could-not-run (exit 3). `test/live-gate-mcp.test.ts` runs the script against the real handler with five planted broken deploys.
 
-**Setup.** Until both steps are done the gate skips and warns on the run.
+**Setup.** Without the secret a workflow run fails as could-not-run (exit 3), and nothing rolls back; a run by hand skips the gate.
 
 1. Mint the probe agent with `capsid_admin_manage_agents` action `mint`, using the `live-probe` row of `ROLES` in `scripts/roles.ts`, and save the key to `~/.capsid/agent-live-probe.key`.
 2. Set it as the repo secret, from the file so it never reaches the terminal:

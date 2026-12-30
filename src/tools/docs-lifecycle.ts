@@ -91,6 +91,17 @@ export function restoreDoc(ctx: ToolCtx) {
       // Restored EXACTLY as snapshotted, no dash normalization: a snapshot records what the
       // document said.
       const body = version.body ?? "";
+      // A deleted document's type, status and tags are in the audit row of its last delete.
+      const meta = prior
+        ? null
+        : await db
+            .prepare(
+              `SELECT json_extract(params, '$.meta.type') AS type, json_extract(params, '$.meta.status') AS status,
+                 json_extract(params, '$.meta.tags') AS tags
+               FROM audit_log WHERE namespace = ?1 AND path = ?2 AND action = 'delete' ORDER BY id DESC LIMIT 1`,
+            )
+            .bind(namespace, path)
+            .first<{ type: string | null; status: string | null; tags: string | null }>();
       const statements: D1PreparedStatement[] = [];
       if (prior) {
         // Snapshot from the live row inside the batch: restore elicits confirmation, so the
@@ -100,14 +111,22 @@ export function restoreDoc(ctx: ToolCtx) {
       statements.push(
         db
           .prepare(
-            `INSERT INTO documents (namespace, path, title, body)
-             VALUES (?1, ?2, ?3, ?4)
+            `INSERT INTO documents (namespace, path, title, body, type, status, tags)
+             VALUES (?1, ?2, ?3, ?4, COALESCE(?5, 'note'), COALESCE(?6, 'published'), ?7)
              ON CONFLICT(namespace, path) DO UPDATE SET
                title = ?3,
                body = excluded.body,
                updated_at = datetime('now')`,
           )
-          .bind(namespace, path, version.title, body),
+          .bind(
+            namespace,
+            path,
+            version.title,
+            body,
+            meta?.type ?? null,
+            meta?.status ?? null,
+            meta?.tags ?? null,
+          ),
       );
       statements.push(
         auditStatement(
@@ -139,7 +158,9 @@ export function restoreDoc(ctx: ToolCtx) {
         ...(prior
           ? {}
           : {
-              note: "the document did not exist and was recreated; its type, status, tags and links are defaults, not the ones it had",
+              note: meta?.type
+                ? "the document did not exist and was recreated with the type, status and tags it had when it was deleted; its links are not restored"
+                : "the document did not exist and was recreated; its type, status, tags and links are defaults, not the ones it had",
             }),
       });
     },
@@ -174,8 +195,8 @@ export function deleteDoc(ctx: ToolCtx) {
       });
       if (!deleteRefusal.ok) return fail(deleteRefusal.message);
       const elicited = deleteRefusal.elicited;
-      // Edges are recorded inside the batch, before pathMutation removes them: the audit row is the
-      // only place they survive.
+      // Edges, type, status and tags are recorded inside the batch, before pathMutation removes them: the audit row is
+      // the only place they survive, and restore reads the last three back.
       // The guard is not redundant with the `prior` read (a separate transaction): without it a
       // delete matching zero rows would snapshot, audit 'delete' and answer "deleted" having
       // removed nothing.
@@ -190,7 +211,9 @@ export function deleteDoc(ctx: ToolCtx) {
             .prepare(
               `INSERT INTO audit_log (actor, action, namespace, path, params, client)
                SELECT ?1, 'delete', ?2, ?3, json_object('edges_removed', json_group_array(
-                 json_object('from_ns', from_ns, 'from_path', from_path, 'type', type, 'to_ns', to_ns, 'to_path', to_path))), ?4
+                 json_object('from_ns', from_ns, 'from_path', from_path, 'type', type, 'to_ns', to_ns, 'to_path', to_path)),
+                 'meta', (SELECT json_object('type', d.type, 'status', d.status, 'tags', d.tags)
+                   FROM documents d WHERE d.namespace = ?2 AND d.path = ?3)), ?4
                FROM document_links WHERE (from_ns = ?2 AND from_path = ?3) OR (to_ns = ?2 AND to_path = ?3)
                RETURNING params`,
             )
