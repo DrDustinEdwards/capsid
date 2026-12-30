@@ -50,3 +50,25 @@ test("a session that ends takes the open drawer and the command menu with it", a
   await page.waitForTimeout(500);
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
+
+for (const [view, path] of [
+  ["./", "/api/board"],
+  ["sites?tab=deploys", "/api/trends"],
+  ["projects", "/api/namespaces"],
+] as const)
+  test(`PLANT: a page left open rereads ${path} in the background, so the idle hour still ends it`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await page.goto(view);
+    await expect(page.locator("h1")).toBeVisible();
+    const marks: Array<string | null> = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname.endsWith(path)) marks.push(r.headers()["x-background"] ?? null);
+    });
+    await expect(async () => {
+      await page.clock.runFor(61_000);
+      expect(marks.length).toBeGreaterThan(0);
+    }).toPass();
+    expect(new Set(marks)).toEqual(new Set(["1"]));
+  });

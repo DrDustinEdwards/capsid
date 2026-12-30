@@ -389,22 +389,24 @@ test("PLANT: an hour with no request sends the browser to Access's logout and en
     .find((c) => c.startsWith("__Host-admin-seen="))
     ?.split(";")[0];
 
-  // The page's own poll (X-Background) is served but is not a request by the admin.
-  const poll = await withPortalIdle(
-    new Request(`${ORIGIN}/portal/api/ops`, {
-      headers: { Cookie: `${session}; ${seen2}`, "X-Background": "1" },
-    }),
-    e,
-    handle,
-    at(120),
-  );
-  assert.equal(poll.status, 200);
-  assert.ok(
-    !setCookies(poll).some((c) => c.startsWith("__Host-admin-seen=")),
-    "a background poll kept the session active",
-  );
+  // The page's own reads (X-Background) are served but are not requests by the admin.
+  for (const path of ["ops", "board"]) {
+    const poll = await withPortalIdle(
+      new Request(`${ORIGIN}/portal/api/${path}`, {
+        headers: { Cookie: `${session}; ${seen2}`, "X-Background": "1" },
+      }),
+      e,
+      handle,
+      at(120),
+    );
+    assert.equal(poll.status, 200);
+    assert.ok(
+      !setCookies(poll).some((c) => c.startsWith("__Host-admin-seen=")),
+      `a background read of ${path} kept the session active`,
+    );
+  }
 
-  // 150 minutes in, 70 after the last request by the admin (the poll at 120 does not count): idle.
+  // 150 minutes in, 70 after the last request by the admin (the reads at 120 do not count): idle.
   const idle = await withPortalIdle(
     new Request(`${ORIGIN}/portal/`, {
       headers: { Cookie: `${session}; ${seen2}` },
@@ -418,7 +420,7 @@ test("PLANT: an hour with no request sends the browser to Access's logout and en
     idle.headers.get("Location"),
     "https://sample.cloudflareaccess.com/cdn-cgi/access/logout",
   );
-  assert.equal(handled.length, 3, "an idle request reached the Portal");
+  assert.equal(handled.length, 4, "an idle request reached the Portal");
   assert.ok(setCookies(idle).some((c) => /^__Secure-capsid_portal=;.*Max-Age=0/.test(c)));
   assert.equal(
     await readPortalSession(

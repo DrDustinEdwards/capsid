@@ -1,7 +1,7 @@
 import { Banner } from "capsomer/react/banner";
 import { Spinner } from "capsomer/react/skeleton";
 import { useApp } from "../app/ctx";
-import { LIVE, get } from "../lib/api";
+import { LIVE, getLive } from "../lib/api";
 import { useAnswer } from "capsomer/react/data";
 import { KIND_STATUS } from "../lib/derive";
 import { agentState, driverOf } from "../lib/agents";
@@ -99,7 +99,7 @@ function Row({ n, onEdit }: { n: PortalNamespace; onEdit: () => void }) {
 
 function Roster() {
   const { now } = useApp();
-  const load = useAnswer([LIVE, "namespaces"], () => get<PortalNamespaces>("/namespaces"));
+  const load = useAnswer([LIVE, "namespaces"], () => getLive<PortalNamespaces>("/namespaces"));
   const read = load.reread;
   const data = load.data;
   const ed = useEditor<PortalNamespace>(read);
