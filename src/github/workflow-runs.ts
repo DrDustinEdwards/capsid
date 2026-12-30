@@ -37,7 +37,8 @@ export interface DefaultBranchWorkflows {
   workflows: WorkflowRuns[];
 }
 
-const WORKFLOW_RUNS_READ = 5;
+// Enough that a workflow failing every few minutes still shows a red streak past CI_RED_HOURS.
+const WORKFLOW_RUNS_READ = 30;
 const WORKFLOW_READ_CONCURRENCY = 3;
 // GitHub cannot filter runs to tags, so read the largest page: a workflow that tags and also runs on branch pushes keeps its tag run inside it far longer than 10.
 const TAG_PUSH_RUNS_READ = 100;

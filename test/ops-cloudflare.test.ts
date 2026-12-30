@@ -696,3 +696,22 @@ test("PLANT: a 403 on the Web Analytics list names the permission the token lack
   >[0];
   await assert.rejects(readWebAnalyticsSites(broken, TOKEN, ACCOUNT), /not JSON|502/);
 });
+
+test("a D1 list the nightly build could not read does not run the off-account coverage check", async () => {
+  const ran = async (databases: unknown[]) => {
+    const kv = fakeKv({ seed: { "private:resources:v1": JSON.stringify({ databases }) } });
+    let result: Awaited<ReturnType<typeof gatherFindings>> | null = null;
+    await withFetch({}, async () => {
+      ({ result } = await captureErrors(() =>
+        gatherFindings(
+          fakeEnv({ DB: configDb([]), APP_KV: kv.kv }),
+          NOW,
+          cloudflare({}).impl as typeof fetch,
+        ),
+      ));
+    });
+    return result!.ran.has("offaccount coverage");
+  };
+  assert.equal(await ran([]), false);
+  assert.equal(await ran([{ name: "capsid", tables: [], tables_error: null, used_by: [] }]), true);
+});

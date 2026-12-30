@@ -486,3 +486,17 @@ test("newestMigration takes the last by name, and ignores what is not a migratio
   assert.equal(newestMigration(["README.md"]), null);
   assert.equal(newestMigration([]), null);
 });
+
+test("red CI is timed from the oldest failure of the unbroken streak, so a fresh failure does not reset it", () => {
+  const at = (hours: number, conclusion = "failure") => run("completed", conclusion, hours);
+  const [found] = ciFindings(
+    workflow("devkit", "live.yml", [at(0.5), at(1.5), at(CI_RED_HOURS + 1), at(9, "success")]),
+    NOW,
+  );
+  assert.ok(found, "a workflow failing more often than the threshold never alerted");
+  assert.ok(found.evidence?.some((l) => l.includes(`(${(CI_RED_HOURS + 1).toFixed(1)} hours)`)));
+  assert.deepEqual(
+    ciFindings(workflow("devkit", "live.yml", [at(0.5), at(1, "success"), at(20)]), NOW),
+    [],
+  );
+});

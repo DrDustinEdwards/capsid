@@ -140,7 +140,9 @@ export async function gatherPlatform({ env, now, out, ran, observed }: Pass) {
   // Every D1 database a Worker binds against the ones copied, from the nightly resources
   // model. Before the first build there is nothing to compare, so the check does not run.
   const resources = await attempt("offaccount coverage", () => readResources(env));
-  if (resources) {
+  // A database list that could not be read is stored as empty, and Capsid's own D1 means a real
+  // one never is: the check does not run, so nothing open is cleared.
+  if (resources && resources.databases.length > 0) {
     ran.add("offaccount coverage");
     out.push(
       ...offaccountCoverageFindings(

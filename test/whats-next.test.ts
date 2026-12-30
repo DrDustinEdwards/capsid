@@ -367,3 +367,25 @@ test("an active-work line goes stale when the path or pull request it needs is g
     },
   );
 });
+
+test("one read that throws costs that pull request's facts, not the repo's whole list", async () => {
+  const routes = github("o/r", [
+    { number: 31, checks: GREEN, detail: CLEAN },
+    { number: 32, checks: GREEN, detail: CLEAN },
+  ]);
+  await withFetch(routes, async () => {
+    const fake = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+      /commits\/sha31\/check-runs|pulls\/32$/.test(new URL(String(input)).pathname)
+        ? Promise.reject(new Error("sample network failure"))
+        : fake(input, init)) as typeof fetch;
+    const r = await whatsNext(
+      env(db({ namespaces: [{ namespace: "sample", repos: repos("o/r") }] })),
+      NOW,
+    );
+    assert.equal(r.pull_requests.all.length, 2, JSON.stringify(r.not_checked));
+    assert.equal(byNumber(r.pull_requests.all, 31).ci, null);
+    assert.equal(byNumber(r.pull_requests.all, 32).conflict, null);
+    assert.ok(r.not_checked.includes("o/r#32 mergeability: sample network failure"));
+  });
+});

@@ -254,3 +254,16 @@ test("a flow step must ride a relationship in the model, toward one of its ends,
   assert.match(problems, /id capsid is used by a system and a flow/);
   assert.match(problems, /flows\.1\.steps/);
 });
+
+test("every Worker this repo deploys is listed under capsid in the model", () => {
+  const name = (file: string) =>
+    /"?name"?: "([a-z0-9-]+)"/.exec(readFileSync(join(ROOT, file), "utf8"))![1]!;
+  const listed = MODEL.systems.find((s: { id: string }) => s.id === "capsid").workers;
+  for (const file of [
+    "wrangler.jsonc.example",
+    "scripts/limiter-worker.jsonc",
+    "dashboard/portal-worker.jsonc",
+    "explorer/wrangler-config.mjs",
+  ])
+    assert.ok(listed.includes(name(file)), `${file}: ${name(file)} is not in the model`);
+});

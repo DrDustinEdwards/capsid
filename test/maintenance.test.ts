@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   gatherPrItems,
+  githubPrReaders,
   redTooLong,
   type OpenPr,
   type PrCheck,
@@ -18,7 +19,7 @@ import {
   type BranchReaders,
 } from "../src/maintenance-branches.ts";
 import type { Env } from "../src/env.ts";
-import { fakeD1, fakeEnv, fakeKv, withFetch } from "./fakes.ts";
+import { fakeD1, fakeEnv, fakeKv, repoEnv, withFetch } from "./fakes.ts";
 
 const NOW = new Date("2026-10-08T12:00:00.000Z");
 const check = (over: Partial<PrCheck> = {}): PrCheck => ({
@@ -433,4 +434,32 @@ test("a failed branch read or an unreadable keep list is listed as not checked, 
       "quiet with two branches read, not quiet on nothing read",
     );
   });
+});
+
+test("a check-runs read that throws drops that pull request only", async () => {
+  const open = [1, 2].map((number) => ({
+    number,
+    html_url: `https://github.com/o/r/pull/${number}`,
+    created_at: "2026-10-05T12:00:00Z",
+    head: { sha: `sha${number}` },
+  }));
+  await withFetch(
+    {
+      "GET /repos/o/r/pulls": { body: open },
+      "GET /repos/o/r/commits/sha2/check-runs": { body: { check_runs: [] } },
+    },
+    async () => {
+      const fake = globalThis.fetch;
+      globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).includes("/sha1/")
+          ? Promise.reject(new Error("sample network failure"))
+          : fake(input, init)) as typeof fetch;
+      const got = await githubPrReaders(repoEnv({ sample: ONE_REPO })).openPrs("sample");
+      assert.deepEqual(
+        got.prs.map((p) => p.number),
+        [2],
+      );
+      assert.match(got.problem ?? "", /#1 check runs: sample network failure/);
+    },
+  );
 });

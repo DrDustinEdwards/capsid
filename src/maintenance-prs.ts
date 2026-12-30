@@ -153,7 +153,7 @@ export function githubPrReaders(env: Env): PrReaders {
           repo,
           pr.head.sha,
           CHECKS_MAX_PAGES,
-        );
+        ).catch((err: unknown) => ({ items: [], problem: errorMessage(err) }));
         if (checks.problem) {
           problems.push(`#${pr.number} check runs: ${checks.problem}`);
           continue;

@@ -62,6 +62,8 @@ export async function systemFactsTick(
 
   try {
     const view = await readers.sharedCode(env, now);
+    // An unreadable configuration reads as an empty view, which would publish empty versions.
+    if (view.error) throw new Error(view.error);
     const { repos } = await readers.listRepos(env);
     const privacy = new Map(repos.map((r) => [r.full_name.toLowerCase(), r.private] as const));
     // Checked against the strict schema before it is published, as the explorer checks the model.
