@@ -70,7 +70,8 @@ export function parseDumpStamp(name: string): Date | null {
   if (!m) return null;
   const [, y, mo, d, h, mi, s, ms] = m;
   const at = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}.${ms}Z`);
-  return Number.isNaN(at.getTime()) ? null : at;
+  // Date rolls February 30 into March, so only a time that writes back as the same name is real.
+  return !Number.isNaN(at.getTime()) && at.toISOString().replace(/[:.]/g, "-") === name ? at : null;
 }
 
 // A run id is a dump's own time, so one that is not a real time, or is ahead of the clock by more
