@@ -43,6 +43,8 @@ test("patch REFUSES a missing, empty, ambiguous or CRLF-missed anchor and writes
     ["# Doc\n\nFirst section.\n", "Nonexistent.", "x", /anchor not found/],
     ["# Doc\n", "", "x", /non-empty find/],
     ["alpha\nbeta\nalpha\n", "alpha", "gamma", /occurs 2 times/],
+    // Overlapping matches are two places a patch could land.
+    ["aaa", "aa", "b", /occurs 2 times/],
     ["line one\r\nline two\r\n", "line one\nline two", "x", /CRLF/],
   ];
   for (const [priorBody, find, replace_with, expected] of cases) {
@@ -110,6 +112,10 @@ test("narrowWrite is where a mode/field mismatch is refused, not assembly", () =
       /takes find and replace_with, not body/,
     ],
     [{ mode: "replace", exists: true, priorBody: "x", body: "b" }, /needs both title and body/],
+    [
+      { mode: "replace", exists: true, priorBody: "x", title: "t", body: "b", find: "f" },
+      /belong to mode 'patch', not 'replace'/,
+    ],
     [
       { mode: "meta", exists: true, priorBody: "x", find: "a", replace_with: "b" },
       /belong to mode 'patch'/,

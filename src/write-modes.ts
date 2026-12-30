@@ -37,6 +37,11 @@ export function narrowWrite(req: WriteRequest): AssembleInput | { error: string 
           "mode 'replace' needs both title and body. Use mode 'append' to add to a document, or 'patch' to change part of one.",
       };
     }
+    if (find !== undefined || replace_with !== undefined) {
+      return {
+        error: "find and replace_with belong to mode 'patch', not 'replace'.",
+      };
+    }
     return { mode, exists, priorBody, title, body };
   }
 
@@ -97,13 +102,21 @@ function assemble(input: AssembleInput): AssembleResult {
 
   const { find, replace_with } = input;
 
-  const occurrences = current.split(find).length - 1;
-  if (occurrences === 0) {
+  const at = current.indexOf(find);
+  if (at === -1) {
     return {
       error:
         "patch anchor not found. Nothing was written. The find text must match the stored body exactly, including whitespace and line endings. CRLF versus LF is the usual cause; it silently defeated two plants on 2026-08-11.",
     };
   }
+  // Searched from one character on, so matches that overlap each other count too.
+  let occurrences = 1;
+  for (
+    let next = current.indexOf(find, at + 1);
+    next !== -1;
+    next = current.indexOf(find, next + 1)
+  )
+    occurrences++;
   if (occurrences > 1) {
     return {
       error: `patch anchor is ambiguous: it occurs ${occurrences} times. Nothing was written. Extend find until it is unique.`,
@@ -112,7 +125,6 @@ function assemble(input: AssembleInput): AssembleResult {
 
   // Spliced by index, not String.replace: replace() still interprets $ in the
   // replacement.
-  const at = current.indexOf(find);
   return { body: current.slice(0, at) + replace_with + current.slice(at + find.length) };
 }
 
