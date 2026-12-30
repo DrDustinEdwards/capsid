@@ -1,5 +1,5 @@
 import { median } from "capsomer/behavior/format";
-import type { OffaccountSiteReport } from "./offaccount";
+import { parseDumpStamp, type OffaccountSiteReport } from "./offaccount";
 import { PREVIEW_SUFFIX } from "./system-model";
 import { HOUR_MS } from "./time";
 import { finding, type Finding } from "./watcher-detect";
@@ -42,18 +42,6 @@ export const OFFACCOUNT_REPORT_STALE_HOURS = 13;
 export const BACKUPS_REPO_LABEL = "backups";
 // Measure the copy, not the attempt: a run can be green and copy nothing. watch.yml reports the run id
 // of the newest copy carrying _complete.json, the dump's own timestamp, so the age is the data's.
-
-// `2026-09-12T09-00-11-132Z` as d1-dump writes it. Anchored, so a stray name yields null
-// rather than looking like a fresh backup.
-const DUMP_STAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/;
-
-export function parseDumpStamp(name: string): Date | null {
-  const m = DUMP_STAMP.exec(name);
-  if (!m) return null;
-  const [, y, mo, d, h, mi, s, ms] = m;
-  const at = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}.${ms}Z`);
-  return Number.isNaN(at.getTime()) ? null : at;
-}
 
 export interface OffaccountReport {
   received_at: string;

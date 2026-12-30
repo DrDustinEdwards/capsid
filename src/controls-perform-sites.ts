@@ -16,6 +16,7 @@ import {
 } from "./ops-package-config";
 import { removeSite, validateSite, addSite, editSite, describeSite } from "./ops-sites";
 import { runSiteRepair } from "./site-repair";
+import { runsSucceeded } from "@dustinedwards/site-runtime/cron";
 import { runSiteBackups } from "./site-backup";
 import { CAPSID_NAMESPACE, runSiteJob } from "./site-jobs";
 
@@ -139,6 +140,7 @@ export async function performSiteAction(
       });
       if (!outcome.ran) return { ok: false, refusal: outcome.refusal };
       state.committed = true;
+      state.failed = !outcome.call.ok || outcome.call.converged === false;
       state.summary = `${namespace}: ${outcome.line}.${outcome.recorded ? "" : " The call's audit row was not written (SITE_REPAIR_NOT_RECORDED in the log)."}`;
       await auditClick(namespace, {
         tool,
@@ -165,13 +167,14 @@ export async function performSiteAction(
           ok: false,
           refusal: outcome.runs.map((r) => (r.ran ? "" : r.refusal)).join(" "),
         };
+      state.failed = outcome.runs.some((r) => r.ran && !runsSucceeded(r.call));
       const unrecorded = outcome.runs.some((r) => r.ran && !r.recorded);
       state.summary = `${outcome.runs.map((r) => `${r.namespace}: ${r.ran ? r.line : `skipped, ${r.refusal}`}`).join(". ")}.${unrecorded ? " A call's audit row was not written (SITE_BACKUP_NOT_RECORDED in the log)." : ""}`;
       await auditClick(namespace ?? null, {
         sites: outcome.runs.map((r) => ({
           namespace: r.namespace,
           ran: r.ran,
-          ok: r.ran ? r.call.ok : false,
+          ok: r.ran && runsSucceeded(r.call),
         })),
       });
       return null;
@@ -184,6 +187,7 @@ export async function performSiteAction(
       const outcome = await runSiteJob(env, { namespace, name, actor, via: surface });
       if (!outcome.ran) return { ok: false, refusal: outcome.refusal };
       state.committed = true;
+      state.failed = !outcome.ok;
       state.summary = `${namespace}: ${outcome.line}.${outcome.recorded ? "" : " The call's audit row was not written (SITE_JOB_NOT_RECORDED in the log)."}`;
       await auditClick(namespace, {
         job: name,

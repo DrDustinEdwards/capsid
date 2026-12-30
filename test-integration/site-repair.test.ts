@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { readSiteConfig } from "../src/ops-sites";
 import type { OpsSiteConfig } from "../src/ops-types/sites";
@@ -321,6 +321,44 @@ describe("the site_repair control", () => {
         .run();
     }
   });
+});
+
+describe("a control that ran and failed", () => {
+  it.each([
+    [
+      "site_repair",
+      { namespace: "dustinedwards", tool: "sync_pages" },
+      { expected: 14, present: 9, converged: false },
+    ],
+    [
+      "run_job",
+      { namespace: "dustinedwards", name: "media-backup" },
+      { runs: [{ job: "media-backup", status: "failed", ms: 9, error: "boom" }] },
+    ],
+  ] as const)(
+    "%s is a done action marked failed, so the tool's answer does not refresh the step-up clock",
+    async (control, params, data) => {
+      const { env: e } = siteEnv();
+      const previewed = await previewControl(e, EMAIL, control, params, NOW, "chat");
+      expect(previewed.ok).toBe(true);
+      const answers = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(Response.json({ ok: true, data }));
+      try {
+        const performed = await performControl(
+          e,
+          EMAIL,
+          previewed.ok ? previewed.preview.token : "",
+          null,
+          NOW,
+          "chat",
+        );
+        expect(performed.ok && performed.result.failed).toBe(true);
+      } finally {
+        answers.mockRestore();
+      }
+    },
+  );
 });
 
 // Turns backup: true on for the one site while `run` runs, and puts its row back after.

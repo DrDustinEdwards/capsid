@@ -70,7 +70,13 @@ export function runControls(ctx: ToolCtx) {
       if (!args.token) return fail("perform needs the token a preview returned.");
       const did = await performControl(env, email, args.token, null, now, "chat");
       return did.ok
-        ? ok({ action: did.action, summary: did.result.summary, warning: did.result.warning })
+        ? // ok:false is how the guard reads a control that ran and failed: no step-up refresh.
+          ok({
+            ok: !did.result.failed,
+            action: did.action,
+            summary: did.result.summary,
+            warning: did.result.warning,
+          })
         : fail(did.refusal);
     },
   );

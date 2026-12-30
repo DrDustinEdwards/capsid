@@ -73,13 +73,14 @@ export function required(params: ActionParams, field: string): string | null {
 }
 
 export type ActionResult =
-  | { ok: true; summary: string; warning: string | null }
+  | { ok: true; summary: string; warning: string | null; failed: boolean }
   | { ok: false; refusal: string };
 
 /**
  * One action in flight: the caller, the click's audit writer, and `state`, which a mutator sets
  * once it has run so the catch knows whether the action happened. `warning` is a done action's
- * caveat the Portal shows beside the success.
+ * caveat the Portal shows beside the success. `failed` says the action ran and the site reported it
+ * did not work: still a done action, but not one that proves the person is there (STEP_UP).
  */
 export type PerformContext = {
   env: Env;
@@ -88,6 +89,6 @@ export type PerformContext = {
   now: Date;
   params: ActionParams;
   surface: Surface;
-  state: { committed: boolean; summary: string; warning: string | null };
+  state: { committed: boolean; summary: string; warning: string | null; failed: boolean };
   auditClick: (namespace: string | null, detail: object) => Promise<void>;
 };

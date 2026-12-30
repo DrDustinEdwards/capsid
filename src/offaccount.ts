@@ -61,7 +61,22 @@ export function offaccountSiteOf(namespace: string): OffaccountSite | null {
 export const OFFACCOUNT_REPORT_PATH = "/backup/offaccount-report";
 export const OFFACCOUNT_REPORT_KEY = "offaccount:report";
 
-const RUN_ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
+// `2026-09-12T09-00-11-132Z` as d1-dump writes it. Anchored, so a stray name yields null
+// rather than looking like a fresh backup.
+const DUMP_STAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/;
+
+export function parseDumpStamp(name: string): Date | null {
+  const m = DUMP_STAMP.exec(name);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s, ms] = m;
+  const at = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}.${ms}Z`);
+  // Date rolls February 30 into March, so only a time that writes back as the same name is real.
+  return !Number.isNaN(at.getTime()) && at.toISOString().replace(/[:.]/g, "-") === name ? at : null;
+}
+
+// A run id is a dump's own time, so one that is not a real time, or is ahead of the clock by more
+// than a slow clock explains, is refused: the watcher would read it as a copy that can never go stale.
+const RUN_AHEAD_MS = 5 * 60_000;
 
 export interface OffaccountSiteReport {
   newest: string | null;
@@ -72,7 +87,9 @@ export interface OffaccountSiteReport {
 }
 
 const runOrNull = (v: unknown): v is string | null =>
-  v === null || (typeof v === "string" && RUN_ID.test(v));
+  v === null ||
+  (typeof v === "string" &&
+    (parseDumpStamp(v)?.getTime() ?? Infinity) <= Date.now() + RUN_AHEAD_MS);
 const size = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
