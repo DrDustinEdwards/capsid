@@ -1,5 +1,4 @@
 import { adminAgentForEmail } from "./agents";
-import { archivedAgentByName } from "./agents-archive";
 import { parseScopes, SCOPE_FLAGS } from "./agents-schema";
 import { scopesDigest } from "./agents-admin";
 import { type Plan, refused, type Surface, clickAuditAction } from "./controls-base";
@@ -96,18 +95,21 @@ export async function planAction(
     case "revoke_agent": {
       if (!p.name) return refused("revoke_agent needs an agent name.");
       const agent = await env.DB.prepare(
-        "SELECT name, kind, revoked_at FROM agents WHERE name = ?1",
+        "SELECT name, kind, revoked_at, archived_at FROM agents WHERE name = ?1",
       )
         .bind(p.name)
-        .first<{ name: string; kind: string; revoked_at: string | null }>();
-      if (!agent) {
-        const archived = await archivedAgentByName(env.DB, p.name);
+        .first<{
+          name: string;
+          kind: string;
+          revoked_at: string | null;
+          archived_at: string | null;
+        }>();
+      if (!agent) return refused(`no agent named '${p.name}'.`);
+      // An archived agent stays in the table, so this one read tells the two apart.
+      if (agent.archived_at)
         return refused(
-          archived
-            ? `'${p.name}' was revoked at ${archived.revoked_at} and archived at ${archived.archived_at}.`
-            : `no agent named '${p.name}'.`,
+          `'${p.name}' was revoked at ${agent.revoked_at} and archived at ${agent.archived_at}.`,
         );
-      }
       if (agent.revoked_at)
         return refused(`'${p.name}' was already revoked at ${agent.revoked_at}.`);
       return {

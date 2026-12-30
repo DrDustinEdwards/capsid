@@ -97,7 +97,7 @@ export async function handlePortalPushPost(
     if (!Number.isInteger(id) || id < 1) return text("op off needs the device's id.", 400);
     const [moved] = await env.DB.batch([
       env.DB.prepare(
-        `UPDATE push_subscriptions SET status = 'off', closed_at = ?2 WHERE id = ?1 AND status = 'active' RETURNING id`,
+        `UPDATE push_subscriptions SET status = 'off', closed_at = ?2, p256dh = '', auth = '' WHERE id = ?1 AND status = 'active' RETURNING id`,
       ).bind(id, at),
     ]);
     if (!moved?.results?.length)

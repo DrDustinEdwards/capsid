@@ -131,6 +131,11 @@ test("a map that fails the schema, names another repo, or climbs out of the repo
     bad({ ...sampleMap(), sha: "main" }),
     /code map for DrDustinEdwards\/d1-dump is invalid/,
   );
+  const backwards = JSON.parse(JSON.stringify(sampleMap())) as {
+    modules: Array<{ functions: Array<{ end: number }> }>;
+  };
+  backwards.modules[0]!.functions[0]!.end = 2;
+  await assert.rejects(bad(backwards), /is invalid/, "a function that ends before it starts");
   await assert.rejects(
     bad({ ...sampleMap(), mutated: { sha: "main", date: "2026-10-12" } }),
     /invalid/,

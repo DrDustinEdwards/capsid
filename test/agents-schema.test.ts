@@ -52,6 +52,11 @@ test("an unrecognized grant, flag or list entry is dropped rather than carried",
     }),
   );
   assert.deepEqual(scopes.namespaces, ["capsid"], "non-string entries are not namespaces");
+  assert.deepEqual(
+    parseScopes(JSON.stringify({ tools: ["capsid_write_doc", { action: "write" }] })).tools,
+    [],
+    "a tool list with a wrong entry kept its bare names, which read as whole tools",
+  );
   assert.deepEqual(scopes.grants, ["read", "write"], "'admin' is not a grant this system has");
   assert.equal(scopes.flags.can_merge, true);
   assert.equal(

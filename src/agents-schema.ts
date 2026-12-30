@@ -70,6 +70,13 @@ function parseList(value: unknown): ScopeList {
   return value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
 }
 
+// Tools fail whole: dropping one wrong entry could widen the rest, since a tool's bare name left
+// without its `tool.action` sibling reads as the whole tool (allowsToolAction).
+function parseTools(value: unknown): ScopeList {
+  const kept = parseList(value);
+  return Array.isArray(value) && kept.length !== value.length ? [] : kept;
+}
+
 // Fails closed: a null, empty, truncated or wrongly shaped scopes column resolves to emptyScopes(),
 // since a permissive parse of a corrupt row looks like a working one.
 export function parseScopes(json: string | null | undefined): AgentScopes {
@@ -97,7 +104,7 @@ export function parseScopes(json: string | null | undefined): AgentScopes {
   return {
     namespaces: parseList(record.namespaces),
     repos: parseList(record.repos),
-    tools: parseList(record.tools),
+    tools: parseTools(record.tools),
     grants,
     flags,
   };

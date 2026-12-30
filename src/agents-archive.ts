@@ -112,13 +112,3 @@ export async function listArchivedAgents(
     fingerprint: key_hash.slice(0, 12),
   }));
 }
-
-export async function archivedAgentByName(
-  db: D1Database,
-  name: string,
-): Promise<ArchivedAgent | null> {
-  return db
-    .prepare(`SELECT ${ARCHIVED_COLUMNS} FROM agents WHERE name = ?1 AND archived_at IS NOT NULL`)
-    .bind(name)
-    .first<ArchivedAgent>();
-}

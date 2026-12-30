@@ -16,18 +16,20 @@ const ModulePath = bounded(300).regex(
 const Line = z.number().int().min(1);
 const Share = z.number().min(0).max(1);
 
-const FunctionSchema = z.object({
-  name: bounded(200).min(1),
-  line: Line,
-  end: Line,
-  cc: z.number().int().min(1),
-  coverage: Share.nullable(),
-  crap: z.number().min(0).nullable(),
-  mutants: z.number().int().min(0).nullable(),
-  score: z.number().min(0).max(100).nullable(),
-  // Changed since the mutation run, so its old numbers were dropped (mutants and score null).
-  stale: z.literal(true).optional(),
-});
+const FunctionSchema = z
+  .object({
+    name: bounded(200).min(1),
+    line: Line,
+    end: Line,
+    cc: z.number().int().min(1),
+    coverage: Share.nullable(),
+    crap: z.number().min(0).nullable(),
+    mutants: z.number().int().min(0).nullable(),
+    score: z.number().min(0).max(100).nullable(),
+    // Changed since the mutation run, so its old numbers were dropped (mutants and score null).
+    stale: z.literal(true).optional(),
+  })
+  .refine((f) => f.end >= f.line, "a function ends at or after its first line");
 
 const ModuleSchema = z.object({
   path: ModulePath,
