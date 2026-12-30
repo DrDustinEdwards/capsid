@@ -424,6 +424,21 @@ test("an append racing another write is run again on the body that landed, so bo
   assert.match(sqlFor(recorded), SNAPSHOT_COPY);
 });
 
+test("an append that would grow the body past the limit is refused, with nothing written", async () => {
+  const { result, text, recorded } = await run(
+    "capsid_write_doc",
+    { action: "write", ...DOC, mode: "append", body: "y".repeat(600_000) },
+    {
+      raceAfterPreRead: (live) => {
+        live.body = "x".repeat(600_000);
+      },
+    },
+  );
+  assert.equal(result.isError, true);
+  assert.match(text, /over the 1000000 limit/);
+  assert.equal(recorded.filter((r) => /INSERT INTO documents/i.test(r.sql)).length, 0);
+});
+
 test("an append that loses the race twice is refused, with nothing written", async () => {
   let races = 0;
   const { result, text, recorded } = await run(

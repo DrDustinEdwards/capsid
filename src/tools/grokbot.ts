@@ -249,7 +249,7 @@ export function readGrokbotReply(ctx: ToolCtx): Action {
     const caller = party(ctx.client);
     if (row.sender === caller && (row.recipient ?? "claude") !== caller)
       return ok({
-        state: row.taken_at ? "taken" : "waiting",
+        state: row.taken_at ? "taken" : row.expires_at < Date.now() ? "expired" : "waiting",
         thread_id: row.thread_id,
         note: "An answer, if one is sent, comes to your inbox.",
       });

@@ -232,6 +232,10 @@ export function writeDoc(ctx: ToolCtx) {
         });
         if ("error" in assembled) return fail(`${assembled.error} (${namespace}/${path})`);
         body = assembled.body;
+        if (body.length > MAX_BODY)
+          return fail(
+            `the body would be ${body.length} characters, over the ${MAX_BODY} limit. Nothing was written. (${namespace}/${path})`,
+          );
         if (
           writeMode === "meta" &&
           title === undefined &&

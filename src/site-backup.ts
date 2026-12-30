@@ -10,7 +10,7 @@ import { readSiteConfig } from "./ops-sites";
 import type { SiteOperator } from "./ops-types/sites";
 import type { PortalBackups, SiteBackupRow, SiteBackupStatus } from "./ops-types/views";
 import { callOperator, tokenSet, type OperatorCall } from "./site-operator";
-import { describeRuns } from "@dustinedwards/site-runtime/cron";
+import { describeRuns, runsSucceeded } from "@dustinedwards/site-runtime/cron";
 import { operatorRefusal } from "./site-jobs";
 import { takeLimit } from "./site-repair";
 import { auditStatement } from "./store-guards";
@@ -169,6 +169,8 @@ async function runOne(
     backup: true,
     args: { backup: true },
   });
+  // The site answers 200 with each job's own outcome, so a failed dump is read from the runs.
+  const ok = runsSucceeded(call);
   const line = backupLine(call);
   let recorded = true;
   try {
@@ -178,7 +180,7 @@ async function runOne(
         backup: true,
         via: args.via,
         status: call.status,
-        ok: call.ok,
+        ok,
         error: call.error,
       }),
       ...taskRunStatements(
@@ -186,7 +188,7 @@ async function runOne(
         "site-backup",
         started,
         new Date(),
-        call.ok ? "ok" : "refused",
+        ok ? "ok" : "refused",
         `${site.namespace}: ${line} (${args.via})`,
       ),
     ]);
