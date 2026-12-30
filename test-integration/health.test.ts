@@ -1,10 +1,13 @@
 import { env, SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { resetCapsidDb } from "./reset-db";
 
 // /health against a real D1: it probes the store (SELECT 1 plus an FTS MATCH pinned to capsid/conventions.md) and answers 503 if either fails;
 // bindings resolve by name at deploy time, so a Worker pointed at nothing starts fine while every read tool errors.
 
 describe("/health", () => {
+  beforeEach(resetCapsidDb);
+
   it("fails on an empty store, because the FTS probe finds nothing to match", async () => {
     const response = await SELF.fetch("https://capsid.test/health");
     const body = (await response.json()) as { status: string; checks?: Record<string, unknown> };

@@ -132,10 +132,15 @@ test("a sync asked for inside the cooldown is not a failure and is asked again n
   const { raw, db } = fresh();
   put(raw, "sample", "a.md", "one");
   const kv = fakeKv({});
-  const env = fakeEnv({ DB: db, APP_KV: kv.kv, AI_SEARCH: fakeSearch({ cooldown: true }).ns });
+  const limit = { cooldown: true };
+  const search = fakeSearch(limit);
+  const env = fakeEnv({ DB: db, APP_KV: kv.kv, AI_SEARCH: search.ns });
   const report = await docIndexTick(env);
   assert.deepEqual([report.ran, report.failed], [false, 0]);
   assert.match(report.note, /cooldown/);
+  limit.cooldown = false;
+  assert.equal((await docIndexTick(env)).ran, true, "the next tick asks again");
+  assert.equal(search.jobs.length, 1);
 });
 
 test("the index query runs on the real schema, marks the canon and keeps AI Search's rules", () => {
