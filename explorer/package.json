@@ -37,7 +37,9 @@
   "overrides": {
     "capsomer": {
       "enarratio": "$enarratio"
-    }
+    },
+    "ws@^8": "^8.23.4",
+    "glob@^14": "^15.0.14"
   },
   "allowScripts": {
     "esbuild": false
