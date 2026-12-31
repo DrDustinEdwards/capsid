@@ -71,11 +71,13 @@
       "@modelcontextprotocol/client": "$@modelcontextprotocol/client",
       "@modelcontextprotocol/sdk": "1.32.3"
     },
+    "glob@^14": "^15.0.14",
     "linkedom": {
       "htmlparser2": "$htmlparser2"
     },
     "sharp": "0.35.6",
-    "undici": "8.14.1"
+    "undici": "8.14.1",
+    "ws@^8": "^8.23.4"
   },
   "engines": {
     "node": "26.13.1"
