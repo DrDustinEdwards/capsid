@@ -12,8 +12,8 @@
   },
   "dependencies": {
     "@drdustinedwards/site-helpers": "github:DrDustinEdwards/prelum#v1.2.3",
-    "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v1.6.1",
-    "capsomer": "github:DrDustinEdwards/capsomer#v2.2.2",
+    "@dustinedwards/site-runtime": "github:DrDustinEdwards/site-runtime#v1.6.2",
+    "capsomer": "github:DrDustinEdwards/capsomer#v2.2.3",
     "enarratio": "0.18.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
